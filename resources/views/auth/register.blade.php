@@ -335,6 +335,9 @@
         }
     </style>
 </head>
+@isset($studyOtp)
+    @include('auth.email-otp')
+@endisset
 <body>
     <div class="auth-page">
         <div class="auth-container">
@@ -347,8 +350,15 @@
                 <p class="auth-desc">Vui lòng nhập thông tin để bắt đầu hành trình học tập cùng bạn.</p>
 
                 {{-- Nút Google --}}
+                @error('google')
+                    <p class="auth-google-error" role="alert">{{ $message }}</p>
+                @enderror
+
+                @error('otp')
+                    <p class="auth-google-error" role="alert">{{ $message }}</p>
+                @enderror
                 <div class="auth-google-wrap">
-                    <x-button variant="neutral" size="medium" type="button" class="google-btn">
+                    <x-button variant="neutral" size="medium" class="google-btn" href="{{ route('google.register.start') }}">
                         {{-- SVG logo Google chuẩn 4 màu --}}
                         <svg class="auth-google-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>

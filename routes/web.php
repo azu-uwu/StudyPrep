@@ -325,3 +325,6 @@ Route::post('/logout', [AuthController::class, 'logout'])
 // Đường dẫn thay thế
 Route::redirect('/quen-mat-khau', '/forgot-password');
 Route::redirect('/admin/login', '/login')->name('admin.login');
+Route::view('/forgot-password', 'auth.forgot-password')
+    ->name('password.request');
+require __DIR__.'/auth.php';
