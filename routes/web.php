@@ -9,11 +9,13 @@ use App\Http\Controllers\Admin\VocabularyController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GoalController;
 use App\Http\Controllers\HistoryController;
+use App\Http\Controllers\ImprovementController;
 use App\Http\Controllers\ListeningPracticeController;
 use App\Http\Controllers\MockTestController;
 use App\Http\Controllers\PersonalTopicController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReadingPracticeController;
+use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\StudySettingController;
 use App\Http\Controllers\VocabularyPracticeController;
 use App\Models\Question;
@@ -35,7 +37,7 @@ Route::view('/luyen-tap', 'pages.luyen-tap')->name('luyen-tap');
 Route::get('/luyen-tap/doc', [ReadingPracticeController::class, 'index'])->name('luyen-tap.doc');
 
 // Luồng Luyện kỹ năng Nghe (Listening)
-Route::view('/luyen-tap/nghe', 'pages.luyen-tap-nghe')->name('luyen-tap.nghe');
+Route::get('/luyen-tap/nghe', [ListeningPracticeController::class, 'index'])->name('luyen-tap.nghe');
 Route::get('/luyen-tap/nghe/mo-ta-hinh', function () {
     return redirect('/luyen-tap/nghe?part=1');
 })->name('luyen-tap.nghe.mo-ta-hinh');
@@ -177,16 +179,17 @@ Route::get('/tu-vung/{topicId}', [VocabularyPracticeController::class, 'show'])-
 Route::redirect('/flashcard', '/tu-vung');
 Route::redirect('/chon-tu', '/tu-vung');
 
-Route::view('/phan-tich', 'pages.phan-tich-tong-quan')->name('phan-tich');
-Route::view('/phan-tich/chi-tiet', 'pages.phan-tich')->name('phan-tich.chi-tiet');
-
 Route::middleware('auth')->group(function () {
+    Route::get('/phan-tich', [StatisticsController::class, 'index'])->name('phan-tich');
+    Route::get('/phan-tich/chart-data', [StatisticsController::class, 'chartData'])->name('phan-tich.chart-data');
+    Route::redirect('/phan-tich/chi-tiet', '/phan-tich');
     Route::get('/lich-su', [HistoryController::class, 'index'])->name('lich-su');
     Route::get('/lich-su/{attemptId}', [HistoryController::class, 'show'])->name('lich-su.show')->whereNumber('attemptId');
     Route::get('/lich-su/{attemptId}/on-lai', [HistoryController::class, 'retry'])->name('lich-su.retry')->whereNumber('attemptId');
-});
 
-Route::view('/cai-thien', 'pages.cai-thien')->name('cai-thien');
+    Route::get('/cai-thien', [ImprovementController::class, 'index'])->name('cai-thien');
+    Route::get('/cai-thien/cau-sai/{sectionId}', [ImprovementController::class, 'wrongQuestionsByPart'])->name('cai-thien.cau-sai.part');
+});
 
 // Các màn hình quản lý trong Header (Hồ sơ & Cài đặt)
 Route::middleware('auth')->group(function () {
