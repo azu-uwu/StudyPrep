@@ -295,7 +295,33 @@
         </span>
         <span class="hs-setting-link">Thay đổi ›</span>
     </button>
+    @if (session('google_status'))
+        <p role="status">{{ session('google_status') }}</p>
+    @endif
 
+    @error('google')
+        <p role="alert">{{ $message }}</p>
+    @enderror
+
+    @if (auth()->user()->google_id)
+        <p>Đã liên kết tài khoản Google.</p>
+    @else
+        <form method="POST" action="{{ route('google.link') }}">
+            @csrf
+
+            <label for="google-link-password">Mật khẩu StudyPrep hiện tại</label>
+            <input id="google-link-password" name="password" type="password"
+                autocomplete="current-password" required>
+
+            @error('password')
+                <p role="alert">{{ $message }}</p>
+            @enderror
+
+            <x-button variant="primary" size="medium" type="submit">
+                Liên kết Google
+            </x-button>
+        </form>
+    @endif
 </section>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
