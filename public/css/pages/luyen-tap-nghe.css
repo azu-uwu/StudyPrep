@@ -276,6 +276,44 @@
 }
 
 
+/* Nút Bắt đầu trên danh sách bốn Part trong Blade */
+.sp-parts-list .sp-part-item-actions .sp-part-btn--start {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.625rem 1.125rem;
+    border: 0;
+    border-radius: 12px;
+    background: #00C27B;
+    box-shadow: 0 4px 0 #00925C;
+    color: #fff;
+    font: inherit;
+    font-weight: 800;
+    line-height: 1.25;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.sp-parts-list .sp-part-item-actions .sp-part-btn--start:hover {
+    background: #00B773;
+    color: #fff;
+    text-decoration: none;
+}
+
+.sp-parts-list .sp-part-item-actions .sp-part-btn--start:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 #00925C;
+}
+
+.sp-parts-list .sp-part-item-actions .sp-part-btn--start:focus-visible {
+    outline: 2px solid #00925C;
+    outline-offset: 4px;
+}
+
+
 /* ==========================================================================
    TRANG 2: MÀN HÌNH CHỌN SỐ CÂU LUYỆN TẬP (PART 1: MÔ TẢ HÌNH) (Ảnh mẫu 1)
    ========================================================================== */

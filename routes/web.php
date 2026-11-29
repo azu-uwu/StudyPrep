@@ -38,9 +38,7 @@ Route::get('/luyen-tap/doc', [ReadingPracticeController::class, 'index'])->name(
 
 // Luồng Luyện kỹ năng Nghe (Listening)
 Route::get('/luyen-tap/nghe', [ListeningPracticeController::class, 'index'])->name('luyen-tap.nghe');
-Route::get('/luyen-tap/nghe/mo-ta-hinh', function () {
-    return redirect('/luyen-tap/nghe?part=1');
-})->name('luyen-tap.nghe.mo-ta-hinh');
+
 Route::get('/luyen-tap/nghe/lam-bai', [ListeningPracticeController::class, 'practice'])->name('luyen-tap.nghe.lam-bai');
 Route::post('/luyen-tap/nghe/nop-bai', [ListeningPracticeController::class, 'submit'])->name('luyen-tap.nghe.nop-bai');
 Route::get('/luyen-tap/nghe/ket-qua', [ListeningPracticeController::class, 'result'])->name('luyen-tap.nghe.ket-qua');
@@ -331,3 +329,4 @@ Route::redirect('/admin/login', '/login')->name('admin.login');
 Route::view('/forgot-password', 'auth.forgot-password')
     ->name('password.request');
 require __DIR__.'/auth.php';
+require __DIR__ . '/listening-practice.php';
