@@ -775,7 +775,7 @@
   <strong style="font-size: 11px; color: #171a35;">{{ $examTestForm->title }}</strong>
   <span class="top-sep"></span>
   <span class="question-count" id="questionCount">Q 1/{{ count($examQuestions ?? []) }}</span>
-  <span class="timer" id="timer">◷ 01:58:53</span>
+  <span class="timer" id="timer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
 </header>
 <main class="workspace">
   <section class="panel left-panel">
@@ -837,7 +837,7 @@
         </a>
         <button type="button" class="topbar-btn-close" id="btnExit" title="Thoát bài thi" aria-label="Thoát">×</button>
         <span class="topbar-question-badge" id="topbarQuestionBadge">Q 1/{{ $totalQuestions }}</span>
-        <span class="topbar-timer-badge" id="topbarTimer">◷ 00:00:00</span>
+        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
     </div>
 
     <div class="topbar-center">
@@ -1018,13 +1018,27 @@
 <div class="exam-modal-backdrop" id="exitConfirmModal" hidden>
     <div class="exam-modal-dialog" role="dialog" aria-modal="true">
         <h2 class="exam-modal-title">Rời khỏi bài thi?</h2>
-        <p class="exam-modal-body">Tiến trình làm bài của bạn sẽ được lưu lại. Bạn có thể quay lại tiếp tục làm sau.</p>
-        <div class="exam-modal-actions">
-            <button type="button" class="topbar-nav-btn" id="btnCancelExit">Ở lại</button>
-            <a href="{{ url('/thi-thu') }}" class="topbar-explain-btn" style="background:#ef4444; border-color:#ef4444; text-decoration:none;">Rời khỏi</a>
+        <p class="exam-modal-body">
+            Bạn có thể chọn <strong>Lưu & Thoát</strong> để lưu lại các câu đã làm và tiếp tục sau, hoặc <strong>Thoát không lưu</strong> để hủy bài thi này mà không làm rác hệ thống.
+        </p>
+        <div class="exam-modal-actions" style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+            <button type="button" class="topbar-nav-btn" id="btnCancelExit">Ở lại làm tiếp</button>
+            <button type="button" class="topbar-nav-btn" id="btnDiscardExit" style="background: #fef2f2; color: #dc2626; border-color: #fca5a5;">Thoát không lưu</button>
+            <button type="button" class="topbar-explain-btn" id="btnSaveExit" style="background: #0284c7; border-color: #0284c7; color: #ffffff;">Lưu & Thoát</button>
         </div>
     </div>
 </div>
+
+<!-- FORM THOÁT KHÔNG LƯU -->
+<form id="discardForm" method="POST" action="{{ route('thi-thu.thoat-khong-luu', $attempt->attempt_id) }}" style="display: none;">
+    @csrf
+</form>
+
+<!-- FORM LƯU VÀ THOÁT -->
+<form id="saveAndExitForm" method="POST" action="{{ route('thi-thu.luu-va-thoat', $attempt->attempt_id) }}" style="display: none;">
+    @csrf
+    <div id="saveExitHiddenInputs"></div>
+</form>
 
 <!-- FORM NỘP BÀI GỬI LÊN SERVER -->
 <form id="realSubmitForm" method="POST" action="{{ route('thi-thu.nop-bai', $attempt->attempt_id) }}" style="display: none;">
@@ -1115,16 +1129,11 @@
     const exitConfirmModal = document.getElementById('exitConfirmModal');
     const btnCancelExit = document.getElementById('btnCancelExit');
 
-    // 1. Đồng hồ đếm ngược
+    // 1. Đồng hồ đếm ngược (định dạng 2 chữ số giờ và 2 chữ số phút HH:mm)
     function formatTime(sec) {
         const h = Math.floor(sec / 3600);
         const m = Math.floor((sec % 3600) / 60);
-        const s = sec % 60;
-        return [
-            h > 0 ? String(h).padStart(2, '0') : null,
-            String(m).padStart(2, '0'),
-            String(s).padStart(2, '0')
-        ].filter(Boolean).join(':');
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
     }
 
     const timerInterval = setInterval(function () {
@@ -1727,6 +1736,34 @@
     btnCancelExit.addEventListener('click', function () {
         exitConfirmModal.hidden = true;
     });
+
+    const btnDiscardExit = document.getElementById('btnDiscardExit');
+    if (btnDiscardExit) {
+        btnDiscardExit.addEventListener('click', function () {
+            if (confirm('Bạn có chắc chắn muốn thoát không lưu? Lượt thi này sẽ được hủy và không làm rác CSDL.')) {
+                document.getElementById('discardForm').submit();
+            }
+        });
+    }
+
+    const btnSaveExit = document.getElementById('btnSaveExit');
+    if (btnSaveExit) {
+        btnSaveExit.addEventListener('click', function () {
+            const form = document.getElementById('saveAndExitForm');
+            const container = document.getElementById('saveExitHiddenInputs');
+            container.innerHTML = '';
+
+            Object.keys(userAnswers).forEach(function (qId) {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'answers[' + qId + ']';
+                input.value = userAnswers[qId];
+                container.appendChild(input);
+            });
+
+            form.submit();
+        });
+    }
 
     // Khởi động
     renderCurrentCluster();

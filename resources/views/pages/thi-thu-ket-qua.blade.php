@@ -43,8 +43,8 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 
 <main>
   <div class="eyebrow">KẾT QUẢ BÀI THI THỬ</div>
-  <h1>{{ $test->title }}</h1>
-  <div class="subtitle">{{ $totalQuestions }} câu · {{ $durationMinutes }} phút · {{ $attempt->session_type === 'FULL_TEST' ? 'Full Test' : 'Luyện từng phần' }}</div>
+  <h1>{{ $test?->title ?? 'Bài thi thử ngẫu nhiên' }}</h1>
+  <div class="subtitle">{{ $totalQuestions }} câu · {{ $durationFormatted ?? sprintf('%02d:%02d', 0, $durationMinutes ?? 0) }} · {{ $attempt->session_type === 'FULL_TEST' ? 'Full Test' : 'Luyện từng phần' }}</div>
 
   <div class="score-wrap" aria-label="Độ chính xác {{ $accuracy }}%">
     <div class="score-ring">
@@ -95,7 +95,7 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
   @endif
 
   <div class="actions">
-    <a href="{{ route('thi-thu.gioi-thieu-de', $test->test_form_id) }}" class="btn btn-primary">Làm lại đề này</a>
+    <a href="{{ $test ? route('thi-thu.gioi-thieu-de', $test->test_form_id) : route('thi-thu') }}" class="btn btn-primary">Làm lại đề này</a>
     <a href="{{ route('thi-thu') }}" class="btn btn-secondary">Danh sách đề</a>
   </div>
   <a href="{{ url('/luyen-tap') }}" class="continue">Về trang Luyện tập →</a>

@@ -15,6 +15,7 @@ use App\Http\Controllers\MockTestController;
 use App\Http\Controllers\PersonalTopicController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReadingPracticeController;
+use App\Http\Controllers\SpeakingPracticeController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\StudySettingController;
 use App\Http\Controllers\VocabularyPracticeController;
@@ -53,11 +54,12 @@ Route::post('/luyen-tap/doc/kiem-tra-nhom', [ReadingPracticeController::class, '
 Route::post('/luyen-tap/doc/nop-bai', [ReadingPracticeController::class, 'submit'])->name('luyen-tap.doc.nop-bai');
 Route::get('/luyen-tap/doc/ket-qua', [ReadingPracticeController::class, 'result'])->name('luyen-tap.doc.ket-qua');
 
-Route::view('/luyen-tap/doc-cau', 'pages.doc-cau')->name('luyen-tap.doc-cau');
-Route::view('/luyen-tap/doc-doan', 'pages.doc-doan')->name('luyen-tap.doc-doan');
+Route::get('/luyen-tap/doc-cau', [SpeakingPracticeController::class, 'indexSentences'])->name('luyen-tap.doc-cau');
+Route::get('/luyen-tap/doc-doan', [SpeakingPracticeController::class, 'indexPassages'])->name('luyen-tap.doc-doan');
 Route::view('/luyen-tap/noi', 'pages.luyen-tap-noi')->name('luyen-tap.noi');
-Route::view('/luyen-tap/noi/phat-am', 'pages.luyen-noi')->name('luyen-tap.noi.phat-am');
-Route::view('/luyen-tap/phat-am', 'pages.luyen-noi')->name('luyen-tap.phat-am');
+Route::get('/luyen-tap/noi/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.noi.phat-am');
+Route::get('/luyen-tap/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.phat-am');
+Route::post('/luyen-tap/noi/danh-gia', [SpeakingPracticeController::class, 'evaluate'])->name('luyen-tap.noi.danh-gia');
 Route::view('/luyen-tap/viet', 'pages.luyen-tap-viet')->name('luyen-tap.viet');
 Route::view('/luyen-tap/viet-cau', 'pages.viet-cau')->name('luyen-tap.viet-cau');
 Route::view('/luyen-tap/viet-doan', 'pages.viet-doan')->name('luyen-tap.viet-doan');
@@ -76,6 +78,9 @@ Route::get('/thi-thu/gioi-thieu-de', function () {
 })->name('thi-thu-gioi-thieu-de');
 
 Route::post('/thi-thu/bat-dau/{id}', [MockTestController::class, 'start'])->name('thi-thu.bat-dau');
+Route::post('/thi-thu/tao-de-moi', [MockTestController::class, 'createDynamicTest'])->name('thi-thu.tao-de-moi');
+Route::post('/thi-thu/luu-va-thoat/{attemptId}', [MockTestController::class, 'saveAndExit'])->name('thi-thu.luu-va-thoat');
+Route::post('/thi-thu/thoat-khong-luu/{attemptId}', [MockTestController::class, 'discardAttempt'])->name('thi-thu.thoat-khong-luu');
 
 Route::get('/thi-thu/giao-dien-thi/{attemptId}', [MockTestController::class, 'exam'])->name('thi-thu.giao-dien-thi');
 Route::get('/thi-thu/giao-dien-thi', function (Request $request) {

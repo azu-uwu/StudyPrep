@@ -73,6 +73,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Gemini API Configuration (BE-023.2)
+    |--------------------------------------------------------------------------
+    */
+    'gemini' => [
+        'endpoint' => env('GEMINI_ENDPOINT', 'https://generativelanguage.googleapis.com/v1beta'),
+        'connect_timeout' => 10,
+        'timeout' => 60,
+        'temperature' => 0.2,
+        'max_input_tokens' => 30000,
+        'chars_per_token' => 3.5,
+        'use_response_schema' => true,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Sample Questions Allocation per Part (Target distribution up to 10)
     |--------------------------------------------------------------------------
     */

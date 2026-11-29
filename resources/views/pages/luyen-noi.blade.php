@@ -15,6 +15,148 @@
 
     {{-- CSS riêng của trang Luyện nói (Full screen, no sidebar) --}}
     <link rel="stylesheet" href="{{ asset('css/pages/luyen-noi.css') }}">
+
+    <style>
+        .sp-ai-eval-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+            color: #ffffff;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 750;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
+        }
+        .sp-ai-eval-btn:hover {
+            opacity: 0.95;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(2, 132, 199, 0.35);
+        }
+        .sp-ai-eval-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .sp-ai-card {
+            background: #ffffff;
+            border: 1.5px solid #e0f2fe;
+            border-radius: 14px;
+            padding: 18px 20px;
+            box-shadow: 0 4px 15px -3px rgba(2, 132, 199, 0.08), 0 2px 6px -2px rgba(0, 0, 0, 0.04);
+            margin-top: 10px;
+        }
+        .sp-ai-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            border-bottom: 1px solid #f1f5f9;
+            padding-bottom: 14px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+        .sp-ai-icon-badge {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: #f0f9ff;
+            display: grid;
+            place-items: center;
+            font-size: 20px;
+            border: 1px solid #bae6fd;
+        }
+        .sp-ai-card-title {
+            margin: 0;
+            font-size: 14.5px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+        .sp-ai-card-subtitle {
+            font-size: 11.5px;
+            color: #64748b;
+        }
+        .sp-ai-total-score {
+            padding: 6px 14px;
+            border-radius: 10px;
+            border: 2px solid;
+            background: #f8fafc;
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+        }
+        .sp-ai-score-num {
+            font-size: 22px;
+            font-weight: 900;
+            line-height: 1;
+        }
+        .sp-ai-score-max {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #64748b;
+        }
+        .sp-ai-criteria-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .sp-ai-crit-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 10px 14px;
+        }
+        .sp-ai-crit-title {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 700;
+            color: #334155;
+            margin-bottom: 6px;
+        }
+        .sp-ai-crit-bar {
+            height: 7px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+        }
+        .sp-ai-crit-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.6s ease;
+        }
+        .sp-ai-section {
+            background: #f8fafc;
+            border-left: 3px solid #0284c7;
+            border-radius: 0 8px 8px 0;
+            padding: 10px 14px;
+            margin-bottom: 10px;
+        }
+        .sp-ai-section--tip {
+            border-left-color: #f59e0b;
+            background: #fffbeb;
+        }
+        .sp-ai-sec-title {
+            font-size: 12.5px;
+            color: #1e293b;
+            display: block;
+            margin-bottom: 4px;
+        }
+        .sp-ai-sec-body {
+            font-size: 13px;
+            color: #475569;
+            line-height: 1.55;
+        }
+        @keyframes spSpin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
 </head>
 <body>
 
@@ -225,8 +367,9 @@
         const currentPracticeType = "{{ $type }}"; // 'sentence' hoặc 'passage'
         const initialId = {{ $reqId }};
 
-        // Dữ liệu Đọc Câu (Sentences)
-        const sentencesData = [
+        // Dữ liệu câu hỏi thực tế tải từ Database (bảng questions)
+        const dbDataset = @json($dataset ?? []);
+        const activeDataset = (Array.isArray(dbDataset) && dbDataset.length > 0) ? dbDataset : [
             {
                 id: 1,
                 title: "1. If you have a good job, think smart.",
@@ -237,92 +380,8 @@
                 ],
                 ipa: "ɪf  ju:  hæv  ə  gʊd  dʒɒb,  θɪŋk  smɑ:t.",
                 translation: "Nếu bạn có một công việc tốt, hãy suy nghĩ thông minh."
-            },
-            {
-                id: 2,
-                title: "2. Our affordable loans can start repairing your credit right away.",
-                fullText: "Our affordable loans can start repairing your credit right away.",
-                chunks: [
-                    { text: "Our affordable loans", color: "blue" },
-                    { text: "can start repairing your credit right away.", color: "green" }
-                ],
-                ipa: "ˈaʊər  əˈfɔːdəbl  ləʊnz  kæn  stɑːt  rɪˈpeərɪŋ  jɔː  ˈkrɛdɪt  raɪt  əˈweɪ.",
-                translation: "Các gói vay phải chăng của chúng tôi có thể bắt đầu cải thiện điểm tín dụng của bạn ngay lập tức."
-            },
-            {
-                id: 3,
-                title: "3. Say goodbye to cash advances on your credit card.",
-                fullText: "Say goodbye to cash advances on your credit card and high interest rates.",
-                chunks: [
-                    { text: "Say goodbye to cash advances", color: "red" },
-                    { text: "on your credit card and high interest rates.", color: "orange" }
-                ],
-                ipa: "seɪ  ɡʊdˈbaɪ  tuː  kæʃ  ədˈvɑːnsɪz  ɒn  jɔː  ˈkrɛdɪt  kɑːd  ænd  haɪ  ˈɪntrəst  reɪts.",
-                translation: "Hãy nói lời tạm biệt với việc ứng tiền mặt từ thẻ tín dụng và mức lãi suất đắt đỏ."
-            },
-            {
-                id: 4,
-                title: "4. If you own a car that is less than three years old, you qualify instantly.",
-                fullText: "If you own a car that is less than three years old, you qualify instantly.",
-                chunks: [
-                    { text: "If you own a car that is less than three years old,", color: "blue" },
-                    { text: "you qualify instantly.", color: "red" }
-                ],
-                ipa: "ɪf  ju:  əʊn  ə  kɑː  ðæt  ɪz  lɛs  ðæn  θriː  jɪəz  əʊld,  ju:  ˈkwɒlɪfaɪ  ˈɪnstəntli.",
-                translation: "Nếu bạn sở hữu ô tô dưới ba năm tuổi, bạn đủ điều kiện tham gia ngay."
-            },
-            {
-                id: 5,
-                title: "5. Visit our website at www.wise-financial.com.",
-                fullText: "Visit our website at www.wise-financial.com.",
-                chunks: [
-                    { text: "Visit our website at", color: "green" },
-                    { text: "www.wise-financial.com.", color: "blue" }
-                ],
-                ipa: "ˈvɪzɪt  ˈaʊər  ˈwɛbˌsaɪt  æt  dʌbljuː-dʌbljuː-dʌbljuː  waɪz  faɪˈnænʃəl  dɒt  kɒm.",
-                translation: "Hãy truy cập trang web của chúng tôi tại www.wise-financial.com."
             }
         ];
-
-        // Dữ liệu Đọc Đoạn (Passages - Bám sát 100% Ảnh 4)
-        const passagesData = [
-            {
-                id: 1,
-                title: "1. Did you all pay off your debts?",
-                fullText: "Did you all pay off your debts? If you have a good job, think smart. Think Wise Financial! Our affordable loans can start repairing your credit right away. Say goodbye to cash advances on your redit card and taking out a bank loan with their extremely high interest rates. Here is something else to consider: If you own a car that is less than three years old, you qualify instantly. Visit our website at www.wise-financial.com.",
-                chunks: [
-                    { text: "Did you all pay off your debts?", color: "red" },
-                    { text: "If you have a good job,", color: "green" },
-                    { text: "think smart.", color: "blue" },
-                    { text: "Think Wise Financial!", color: "brown" },
-                    { text: "Our affordable loans can start repairing your credit right away.", color: "emerald" },
-                    { text: "Say goodbye to cash advances on your redit card", color: "blue" },
-                    { text: "and taking out a bank loan with their extremely high interest rates.", color: "red" },
-                    { text: "Here is something else to consider:", color: "brown" },
-                    { text: "If you own a car that is less than three years old,", color: "blue" },
-                    { text: "you qualify instantly.", color: "red" },
-                    { text: "Visit our website at www.wise-financial.com.", color: "green" }
-                ],
-                ipa: "dɪd ju: ɔːl peɪ ɒf jɔː dɛts? ɪf ju: hæv ə gʊd dʒɒb, θɪŋk smɑ:t. θɪŋk waɪz faɪˈnænʃəl! ˈaʊər əˈfɔːdəbl ləʊnz kæn stɑːt rɪˈpeərɪŋ jɔː ˈkrɛdɪt raɪt əˈweɪ. seɪ gʊdˈbaɪ tu: kæʃ ədˈvɑːnsɪz ɒn jɔː ˈkrɛdɪt kɑːd ænd ˈteɪkɪŋ aʊt ə bæŋk ləʊn wɪð ðeər ɪksˈtriːmli haɪ ˈɪntrəst reɪts. hɪər ɪz ˈsʌmθɪŋ ɛls tu: kənˈsɪdə: ɪf ju: əʊn ə kɑː ðæt ɪz lɛs ðæn θriː jɪəz əʊld, ju: ˈkwɒlɪfaɪ ˈɪnstəntli. ˈvɪzɪt ˈaʊər ˈwɛbˌsaɪt æt waɪz-faɪˈnænʃəl.kɒm.",
-                translation: "Tất cả các bạn đã trả hết các khoản nợ của mình chưa? Nếu bạn có một công việc tốt, hãy suy nghĩ thông minh. Hãy nghĩ đến Wise Financial! Các khoản vay giá cả phải chăng của chúng tôi có thể bắt đầu phục hồi tín dụng của bạn ngay lập tức. Hãy nói lời tạm biệt với việc ứng tiền mặt từ thẻ tín dụng và vay ngân hàng với mức lãi suất cực cao. Đây là một điều nữa cần cân nhắc: Nếu bạn sở hữu một chiếc xe ô tô chưa đầy ba năm tuổi, bạn đủ điều kiện ngay lập tức. Hãy truy cập trang web của chúng tôi tại www.wise-financial.com."
-            },
-            {
-                id: 2,
-                title: "2. You don't need to spend all of your hard earned money on bakery bread.",
-                fullText: "You don't need to spend all of your hard earned money on bakery bread. Making your own bread at home is easy with the new Double Duty Dough Mixer by Berring. Unlike other bread machines that can be difficult to clean and store, the Double Duty Dough Mixer is compact and dishwasher safe.",
-                chunks: [
-                    { text: "You don't need to spend all of your hard earned money on bakery bread.", color: "blue" },
-                    { text: "Making your own bread at home is easy with the new Double Duty Dough Mixer by Berring.", color: "green" },
-                    { text: "Unlike other bread machines that can be difficult to clean and store,", color: "orange" },
-                    { text: "the Double Duty Dough Mixer is compact and dishwasher safe.", color: "emerald" }
-                ],
-                ipa: "ju: dəʊnt niːd tu: spɛnd ɔːl ɒv jɔː hɑːd ɜːnd ˈmʌni ɒn ˈbeɪkəri brɛd. ˈmeɪkɪŋ jɔːr əʊn brɛd æt həʊm ɪz ˈiːzi wɪð ðə njuː ˈdʌbl ˈdjuːti dəʊ ˈmɪksə baɪ ˈbɛrɪŋ.",
-                translation: "Bạn không cần phải tiêu hết số tiền vất vả kiếm được vào bánh mì ở tiệm. Tự làm bánh mì tại nhà thật dễ dàng với Máy trộn bột Double Duty mới của Berring. Khác với những máy làm bánh mì khác khó vệ sinh và cất giữ, máy trộn Double Duty nhỏ gọn và an toàn khi dùng trong máy rửa bát."
-            }
-        ];
-
-        // Lựa chọn bộ dữ liệu dựa theo type
-        const activeDataset = (currentPracticeType === 'passage') ? passagesData : sentencesData;
         const storageBookmarkKey = (currentPracticeType === 'passage') ? 'studyprep_passage_bookmarks' : 'studyprep_sentence_bookmarks';
         const storageCountKey = (currentPracticeType === 'passage') ? 'studyprep_passage_practice_counts' : 'studyprep_sentence_practice_counts';
 
@@ -607,6 +666,8 @@
             }
         }
 
+        let recordingBlobs = {};
+
         // Ghi âm Micro thực tế với MediaRecorder API
         async function toggleRealRecording() {
             const micBtn = document.getElementById('mainMicBtn');
@@ -629,7 +690,9 @@
                         const audioBlob = new Blob(audioChunks, { type: 'audio/webm;codecs=opus' });
                         const audioUrl = URL.createObjectURL(audioBlob);
                         const durationSec = Math.round((Date.now() - recordStartTime) / 1000);
-                        addRealRecordingItem(audioUrl, durationSec);
+                        const recId = 'rec_' + Date.now();
+                        recordingBlobs[recId] = audioBlob;
+                        addRealRecordingItem(audioUrl, durationSec, recId);
 
                         // Tắt các track micro
                         stream.getTracks().forEach(track => track.stop());
@@ -676,36 +739,179 @@
         }
 
         // Thêm bản ghi âm thật vào danh sách "Ghi âm của tôi"
-        function addRealRecordingItem(audioUrl, durationSec) {
+        function addRealRecordingItem(audioUrl, durationSec, recId) {
             document.getElementById('recordingsEmpty').style.display = 'none';
             const list = document.getElementById('recordingsList');
             list.style.display = 'block';
 
             const item = document.createElement('div');
             item.className = 'sp-recording-item';
+            item.id = `item-${recId}`;
+            item.style.flexDirection = 'column';
+            item.style.alignItems = 'stretch';
+            item.style.gap = '12px';
+
             const timeStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 
             item.innerHTML = `
-                <div class="sp-recording-info">
-                    <button type="button" class="sp-circle-plus-btn" style="width: 32px; height: 32px; border-color: #0076FE; color: #0076FE;" onclick="playRecordedAudio('${audioUrl}', this)">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                    </button>
-                    <div>
-                        <div style="font-size: 14.5px; font-weight: 700; color: #1E293B;">Bản ghi âm ${timeStr} (${durationSec}s)</div>
-                        <div style="font-size: 12px; color: #64748B;">Đã thu trực tiếp qua Microphone • Nhấn nút Play để nghe lại</div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                    <div class="sp-recording-info">
+                        <button type="button" class="sp-circle-plus-btn" style="width: 32px; height: 32px; border-color: #0076FE; color: #0076FE;" onclick="playRecordedAudio('${audioUrl}', this)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        </button>
+                        <div>
+                            <div style="font-size: 14.5px; font-weight: 700; color: #1E293B;">Bản ghi âm ${timeStr} (${durationSec}s)</div>
+                            <div style="font-size: 12px; color: #64748B;">Đã thu trực tiếp qua Microphone • Nhấn nút Play để nghe lại</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <audio src="${audioUrl}" controls class="sp-recording-audio" style="height: 32px; max-width: 200px;"></audio>
+                        <button type="button" class="sp-ai-eval-btn" id="evalBtn-${recId}" onclick="evaluateWithGemini('${recId}')">
+                            <span>✨</span> <span>Chấm điểm AI</span>
+                        </button>
+                        <button type="button" class="sp-recording-delete-btn" title="Xóa bản ghi âm này" onclick="document.getElementById('item-${recId}').remove(); checkRecordingsEmpty();">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 12px;">
-                    <audio src="${audioUrl}" controls class="sp-recording-audio" style="height: 32px; max-width: 220px;"></audio>
-                    <button type="button" class="sp-recording-delete-btn" title="Xóa bản ghi âm này" onclick="this.closest('.sp-recording-item').remove(); checkRecordingsEmpty();">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
-                </div>
+                <div id="evalResult-${recId}" style="display: none; width: 100%;"></div>
             `;
             list.prepend(item);
 
             // Cập nhật số lần luyện tập vào LocalStorage
             incrementPracticeCount(activeDataset[currentIndex].id);
+        }
+
+        async function evaluateWithGemini(recId) {
+            const btn = document.getElementById(`evalBtn-${recId}`);
+            const resultWrap = document.getElementById(`evalResult-${recId}`);
+            const blob = recordingBlobs[recId];
+
+            if (!blob) {
+                alert('Không tìm thấy tệp âm thanh của bản ghi âm để chấm điểm.');
+                return;
+            }
+
+            const currentItem = activeDataset[currentIndex];
+            const questionId = currentItem.db_id || currentItem.id;
+
+            btn.disabled = true;
+            btn.innerHTML = `<span style="display:inline-block; animation: spSpin 1s linear infinite;">⏳</span> AI đang chấm điểm...`;
+
+            const formData = new FormData();
+            formData.append('audio', blob, 'speaking_record.webm');
+            formData.append('question_id', questionId);
+            formData.append('type', currentPracticeType);
+            formData.append('_token', '{{ csrf_token() }}');
+
+            try {
+                const response = await fetch('{{ route("luyen-tap.noi.danh-gia") }}', {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (data.success && data.evaluation) {
+                    btn.innerHTML = `✅ Đã chấm điểm`;
+                    btn.style.background = '#10B981';
+                    btn.style.borderColor = '#10B981';
+                    btn.style.color = '#ffffff';
+
+                    renderAiEvaluationCard(resultWrap, data.evaluation);
+                } else {
+                    alert(data.message || 'Chưa thể chấm điểm bài thi. Vui lòng thử lại.');
+                    btn.disabled = false;
+                    btn.innerHTML = `<span>✨</span> <span>Thử chấm điểm lại</span>`;
+                }
+            } catch (err) {
+                console.error('AI Evaluation error:', err);
+                alert('Có lỗi kết nối khi chấm điểm bằng AI. Vui lòng thử lại.');
+                btn.disabled = false;
+                btn.innerHTML = `<span>✨</span> <span>Thử chấm điểm lại</span>`;
+            }
+        }
+
+        function renderAiEvaluationCard(container, ev) {
+            container.style.display = 'block';
+            const overall = ev.overall_score || 0;
+            const pron = ev.pronunciation_score || 0;
+            const flu = ev.fluency_score || 0;
+            const acc = ev.accuracy_score || 0;
+
+            let scoreColor = '#10B981';
+            if (overall < 120) scoreColor = '#EF4444';
+            else if (overall < 160) scoreColor = '#F59E0B';
+
+            container.innerHTML = `
+                <div class="sp-ai-card">
+                    <div class="sp-ai-card-header">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <div class="sp-ai-icon-badge">🤖</div>
+                            <div>
+                                <h4 class="sp-ai-card-title">Kết quả chấm điểm TOEIC Speaking AI</h4>
+                                <span class="sp-ai-card-subtitle">Mô hình Gemini AI phân tích theo chuẩn ETS TOEIC</span>
+                            </div>
+                        </div>
+                        <div class="sp-ai-total-score" style="color: ${scoreColor}; border-color: ${scoreColor};">
+                            <span class="sp-ai-score-num">${overall}</span>
+                            <span class="sp-ai-score-max">/ 200 điểm</span>
+                        </div>
+                    </div>
+
+                    <div class="sp-ai-criteria-grid">
+                        <div class="sp-ai-crit-box">
+                            <div class="sp-ai-crit-title">
+                                <span>Phát âm (Pronunciation)</span>
+                                <strong>${pron}/100</strong>
+                            </div>
+                            <div class="sp-ai-crit-bar">
+                                <div class="sp-ai-crit-fill" style="width: ${pron}%; background: #0076FE;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sp-ai-crit-box">
+                            <div class="sp-ai-crit-title">
+                                <span>Độ trôi chảy (Fluency)</span>
+                                <strong>${flu}/100</strong>
+                            </div>
+                            <div class="sp-ai-crit-bar">
+                                <div class="sp-ai-crit-fill" style="width: ${flu}%; background: #10B981;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sp-ai-crit-box">
+                            <div class="sp-ai-crit-title">
+                                <span>Độ chính xác (Accuracy)</span>
+                                <strong>${acc}/100</strong>
+                            </div>
+                            <div class="sp-ai-crit-bar">
+                                <div class="sp-ai-crit-fill" style="width: ${acc}%; background: #F59E0B;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    ${ev.transcription ? `
+                        <div class="sp-ai-section">
+                            <strong class="sp-ai-sec-title">🎙 Văn bản nhận dạng từ bài nói:</strong>
+                            <div class="sp-ai-sec-body font-italic">"${ev.transcription}"</div>
+                        </div>
+                    ` : ''}
+
+                    <div class="sp-ai-section">
+                        <strong class="sp-ai-sec-title">💡 Nhận xét từ giám khảo AI:</strong>
+                        <div class="sp-ai-sec-body">${ev.feedback || 'Phát âm tương đối tốt, hãy rèn luyện thêm ngữ điệu.'}</div>
+                    </div>
+
+                    <div class="sp-ai-section sp-ai-section--tip">
+                        <strong class="sp-ai-sec-title">🎯 Mẹo nâng band điểm TOEIC:</strong>
+                        <div class="sp-ai-sec-body">${ev.tips || 'Nhấn trọng âm câu và ngắt nghỉ tự nhiên theo cụm từ.'}</div>
+                    </div>
+                </div>
+            `;
         }
 
         function playRecordedAudio(url, btn) {
