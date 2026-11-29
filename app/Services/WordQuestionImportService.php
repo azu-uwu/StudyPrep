@@ -7,6 +7,7 @@ use App\Models\ExamSection;
 use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Models\TestForm;
+use App\Services\ExamImport\ToeicPartAuditService;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Http\UploadedFile;
@@ -443,6 +444,7 @@ class WordQuestionImportService
     {
         $scope = strtoupper(trim($importScope)) ?: 'AUTO';
         $forcedPart = in_array($scope, self::FIXED_PART_CODES, true) ? $scope : null;
+        $isLockedSingleSkill = in_array($scope, ['LISTENING', 'READING', 'SPEAKING', 'WRITING'], true);
         $activeSkill = match ($scope) {
             'LISTENING', 'FULL_LR' => 'listening',
             'READING' => 'reading',
@@ -494,10 +496,12 @@ class WordQuestionImportService
                 if ($isProductive) {
                     $currentQuestion['options'] = [];
                     $currentQuestion['correct'] = null;
+                } elseif ($pCode === 'PART1') {
+                    $currentQuestion['content'] = '';
                 } elseif ($pCode === 'PART2') {
                     unset($currentQuestion['options']['D'], $currentQuestion['_vn_options']['D']);
-                    if (($currentQuestion['correct'] ?? 'A') === 'D') {
-                        $currentQuestion['correct'] = 'A';
+                    if (strtoupper((string) ($currentQuestion['correct'] ?? '')) === 'D') {
+                        $currentQuestion['correct'] = '';
                     }
                 }
 
@@ -548,8 +552,8 @@ class WordQuestionImportService
                 continue;
             }
 
-            // Nhận diện chuyển Đề mới ("Đề 1", "ĐỀ 2:", "Đề 3", "ACTUAL TEST 1...") -> reset bộ đếm nhóm & ảnh
-            if (preg_match('/^(?:Đề(?:\s*số)?\s*\d+|ACTUAL\s*TEST\s*\d+(?:\s*[\-\–]\s*(?:READING|LISTENING|SPEAKING|WRITING))?)\s*[:\.]?$/iu', $line, $deckMatch)) {
+            // Nhận diện chuyển Đề mới ("Đề 1", "ĐỀ 2:", "1. ACTUAL TEST 1 - LISTENING") -> reset bộ đếm nhóm & ảnh
+            if (preg_match('/^(?:\d{1,2}\s*[\.\)]\s*)?(?:Đề(?:\s*số)?\s*\d+|ACTUAL\s*TEST\s*\d+(?:\s*[\-\–]\s*(?:READING|LISTENING|SPEAKING|WRITING))?)\s*[:\.]?$/iu', $line, $deckMatch)) {
                 $flushQuestion();
                 $capturingStimulus = false;
                 $inReadingTranscriptBlock = false;
@@ -565,7 +569,7 @@ class WordQuestionImportService
                 $pendingAudioUrl = null;
                 $autoSpkCounter = 0;
 
-                if ($forcedPart === null) {
+                if ($forcedPart === null && ! $isLockedSingleSkill) {
                     if (stripos($line, 'READING') !== false) {
                         $activeSkill = 'reading';
                         $currentPart = 'PART5';
@@ -775,8 +779,8 @@ class WordQuestionImportService
                 continue;
             }
 
-            // 2. Nhận diện tiêu đề nhóm câu hỏi ("Questions 131-134...", "Q131-134", "Q149-150", "Q101-130")
-            if (preg_match('/^(?:Questions|Câu|Q)\s*(\d{1,3})\s*[\-\–]\s*(\d{1,3})(?:\s+(?:refer\s+to|dựa\s+vào|liên\s+quan|sau\s+đây).*|:.*)?$/iu', $line, $m)) {
+            // 2. Nhận diện tiêu đề nhóm câu hỏi ("Questions 131-134...", "Questions 38-40 :", "Q131-134")
+            if (preg_match('/^(?:Questions|Câu|Q)\s*(\d{1,3})\s*[\-\–]\s*(\d{1,3})(?:\s+(?:refer\s+to|dựa\s+vào|liên\s+quan|sau\s+đây).*|\s*:.*)?$/iu', $line, $m)) {
                 $flushQuestion();
                 $inReadingTranscriptBlock = false;
                 $inDirectionsBlock = false;
@@ -785,7 +789,7 @@ class WordQuestionImportService
 
                 // Dải Q101-130 là tiêu đề Part 5 câu đơn (không phải nhóm stimulus)
                 if ($rangeStart === 101 && $rangeEnd === 130) {
-                    if ($forcedPart === null) {
+                    if ($forcedPart === null && ! $isLockedSingleSkill) {
                         $activeSkill = 'reading';
                         $currentPart = 'PART5';
                         $hasExplicitPartHeader = true;
@@ -930,7 +934,7 @@ class WordQuestionImportService
                     'audio_url' => $inlineAud,
                     'content' => '',
                     'options' => [],
-                    'correct' => 'A',
+                    'correct' => '',
                     'difficulty' => 'UNSET',
                     'explanation' => null,
                     '_vn_lines' => [],
@@ -942,8 +946,16 @@ class WordQuestionImportService
                 $maxOptionsForCurrent = 4;
             }
 
-            // 6. Nhiều phương án trên cùng 1 dòng (chỉ áp dụng cho L&R)
-            if (! $currentIsProductive && $currentQuestion !== null && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $line, $matches, PREG_SET_ORDER) && count($matches) >= 2) {
+            $startsWithQuestionNumber = preg_match('/^(?:(?:Câu(?:\s*hỏi)?|Question|Q)\s*\d{1,3}\s*[:.\-\)]?|\d{1,3}[\.\)])\s*/iu', $line) === 1;
+            $looksLikeUnnumberedPart2WithInlineOpts = ($currentPart === 'PART2' || $forcedPart === 'PART2')
+                && $currentQuestion !== null
+                && ($currentQuestion['part_code'] ?? '') === 'PART2'
+                && count($currentQuestion['options'] ?? []) >= 3
+                && preg_match('/^.+?\(\s*A\s*\)/u', $line) === 1
+                && ! $this->isVietnameseText($line);
+
+            // 6. Nhiều phương án trên cùng 1 dòng (chỉ áp dụng cho L&R, không nuốt dòng bắt đầu câu mới)
+            if (! $startsWithQuestionNumber && ! $looksLikeUnnumberedPart2WithInlineOpts && ! $currentIsProductive && $currentQuestion !== null && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $line, $matches, PREG_SET_ORDER) && count($matches) >= 2) {
                 $this->assignMultipleOptionsFromMatches($currentQuestion, $matches, $maxOptionsForCurrent);
 
                 continue;
@@ -1071,10 +1083,10 @@ class WordQuestionImportService
                     $pendingReadingTranslation = null;
                 }
 
-                $inferredPart = $this->resolvePartCodeForQuestion($qNum, $currentPart, $activeSkill, $forcedPart, $hasExplicitPartHeader);
                 if ($scope === 'FULL_LR' && $qNum >= 101 && $qNum <= 200) {
                     $activeSkill = 'reading';
                 }
+                $inferredPart = $this->resolvePartCodeForQuestion($qNum, $currentPart, $activeSkill, $forcedPart, $hasExplicitPartHeader);
                 $isListening = in_array($inferredPart, ['PART1', 'PART2', 'PART3', 'PART4'], true);
                 $isProductive = in_array($inferredPart, self::PRODUCTIVE_PART_CODES, true);
                 $effectiveImageUrl = $inlineImageUrl ?: $currentGroupImageUrl;
@@ -1082,6 +1094,17 @@ class WordQuestionImportService
                 $readingTranslation = (! $isListening && $pendingReadingTranslation !== null && trim($pendingReadingTranslation) !== '')
                     ? trim($pendingReadingTranslation)
                     : null;
+
+                $inlineStemOptTail = '';
+                if (! $isProductive && $stem !== '' && preg_match('/\(\s*A\s*\)/u', $stem, $stemOptMatch, PREG_OFFSET_CAPTURE) === 1) {
+                    $splitPos = (int) $stemOptMatch[0][1];
+                    $beforeOpt = trim(substr($stem, 0, $splitPos));
+                    $afterOpt = trim(substr($stem, $splitPos));
+                    if ($beforeOpt !== '' && preg_match('/\(\s*B\s*\)/u', $afterOpt) === 1) {
+                        $stem = $beforeOpt;
+                        $inlineStemOptTail = $afterOpt;
+                    }
+                }
 
                 $currentQuestion = [
                     'question_number' => $qNum,
@@ -1092,9 +1115,9 @@ class WordQuestionImportService
                     'audio_transcript' => $isListening ? $cleanStimulus : $readingTranslation,
                     'image_url' => $effectiveImageUrl,
                     'audio_url' => $inlineAudioUrl,
-                    'content' => $stem,
+                    'content' => $inferredPart === 'PART1' ? '' : $stem,
                     'options' => [],
-                    'correct' => $isProductive ? null : 'A',
+                    'correct' => $isProductive ? null : '',
                     'difficulty' => 'UNSET',
                     'explanation' => null,
                     '_vn_lines' => [],
@@ -1103,7 +1126,65 @@ class WordQuestionImportService
                     '_in_explanation' => false,
                 ];
 
+                if ($inlineStemOptTail !== '' && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $inlineStemOptTail, $stemOptMatches, PREG_SET_ORDER)) {
+                    $this->assignMultipleOptionsFromMatches($currentQuestion, $stemOptMatches, $inferredPart === 'PART2' ? 3 : 4);
+                }
+
                 continue;
+            }
+
+            // 8a. Bắt đủ các câu PART 2 bị thiếu số thứ tự đầu dòng (ví dụ sau câu 18 là câu 19, 20 không đánh số)
+            if (
+                ($currentPart === 'PART2' || $forcedPart === 'PART2')
+                && $currentQuestion !== null
+                && ($currentQuestion['part_code'] ?? '') === 'PART2'
+                && count($currentQuestion['options'] ?? []) >= 3
+                && (int) ($currentQuestion['question_number'] ?? 0) >= 7
+                && (int) ($currentQuestion['question_number'] ?? 0) < 31
+                && ! $this->isVietnameseText($line)
+                && preg_match('/^\(?[A-D][\.\)\:]\s*/u', $line) !== 1
+            ) {
+                $inlineOptPos = null;
+                if (preg_match('/\(\s*A\s*\)/u', $line, $inlineOptMatch, PREG_OFFSET_CAPTURE) === 1) {
+                    $inlineOptPos = (int) $inlineOptMatch[0][1];
+                }
+                $unnumberedStem = $inlineOptPos !== null ? trim(substr($line, 0, $inlineOptPos)) : $line;
+                $unnumberedOptTail = $inlineOptPos !== null ? trim(substr($line, $inlineOptPos)) : '';
+
+                $looksLikePart2Stem = $inlineOptPos !== null
+                    || preg_match('/[\?\.]\s*$/u', $unnumberedStem) === 1
+                    || preg_match('/,\s*(?:haven\'t|hasn\'t|hadn\'t|isn\'t|aren\'t|wasn\'t|weren\'t|don\'t|doesn\'t|didn\'t|won\'t|wouldn\'t|can\'t|couldn\'t|shouldn\'t|right)\s+(?:you|we|they|he|she|it)\s*\??$/iu', $unnumberedStem) === 1;
+
+                if ($looksLikePart2Stem && $unnumberedStem !== '') {
+                    $nextSeq = (int) $currentQuestion['question_number'] + 1;
+                    $flushQuestion();
+
+                    $currentQuestion = [
+                        'question_number' => $nextSeq,
+                        'part_code' => 'PART2',
+                        'group_key' => null,
+                        'group_title' => null,
+                        'stimulus_text' => null,
+                        'audio_transcript' => null,
+                        'image_url' => null,
+                        'audio_url' => null,
+                        'content' => $unnumberedStem,
+                        'options' => [],
+                        'correct' => '',
+                        'difficulty' => 'UNSET',
+                        'explanation' => null,
+                        '_vn_lines' => [],
+                        '_vn_options' => [],
+                        '_in_vn_block' => false,
+                        '_in_explanation' => false,
+                    ];
+
+                    if ($unnumberedOptTail !== '' && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $unnumberedOptTail, $tailMatches, PREG_SET_ORDER)) {
+                        $this->assignMultipleOptionsFromMatches($currentQuestion, $tailMatches, 3);
+                    }
+
+                    continue;
+                }
             }
 
             // Thoát khối Directions/Hướng dẫn chung khi gặp dòng nội dung tiếng Anh
@@ -1223,13 +1304,20 @@ class WordQuestionImportService
             // 11. Dòng dịch tiếng Việt không đánh số nằm ngay dưới câu tiếng Anh đã đọc xong phương án (hoặc dưới đề Speaking/Writing)
             if (
                 $currentQuestion !== null
-                && ! $this->isVietnameseText((string) $currentQuestion['content'])
-                && $this->isVietnameseText($line)
-                && ($currentIsProductive || count($currentQuestion['options']) >= $maxOptionsForCurrent || ! empty($currentQuestion['_in_vn_block']))
+                && (
+                    preg_match('/^(?:Dịch(?:\s+đề\s+bài|\s+câu\s+hỏi|\s+nghĩa)?|Tạm\s+dịch)\s*[:\-]?\s*$/iu', $line) === 1
+                    || (
+                        ! $this->isVietnameseText((string) $currentQuestion['content'])
+                        && $this->isVietnameseText($line)
+                        && ($currentIsProductive || count($currentQuestion['options']) >= $maxOptionsForCurrent || ! empty($currentQuestion['_in_vn_block']))
+                    )
+                )
             ) {
                 $currentQuestion['_in_vn_block'] = true;
-                $cleanVn = preg_replace('/^(?:Dịch(?:\s+đề\s+bài|\s+câu\s+hỏi|\s+nghĩa)?|Tạm\s+dịch)\s*[:\-]\s*/iu', '', $line);
-                $currentQuestion['_vn_lines'][] = trim((string) $cleanVn);
+                $cleanVn = trim((string) preg_replace('/^(?:Dịch(?:\s+đề\s+bài|\s+câu\s+hỏi|\s+nghĩa)?|Tạm\s+dịch)\s*[:\-]?\s*/iu', '', $line));
+                if ($cleanVn !== '') {
+                    $currentQuestion['_vn_lines'][] = $cleanVn;
+                }
 
                 continue;
             }
@@ -1265,6 +1353,36 @@ class WordQuestionImportService
                 if (isset($answerKeyMap[$qNum])) {
                     $questions[$idx]['correct'] = $answerKeyMap[$qNum];
                 }
+            }
+        }
+
+        // Khóa chặt phạm vi kỹ năng theo lựa chọn của Admin (không đoán bừa sang kỹ năng khác)
+        if ($isLockedSingleSkill) {
+            $allowedPartCodes = match ($scope) {
+                'LISTENING' => ['PART1', 'PART2', 'PART3', 'PART4'],
+                'READING' => ['PART5', 'PART6', 'PART7'],
+                'WRITING' => ['WRITING_T1', 'WRITING_T2', 'WRITING_T3'],
+                'SPEAKING' => ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5'],
+                default => [],
+            };
+            if (! empty($allowedPartCodes)) {
+                $questions = array_values(array_filter(
+                    $questions,
+                    static function (array $q) use ($scope, $allowedPartCodes): bool {
+                        if (! in_array((string) ($q['part_code'] ?? ''), $allowedPartCodes, true)) {
+                            return false;
+                        }
+                        $qNum = (int) ($q['question_number'] ?? 0);
+                        if ($scope === 'LISTENING' && $qNum > 100) {
+                            return false;
+                        }
+                        if ($scope === 'READING' && $qNum > 0 && ($qNum < 101 || $qNum > 200)) {
+                            return false;
+                        }
+
+                        return true;
+                    }
+                ));
             }
         }
 
@@ -1980,6 +2098,18 @@ class WordQuestionImportService
         if ($hasStar || str_ends_with($optText, '*') || str_contains($optText, '[Đúng]') || str_contains($optText, '[CORRECT:')) {
             $optText = trim((string) preg_replace('/\*|\[Đúng\]|\[đúng\]|\[CORRECT:\s*[A-D]\]/iu', '', $optText));
             $currentQuestion['correct'] = $label;
+            $currentQuestion['_has_explicit_answer'] = true;
+        }
+
+        // Tách sạch mẫu đáp án dính cuối phương án như "plate.DA: A" hoặc "Đáp án: B"
+        if (preg_match('/^(.*?)(?:[\s\.!\?]+|\b)(?:DA|Đ\/A|Đáp\s*án(?:\s*đúng)?|Answer|Correct)\s*[:\-]?\s*\(?([A-D])\)?\.?\s*$/iu', $optText, $ansMatch)) {
+            $cleanedOpt = trim($ansMatch[1]);
+            if (preg_match('/[\.!\?]$/u', $optText) !== 1 && str_contains($ansMatch[0], '.') && ! str_ends_with($cleanedOpt, '.')) {
+                $cleanedOpt .= '.';
+            }
+            $optText = trim($cleanedOpt);
+            $currentQuestion['correct'] = strtoupper($ansMatch[2]);
+            $currentQuestion['_has_explicit_answer'] = true;
         }
 
         // Nếu là PART1 và option có kèm bản dịch tiếng Việt trong ngoặc -> tách phần tiếng Anh sạch cho options/transcript và lưu bản dịch vào explanation
@@ -2188,8 +2318,8 @@ class WordQuestionImportService
             return $forcedPart;
         }
 
-        // Ép chuẩn dải số câu Reading TOEIC (101–200) kể cả khi file ghi nhầm PART 1 / PART 2 / PART 3
-        if ($qNum >= 101 && $qNum <= 200 && in_array($activeSkill, ['reading', 'auto', 'listening'], true)) {
+        // Ép chuẩn dải số câu Reading TOEIC (101–200) khi đang ở Reading hoặc AUTO (không ép khi khóa Listening)
+        if ($qNum >= 101 && $qNum <= 200 && in_array($activeSkill, ['reading', 'auto'], true)) {
             if ($qNum <= 130) {
                 return 'PART5';
             }
@@ -2222,31 +2352,18 @@ class WordQuestionImportService
             if ($hasExplicitPartHeader && in_array($currentPart, ['PART1', 'PART2', 'PART3', 'PART4'], true)) {
                 return $currentPart;
             }
-            if ($qNum >= 1 && $qNum <= 6) {
-                return 'PART1';
-            }
-            if ($qNum >= 7 && $qNum <= 31) {
-                return 'PART2';
-            }
-            if ($qNum >= 32 && $qNum <= 70) {
-                return 'PART3';
-            }
+            $resolved = ToeicPartAuditService::resolvePartByQuestionNumber($qNum);
 
-            return 'PART4';
+            return in_array($resolved, ['PART1', 'PART2', 'PART3', 'PART4'], true) ? $resolved : 'PART4';
         }
 
         if ($activeSkill === 'reading') {
             if ($hasExplicitPartHeader && in_array($currentPart, ['PART5', 'PART6', 'PART7'], true)) {
                 return $currentPart;
             }
-            if ($qNum >= 131 && $qNum <= 146) {
-                return 'PART6';
-            }
-            if ($qNum >= 147 && $qNum <= 200) {
-                return 'PART7';
-            }
+            $resolved = ToeicPartAuditService::resolvePartByQuestionNumber($qNum);
 
-            return 'PART5';
+            return in_array($resolved, ['PART5', 'PART6', 'PART7'], true) ? $resolved : 'PART5';
         }
 
         // AUTO mode: ưu tiên Part header hiện tại nếu có, fallback theo dải số câu ETS L&R
@@ -2254,26 +2371,7 @@ class WordQuestionImportService
             return $currentPart;
         }
 
-        if ($qNum >= 7 && $qNum <= 31) {
-            return 'PART2';
-        }
-        if ($qNum >= 32 && $qNum <= 70) {
-            return 'PART3';
-        }
-        if ($qNum >= 71 && $qNum <= 100) {
-            return 'PART4';
-        }
-        if ($qNum >= 101 && $qNum <= 130) {
-            return 'PART5';
-        }
-        if ($qNum >= 131 && $qNum <= 146) {
-            return 'PART6';
-        }
-        if ($qNum >= 147 && $qNum <= 200) {
-            return 'PART7';
-        }
-
-        return $currentPart;
+        return ToeicPartAuditService::resolvePartByQuestionNumber($qNum) ?? $currentPart;
     }
 
     private function inferSpeakingPartByNumber(int $qNum): string
@@ -2354,7 +2452,7 @@ class WordQuestionImportService
     private function formatVietnameseTranslation(string $vnStem, array $vnOptions, string $partCode = 'PART5'): string
     {
         $parts = [];
-        $cleanStem = trim($vnStem);
+        $cleanStem = trim((string) preg_replace('/^(?:Dịch(?:\s+đề\s+bài|\s+câu\s+hỏi|\s+nghĩa)?\s*[:\-]?\s*)+/iu', '', trim($vnStem)));
         if ($cleanStem !== '') {
             $parts[] = 'Dịch đề bài: '.$cleanStem;
         }
@@ -2694,7 +2792,7 @@ class WordQuestionImportService
                     'C' => trim((string) ($row[$offset + 3] ?? '')),
                     'D' => $partCode === 'PART2' ? '' : trim((string) ($row[$offset + 4] ?? '')),
                 ]),
-                'correct' => $isProductive ? null : strtoupper(trim((string) ($row[$offset + 5] ?? 'A'))),
+                'correct' => $isProductive ? null : (in_array($rawCsvCorrect = strtoupper(trim((string) ($row[$offset + 5] ?? ''))), ['A', 'B', 'C', 'D'], true) ? $rawCsvCorrect : null),
                 'difficulty' => strtoupper(trim((string) ($row[$offset + 6] ?? 'MEDIUM'))),
                 'explanation' => trim((string) ($row[$offset + 7] ?? '')) ?: null,
             ];

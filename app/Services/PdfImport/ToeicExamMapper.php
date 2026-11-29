@@ -172,6 +172,7 @@ class ToeicExamMapper
         }
 
         $sets = $this->buildStagingSets($mappedQuestions);
+        $sets = $this->validateSetsIntegrity($sets, $validationErrors);
 
         return [
             'questions' => $mappedQuestions,
@@ -192,6 +193,74 @@ class ToeicExamMapper
             ],
             'validation_errors' => $validationErrors,
         ];
+    }
+
+    /**
+     * Kiểm tra sĩ số từng cụm Questions X-Y và phát hiện câu hỏi trùng lặp nội dung & ngữ liệu.
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @param  list<string>  $validationErrors
+     * @return list<array<string, mixed>>
+     */
+    private function validateSetsIntegrity(array $sets, array &$validationErrors): array
+    {
+        $seenFingerprints = [];
+
+        foreach ($sets as $sIdx => $set) {
+            $part = strtoupper((string) ($set['part'] ?? 'PART5'));
+            $title = (string) ($set['title'] ?? '');
+            $questions = is_array($set['questions'] ?? null) ? $set['questions'] : [];
+            $setErrors = is_array($set['errors'] ?? null) ? $set['errors'] : [];
+
+            if (
+                in_array($part, ['PART3', 'PART4', 'PART6', 'PART7'], true)
+                && preg_match('/Questions?\s+(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})/iu', $title, $rm) === 1
+            ) {
+                $start = (int) $rm[1];
+                $end = (int) $rm[2];
+                $expectedCount = max(1, $end - $start + 1);
+                $actualCount = count($questions);
+                if ($actualCount !== $expectedCount) {
+                    $errMsg = "Cụm Questions {$start}–{$end} yêu cầu {$expectedCount} câu nhưng đang nhận diện {$actualCount} câu.";
+                    $setErrors[] = $errMsg;
+                    $validationErrors[] = $errMsg;
+                }
+            }
+
+            foreach ($questions as $qIdx => $q) {
+                $seq = (int) ($q['seq'] ?? ($qIdx + 1));
+                $contentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($q['content'] ?? ''))));
+                $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
+                ksort($opts);
+                $optsNorm = mb_strtolower(implode('|', array_map(static fn (mixed $v): string => trim((string) preg_replace('/\s+/u', ' ', (string) $v)), $opts)));
+
+                if ($contentNorm !== '' || $optsNorm !== '') {
+                    $fingerprint = implode('||', [
+                        $part,
+                        $contentNorm,
+                        trim((string) ($q['media_url'] ?? $set['media_url'] ?? '')),
+                        trim((string) ($set['audio_url'] ?? '')),
+                        mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($set['stimulus'] ?? '')))),
+                        mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($set['transcript'] ?? '')))),
+                        $optsNorm,
+                    ]);
+
+                    if (isset($seenFingerprints[$fingerprint])) {
+                        $firstSeq = $seenFingerprints[$fingerprint];
+                        $dupMsg = "Câu hỏi bị trùng lặp nội dung & ngữ liệu với câu #{$firstSeq}.";
+                        $sets[$sIdx]['questions'][$qIdx]['errors'][] = $dupMsg;
+                        $setErrors[] = $dupMsg;
+                        $validationErrors[] = "Câu #{$seq}: {$dupMsg}";
+                    } else {
+                        $seenFingerprints[$fingerprint] = $seq;
+                    }
+                }
+            }
+
+            $sets[$sIdx]['errors'] = array_values(array_unique($setErrors));
+        }
+
+        return $sets;
     }
 
     public function canonicalPartForQuestionNumber(int $qNum): string
@@ -220,10 +289,32 @@ class ToeicExamMapper
 
         foreach ($mappedQuestions as $q) {
             $partCode = $q['part_code'];
+            $qNum = (int) $q['question_number'];
             $isGrouped = in_array($partCode, ['PART3', 'PART4', 'PART6', 'PART7'], true);
-            $groupKey = $isGrouped && ! empty($q['group_key'])
-                ? $partCode.'_'.$q['group_key']
-                : 'single_'.$q['question_number'];
+            $rawGroupKey = ! empty($q['group_key']) ? (string) $q['group_key'] : '';
+            $groupTitle = (string) ($q['group_title'] ?? '');
+
+            // Đảm bảo câu hỏi không bao giờ bị đẩy vào nhầm cụm nếu nằm ngoài dải Questions X-Y
+            if ($isGrouped && preg_match('/(\d{1,3})[\-\–\_](\d{1,3})/', $groupTitle.' '.$rawGroupKey, $rm) === 1) {
+                $rStart = (int) $rm[1];
+                $rEnd = (int) $rm[2];
+                if ($qNum < $rStart || $qNum > $rEnd) {
+                    $rawGroupKey = '';
+                }
+            }
+
+            // Đảm bảo Part 6 (131-146) luôn gom thành 4 cụm cố định (131-134, 135-138, 139-142, 143-146)
+            if ($partCode === 'PART6' && $rawGroupKey === '') {
+                $bIdx = intdiv(max(0, $qNum - 131), 4);
+                $gStart = 131 + ($bIdx * 4);
+                $gEnd = min(146, $gStart + 3);
+                $rawGroupKey = "P6_{$gStart}_{$gEnd}";
+                $groupTitle = "Questions {$gStart}-{$gEnd}";
+            }
+
+            $groupKey = $isGrouped && $rawGroupKey !== ''
+                ? $partCode.'_'.$rawGroupKey
+                : 'single_'.$qNum;
 
             if (! isset($groupIndexMap[$groupKey])) {
                 $groupIndexMap[$groupKey] = count($sets);

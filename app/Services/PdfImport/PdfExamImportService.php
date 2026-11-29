@@ -6,13 +6,16 @@ use App\Models\PdfImportSession;
 use App\Models\PdfImportStagingQuestion;
 use App\Services\DocxToStandardXmlService;
 use App\Services\PdfImport\Contracts\PdfLayoutExtractorInterface;
+use App\Services\PdfImport\Extractors\PythonPdfLayoutExtractor;
 use App\Services\PdfImport\Parsers\PdfAnswerScriptParser;
 use App\Services\PdfImport\Parsers\PdfListeningQuestionParser;
 use App\Services\PdfImport\Parsers\PdfReadingQuestionParser;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 
 /**
  * Pipeline điều phối toàn bộ quy trình Bulk Import đề thi TOEIC L&R từ PDF:
@@ -92,9 +95,29 @@ class PdfExamImportService
         try {
             // 2. Extract & Parse PDF Đề qua các Strategy (Source-of-Truth Routing: Kịch bản A vs B)
             $relativeImgPrefix = 'storage/staging/import_'.$sessionId.'/images';
-            $extractedQuestionDoc = $this->extractor->extract($qPdfPath, $imageDir, $relativeImgPrefix);
-            $hasTextLayer = $this->hasSubstantialTextLayer($extractedQuestionDoc);
+            $extractedQuestionDoc = $this->extractor->extract($qPdfPath, $imageDir, $relativeImgPrefix, $scope);
 
+            // 3. Extract & Parse PDF Đáp án/Script (luôn dùng scope ANSWER để không cắt nhầm bảng đáp án thành ảnh)
+            $answerData = ['answers' => [], 'transcripts' => [], 'explanations' => [], 'fallback_questions' => []];
+            $extractedAnswerDoc = null;
+            $smartGuardSwapped = false;
+            if ($aPdfPath !== null) {
+                $answerImgDir = $stagingDir.'/answer_images';
+                $extractedAnswerDoc = $this->extractor->extract($aPdfPath, $answerImgDir, $relativeImgPrefix, 'ANSWER');
+
+                // Smart Guard: nếu Admin chọn nhầm File Đáp án tiếng Việt vào ô 1 và File Đề tiếng Anh vào ô 2 -> tự động hoán đổi đúng chiều
+                if ($this->looksLikeAnswerKeyDoc($extractedQuestionDoc) && ! $this->looksLikeAnswerKeyDoc($extractedAnswerDoc) && $this->hasSubstantialTextLayer($extractedAnswerDoc)) {
+                    [$extractedQuestionDoc, $extractedAnswerDoc] = [$extractedAnswerDoc, $extractedQuestionDoc];
+                    $smartGuardSwapped = true;
+                    Log::warning('Smart Guard: Phát hiện Admin tải nhầm File Đáp án vào ô Đề thi -> tự động hoán đổi đúng chiều.', [
+                        'import_session_id' => $sessionId,
+                    ]);
+                }
+
+                $answerData = $this->answerScriptParser->parse($extractedAnswerDoc);
+            }
+
+            $hasTextLayer = $this->hasSubstantialTextLayer($extractedQuestionDoc);
             $parsedQuestions = [];
             if ($hasTextLayer) {
                 // Kịch bản A: PDF Đề có text layer đầy đủ -> File 1 là nguồn chính cho content/options/stimulus/media
@@ -105,15 +128,7 @@ class PdfExamImportService
                 }
             }
 
-            // 3. Extract & Parse PDF Đáp án/Script (nếu có)
-            $answerData = ['answers' => [], 'transcripts' => [], 'explanations' => [], 'fallback_questions' => []];
-            if ($aPdfPath !== null) {
-                $answerImgDir = $stagingDir.'/answer_images';
-                $extractedAnswerDoc = $this->extractor->extract($aPdfPath, $answerImgDir, $relativeImgPrefix);
-                $answerData = $this->answerScriptParser->parse($extractedAnswerDoc);
-            }
-
-            // Kịch bản B: PDF Đề là bản Scan (không có text layer) -> dùng bảng Script/Key làm khung câu hỏi & ghép ảnh Part 1 (1..6) từ File 1
+            // Kịch bản B (Scan PDF không có text layer hoặc không đọc được câu hỏi): fallback 0-token sang bảng Script/Key từ File 2
             if ((! $hasTextLayer || empty($parsedQuestions)) && ! empty($answerData['fallback_questions'])) {
                 $parsedQuestions = $this->attachScanImagesToFallbackQuestions(
                     $answerData['fallback_questions'],
@@ -136,14 +151,35 @@ class PdfExamImportService
                 $parsedQuestions = $this->mergeReadingFallbackOptionsFromAnswerScript(
                     $parsedQuestions,
                     $answerData['fallback_questions'],
-                    $scope
+                    $scope,
+                    $hasTextLayer
                 );
             }
 
             $parsedQuestions = $this->mergeFragmentedQuestionsBySeq($parsedQuestions);
+            $parsedQuestions = $this->repairMissingOptionsFromTranscript($parsedQuestions, $answerData['transcripts'] ?? []);
+            $parsedQuestions = $this->normalizeReadingGroupsAndCrossCheckAnswers($parsedQuestions, $answerData);
 
-            // 4 & 5. Merge theo question_number & Validate
+            // Khóa chặt phạm vi kỹ năng theo lựa chọn của Admin (không đoán bừa sang kỹ năng khác)
+            $normalizedScope = strtoupper(trim($scope));
+            if ($normalizedScope === 'LISTENING') {
+                $parsedQuestions = array_values(array_filter(
+                    $parsedQuestions,
+                    static fn (array $q): bool => (int) ($q['question_number'] ?? 0) >= 1 && (int) ($q['question_number'] ?? 0) <= 100
+                ));
+            } elseif ($normalizedScope === 'READING') {
+                $parsedQuestions = array_values(array_filter(
+                    $parsedQuestions,
+                    static fn (array $q): bool => (int) ($q['question_number'] ?? 0) >= 101 && (int) ($q['question_number'] ?? 0) <= 200
+                ));
+            }
+
+            // 4 & 5. Merge theo question_number & Validate (thuần thuật toán, < 3s)
             $mapped = $this->mapper->mapAndValidate($parsedQuestions, $answerData, $scope, $aPdfPath !== null);
+
+            if ($smartGuardSwapped) {
+                array_unshift($mapped['validation_errors'], 'Smart Guard: Phát hiện File Đáp án được tải vào ô Đề thi và File Đề ở ô Đáp án -> Hệ thống đã tự động hoán đổi đúng chiều.');
+            }
 
             // 6. Lưu vào bảng Staging DB + staging.json để hiển thị trên Review UI
             DB::transaction(function () use ($session, $sessionId, $mapped): void {
@@ -241,6 +277,29 @@ class PdfExamImportService
     }
 
     /**
+     * Nhận diện file PDF có phải là File Đáp án / Giải thích (KEY AND EXPLANATION, Nội dung đề, Giải thích) hay không.
+     *
+     * @param  array<string, mixed>  $extractedDoc
+     */
+    private function looksLikeAnswerKeyDoc(array $extractedDoc): bool
+    {
+        $sampleText = '';
+        foreach (array_slice($extractedDoc['pages'] ?? [], 0, 3) as $page) {
+            foreach ($page['blocks'] ?? [] as $block) {
+                $sampleText .= ' '.(string) ($block['text'] ?? '');
+            }
+            foreach ($page['tables'] ?? [] as $table) {
+                $sampleText .= ' '.(string) ($table['text'] ?? '');
+            }
+        }
+        if (trim($sampleText) === '') {
+            return false;
+        }
+
+        return preg_match('/(?:KEY\s+AND\s+EXPLANATION|Nội\s*dung\s*đề|Đáp\s*án\s*và\s*giải\s*thích|Giải\s*thích\s*:)/iu', $sampleText) === 1;
+    }
+
+    /**
      * Kịch bản B (Scan Listening PDF): Gắn tuần tự 6 ảnh Part 1 (câu 1..6) từ File 1 vào khung câu hỏi từ File 2.
      *
      * @param  list<array<string, mixed>>  $fallbackQuestions
@@ -319,7 +378,338 @@ class PdfExamImportService
             }
         }
 
+        // Gắn ảnh bảng biểu cắt từ PDF scan (scan_table_regions) vào cuối <stimulus> các cụm câu Part 7 (147..200)
+        $part7StartPage = $pageCount >= 10 ? max(2, (int) floor($pageCount * 0.42)) : 1;
+        $scanTableRegions = [];
+        foreach ($pages as $page) {
+            $pNo = (int) ($page['page_no'] ?? 1);
+            if ($pNo < $part7StartPage) {
+                continue;
+            }
+            foreach ($page['scan_table_regions'] ?? [] as $reg) {
+                $url = (string) ($reg['url'] ?? '');
+                if ($url === '' && ! empty($reg['relative_path'])) {
+                    $url = '/'.ltrim((string) $reg['relative_path'], '/');
+                }
+                if ($url === '') {
+                    continue;
+                }
+                $scanTableRegions[] = [
+                    'page_no' => $pNo,
+                    'y0' => (float) ($reg['y0'] ?? 0),
+                    'url' => $url,
+                ];
+            }
+        }
+
+        if (! empty($scanTableRegions)) {
+            $part7Groups = [];
+            foreach ($fallbackQuestions as $idx => $q) {
+                $qNum = (int) ($q['question_number'] ?? 0);
+                if ($qNum < 147 || $qNum > 200) {
+                    continue;
+                }
+                $gKey = (string) ($q['group_key'] ?? ('PART7_Q'.$qNum));
+                if (! isset($part7Groups[$gKey])) {
+                    $part7Groups[$gKey] = [
+                        'min_seq' => $qNum,
+                        'max_seq' => $qNum,
+                        'indices' => [],
+                    ];
+                }
+                $part7Groups[$gKey]['min_seq'] = min($part7Groups[$gKey]['min_seq'], $qNum);
+                $part7Groups[$gKey]['max_seq'] = max($part7Groups[$gKey]['max_seq'], $qNum);
+                $part7Groups[$gKey]['indices'][] = $idx;
+            }
+
+            if (! empty($part7Groups)) {
+                $p7GroupList = array_values($part7Groups);
+                $spanPages = max(1, $pageCount - $part7StartPage);
+
+                foreach ($scanTableRegions as $reg) {
+                    $pNo = $reg['page_no'];
+                    $targetSeq = 147.0 + (($pNo - $part7StartPage) / $spanPages) * (200.0 - 147.0);
+
+                    $bestGroup = null;
+                    $bestDist = PHP_FLOAT_MAX;
+                    foreach ($p7GroupList as $grp) {
+                        if ($targetSeq >= $grp['min_seq'] && $targetSeq <= $grp['max_seq']) {
+                            $bestGroup = $grp;
+                            break;
+                        }
+                        $mid = ($grp['min_seq'] + $grp['max_seq']) / 2.0;
+                        $dist = abs($targetSeq - $mid);
+                        if ($dist < $bestDist) {
+                            $bestDist = $dist;
+                            $bestGroup = $grp;
+                        }
+                    }
+
+                    if ($bestGroup !== null) {
+                        $imgTag = '<img src="'.e($reg['url']).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
+                        foreach ($bestGroup['indices'] as $qIdx) {
+                            $existingStim = trim((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
+                            if (str_contains($existingStim, $reg['url'])) {
+                                continue;
+                            }
+                            $fallbackQuestions[$qIdx]['stimulus_text'] = $existingStim === ''
+                                ? $imgTag
+                                : $existingStim."\n".$imgTag;
+                        }
+                    }
+                }
+            }
+        }
+
         return $fallbackQuestions;
+    }
+
+    /**
+     * Kế thừa stimulus cho cụm Part 6/7 vắt sang trang mới, cắt ảnh từ tọa độ `box_2d` (250 DPI)
+     * gắn vào `media_url` (Part 1, 3, 4) hoặc `<stimulus>` (Part 6, 7), và dọn ảnh tạm `scan_page_*_full.jpg`.
+     *
+     * @param  list<array<string, mixed>>  $geminiQuestions
+     * @param  array<string, mixed>  $extractedQuestionDoc
+     * @return list<array<string, mixed>>
+     */
+    private function attachVerifiedScanTableImages(array $geminiQuestions, array $extractedQuestionDoc): array
+    {
+        // 1. Kế thừa stimulus nếu cụm Part 6/7 đầu trang mới không có đoạn văn đi kèm mà nối tiếp bài đọc trước
+        $lastReadingStimulus = null;
+        $lastReadingMaxSeq = null;
+        $lastReadingPart = null;
+        foreach ($geminiQuestions as $idx => $q) {
+            $pCode = strtoupper((string) ($q['part_code'] ?? ''));
+            $qNum = (int) ($q['question_number'] ?? 0);
+            if (! in_array($pCode, ['PART6', 'PART7'], true)) {
+                continue;
+            }
+            $currStim = trim((string) ($q['stimulus_text'] ?? ''));
+            if ($currStim !== '') {
+                $lastReadingStimulus = $currStim;
+                $lastReadingMaxSeq = $qNum;
+                $lastReadingPart = $pCode;
+            } elseif ($lastReadingStimulus !== null && $lastReadingPart === $pCode && $lastReadingMaxSeq !== null && $qNum <= $lastReadingMaxSeq + 4) {
+                $geminiQuestions[$idx]['stimulus_text'] = $lastReadingStimulus;
+                $lastReadingMaxSeq = max($lastReadingMaxSeq, $qNum);
+            }
+        }
+
+        $pages = $extractedQuestionDoc['pages'] ?? [];
+        $pagesByNo = [];
+        foreach ($pages as $page) {
+            $pNo = (int) ($page['page_no'] ?? 0);
+            if ($pNo > 0) {
+                $pagesByNo[$pNo] = $page;
+            }
+        }
+
+        // 2. Gom các visual_regions (box_2d) từ Gemini Vision để cắt chính xác từ ảnh 250 DPI
+        $regionsByPage = [];
+        $seenRegionKeys = [];
+        foreach ($geminiQuestions as $q) {
+            foreach ((array) ($q['visual_regions'] ?? []) as $vr) {
+                if (! is_array($vr) || ! is_array($vr['box_2d'] ?? null) || count($vr['box_2d']) !== 4) {
+                    continue;
+                }
+                $pNo = (int) ($vr['page'] ?? 0);
+                if ($pNo <= 0 || empty($pagesByNo[$pNo]['scan_page_image']['path'])) {
+                    continue;
+                }
+                $key = $pNo.'|'.implode(',', array_map('intval', $vr['box_2d']));
+                if (isset($seenRegionKeys[$key])) {
+                    $seenRegionKeys[$key]['question_seqs'] = array_values(array_unique(array_merge(
+                        $seenRegionKeys[$key]['question_seqs'],
+                        array_map('intval', (array) ($vr['question_seqs'] ?? []))
+                    )));
+
+                    continue;
+                }
+                $entry = [
+                    'box_2d' => array_map('intval', $vr['box_2d']),
+                    'type' => (string) ($vr['type'] ?? 'table'),
+                    'question_seqs' => array_map('intval', (array) ($vr['question_seqs'] ?? [])),
+                ];
+                $seenRegionKeys[$key] = &$entry;
+                $regionsByPage[$pNo][] = &$entry;
+                unset($entry);
+            }
+        }
+
+        $croppedAnyFromBox2d = false;
+        if (! empty($regionsByPage)) {
+            $croppedResults = $this->cropVisualRegionsWithPython($regionsByPage, $pagesByNo);
+            if (! empty($croppedResults)) {
+                $croppedAnyFromBox2d = true;
+                $qIndexBySeq = [];
+                foreach ($geminiQuestions as $idx => $q) {
+                    $qIndexBySeq[(int) ($q['question_number'] ?? 0)][] = $idx;
+                }
+
+                foreach ($croppedResults as $crop) {
+                    $cropPath = (string) ($crop['path'] ?? '');
+                    $url = $this->toPublicStorageUrl($cropPath);
+                    if ($url === '') {
+                        continue;
+                    }
+                    $pNo = (int) ($crop['page'] ?? 0);
+                    foreach ((array) ($crop['question_seqs'] ?? []) as $seq) {
+                        foreach ($qIndexBySeq[(int) $seq] ?? [] as $qIdx) {
+                            $partCode = strtoupper((string) ($geminiQuestions[$qIdx]['part_code'] ?? ''));
+                            if (in_array($partCode, ['PART1', 'PART3', 'PART4'], true)) {
+                                if (empty($geminiQuestions[$qIdx]['media_url'])) {
+                                    $geminiQuestions[$qIdx]['media_url'] = ltrim($url, '/');
+                                }
+                            } else {
+                                $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                                if (! str_contains($existingStim, $url)) {
+                                    $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
+                                    $geminiQuestions[$qIdx]['stimulus_text'] = $existingStim === '' ? $imgTag : $existingStim."\n".$imgTag;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback cho scan_table_regions (nếu Gemini không trả box_2d) & dọn file thừa/tạm
+        $groupIndicesByPage = [];
+        foreach ($geminiQuestions as $idx => $q) {
+            $qNum = (int) ($q['question_number'] ?? 0);
+            if ($qNum < 147 || $qNum > 200 || empty($q['has_table_or_form'])) {
+                continue;
+            }
+            foreach ((array) ($q['source_pages'] ?? []) as $pNo) {
+                $pInt = (int) $pNo;
+                if ($pInt > 0) {
+                    $groupIndicesByPage[$pInt][] = $idx;
+                }
+            }
+        }
+
+        foreach ($pages as $page) {
+            $pNo = (int) ($page['page_no'] ?? 0);
+            foreach ($page['scan_table_regions'] ?? [] as $reg) {
+                $url = (string) ($reg['url'] ?? '');
+                if ($url === '' && ! empty($reg['relative_path'])) {
+                    $url = '/'.ltrim((string) $reg['relative_path'], '/');
+                }
+                $diskPath = (string) ($reg['path'] ?? '');
+                $targetIndices = $groupIndicesByPage[$pNo] ?? [];
+
+                if ($croppedAnyFromBox2d || empty($targetIndices) || $url === '') {
+                    if ($diskPath !== '' && File::exists($diskPath)) {
+                        File::delete($diskPath);
+                    }
+
+                    continue;
+                }
+
+                $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
+                foreach ($targetIndices as $qIdx) {
+                    $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                    if (str_contains($existingStim, $url)) {
+                        continue;
+                    }
+                    $geminiQuestions[$qIdx]['stimulus_text'] = $existingStim === ''
+                        ? $imgTag
+                        : $existingStim."\n".$imgTag;
+                }
+            }
+
+            // Xóa file tạm scan_page_{p}_full.jpg sau khi đã cắt xong
+            $fullImgPath = (string) ($page['scan_page_image']['path'] ?? '');
+            if ($fullImgPath !== '' && File::exists($fullImgPath)) {
+                File::delete($fullImgPath);
+            }
+        }
+
+        return $geminiQuestions;
+    }
+
+    /**
+     * Gọi Python `scripts/pdf_toeic_extract.py --crop-regions=...` cắt vùng tọa độ chuẩn hóa box_2d (0..1000).
+     *
+     * @param  array<int, list<array<string, mixed>>>  $regionsByPage
+     * @param  array<int, array<string, mixed>>  $pagesByNo
+     * @return list<array<string, mixed>>
+     */
+    private function cropVisualRegionsWithPython(array $regionsByPage, array $pagesByNo): array
+    {
+        $payloadPages = [];
+        $firstOutDir = '';
+        foreach ($regionsByPage as $pNo => $regions) {
+            $fullPath = (string) ($pagesByNo[$pNo]['scan_page_image']['path'] ?? '');
+            if ($fullPath === '' || ! File::exists($fullPath)) {
+                continue;
+            }
+            $outDir = dirname($fullPath);
+            if ($firstOutDir === '') {
+                $firstOutDir = $outDir;
+            }
+            $payloadPages[] = [
+                'page' => $pNo,
+                'full_image_path' => $fullPath,
+                'output_dir' => $outDir,
+                'regions' => $regions,
+            ];
+        }
+
+        if (empty($payloadPages) || $firstOutDir === '') {
+            return [];
+        }
+
+        $cfgPath = $firstOutDir.DIRECTORY_SEPARATOR.'crop_regions_'.Str::random(6).'.json';
+        File::put($cfgPath, (string) json_encode(['pages' => $payloadPages], JSON_UNESCAPED_UNICODE));
+
+        $scriptPath = base_path('scripts/pdf_toeic_extract.py');
+        $resolvedPython = app(PythonPdfLayoutExtractor::class)->resolvePythonBinary();
+        $pythonBins = array_values(array_filter(array_unique([
+            $resolvedPython,
+            trim((string) config('services.python_bin', '')),
+            'python',
+            'py',
+            'python3',
+        ])));
+
+        try {
+            foreach ($pythonBins as $bin) {
+                try {
+                    $process = new Process([$bin, $scriptPath, "--crop-regions={$cfgPath}"]);
+                    $process->setTimeout(60);
+                    $process->run();
+                    if ($process->isSuccessful()) {
+                        $decoded = json_decode(trim($process->getOutput()), true);
+                        if (is_array($decoded) && is_array($decoded['cropped'] ?? null)) {
+                            return $decoded['cropped'];
+                        }
+                    }
+                } catch (\Throwable) {
+                    continue;
+                }
+            }
+        } finally {
+            if (File::exists($cfgPath)) {
+                File::delete($cfgPath);
+            }
+        }
+
+        return [];
+    }
+
+    private function toPublicStorageUrl(string $diskPath): string
+    {
+        $normDisk = str_replace('\\', '/', $diskPath);
+        $publicRoot = str_replace('\\', '/', storage_path('app/public')).'/';
+        if (str_starts_with(strtolower($normDisk), strtolower($publicRoot))) {
+            return '/storage/'.ltrim(substr($normDisk, strlen($publicRoot)), '/');
+        }
+        if (preg_match('#/storage/app/public/(.+)$#i', $normDisk, $m) === 1) {
+            return '/storage/'.ltrim($m[1], '/');
+        }
+
+        return '';
     }
 
     /**
@@ -393,7 +783,8 @@ class PdfExamImportService
     private function mergeReadingFallbackOptionsFromAnswerScript(
         array $parsedQuestions,
         array $fallbackQuestions,
-        string $scope
+        string $scope,
+        bool $hasTextLayer = false
     ): array {
         $fallbackByNum = [];
         foreach ($fallbackQuestions as $fq) {
@@ -425,25 +816,148 @@ class PdfExamImportService
             $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
             $fbOpts = is_array($fb['options'] ?? null) ? $fb['options'] : [];
             foreach (['A', 'B', 'C', 'D'] as $letter) {
-                if (trim((string) ($opts[$letter] ?? '')) === '' && trim((string) ($fbOpts[$letter] ?? '')) !== '') {
+                $curVal = trim((string) ($opts[$letter] ?? ''));
+                $fbVal = trim((string) ($fbOpts[$letter] ?? ''));
+                if ($fbVal === '') {
+                    continue;
+                }
+                if ($curVal === '' || (mb_strlen($fbVal) > mb_strlen($curVal) && str_starts_with(mb_strtolower($fbVal), mb_strtolower($curVal)))) {
                     $opts[$letter] = $fbOpts[$letter];
                 }
             }
             ksort($opts);
             $parsedQuestions[$idx]['options'] = $opts;
 
-            if (trim((string) ($q['content'] ?? '')) === '' && trim((string) ($fb['content'] ?? '')) !== '') {
+            if (! $hasTextLayer && trim((string) ($q['content'] ?? '')) === '' && trim((string) ($fb['content'] ?? '')) !== '') {
                 $parsedQuestions[$idx]['content'] = $fb['content'];
             }
         }
 
-        if ($hasReadingQuestions) {
+        // Chỉ bổ sung toàn bộ câu từ File 2 khi File 1 là PDF scan không có text layer
+        if ($hasReadingQuestions && ! $hasTextLayer) {
             foreach ($fallbackByNum as $num => $fb) {
                 if (! isset($presentReadingNums[$num])) {
                     $parsedQuestions[] = $fb;
                 }
             }
         }
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Hậu kiểm vá phương án bị cắt cụt (A/B/C/D) từ transcript của chính câu hỏi đó.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @param  array<int, string>  $answerTranscripts
+     * @return list<array<string, mixed>>
+     */
+    private function repairMissingOptionsFromTranscript(array $parsedQuestions, array $answerTranscripts): array
+    {
+        foreach ($parsedQuestions as $idx => $q) {
+            $qNum = (int) ($q['question_number'] ?? 0);
+            $partCode = strtoupper((string) ($q['part_code'] ?? ''));
+            $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
+
+            if (count($opts) >= count($allowed)) {
+                continue;
+            }
+
+            $transcript = trim((string) ($q['transcript'] ?? $answerTranscripts[$qNum] ?? ''));
+            if ($transcript === '') {
+                continue;
+            }
+
+            if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/us', $transcript, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $m) {
+                    $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
+                    $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
+                    if (in_array($lbl, $allowed, true) && trim((string) ($opts[$lbl] ?? '')) === '' && $val !== '') {
+                        $opts[$lbl] = $val;
+                    }
+                }
+                ksort($opts);
+                $parsedQuestions[$idx]['options'] = $opts;
+            }
+        }
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Đối chiếu chéo đáp án từ lời giải (Đáp án đúng: X / Chọn (X)), chuẩn hóa nhóm Part 6/7 & làm sạch explanation.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @param  array<string, mixed>  $answerData
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeReadingGroupsAndCrossCheckAnswers(array $parsedQuestions, array &$answerData): array
+    {
+        $groupStimuli = [];
+        $answers = is_array($answerData['answers'] ?? null) ? $answerData['answers'] : [];
+        $explanations = is_array($answerData['explanations'] ?? null) ? $answerData['explanations'] : [];
+
+        foreach ($parsedQuestions as $idx => $q) {
+            $qNum = (int) ($q['question_number'] ?? 0);
+            if ($qNum >= 131 && $qNum <= 146) {
+                $parsedQuestions[$idx]['part_code'] = 'PART6';
+                if (empty($q['group_key'])) {
+                    $blockIdx = intdiv($qNum - 131, 4);
+                    $gStart = 131 + ($blockIdx * 4);
+                    $gEnd = min(146, $gStart + 3);
+                    $parsedQuestions[$idx]['group_key'] = "R_P6_{$gStart}_{$gEnd}";
+                    $parsedQuestions[$idx]['group_title'] = "Questions {$gStart}-{$gEnd}";
+                }
+                if (trim((string) ($q['content'] ?? '')) === '') {
+                    $parsedQuestions[$idx]['content'] = "Blank {$qNum}";
+                }
+            }
+
+            $gKey = (string) ($parsedQuestions[$idx]['group_key'] ?? '');
+            $stim = trim((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            if ($gKey !== '' && $stim !== '' && ! isset($groupStimuli[$gKey])) {
+                $groupStimuli[$gKey] = $stim;
+            }
+
+            // Làm sạch phần dịch đoạn văn tiếng Việt của cụm tiếp theo nếu lỡ dính vào cuối explanation
+            if ($qNum >= 131 && isset($explanations[$qNum]) && is_string($explanations[$qNum])) {
+                $cleanedExp = preg_replace('/\R(?:Questions?|Câu|Đoạn)\s+\d{3}\s*(?:[\-\–\—~]|to|through|and|&)\s*\d{3}\b.*$/isu', '', $explanations[$qNum]);
+                if (is_string($cleanedExp)) {
+                    $explanations[$qNum] = trim($cleanedExp);
+                }
+            }
+
+            // Đối chiếu chéo: nếu explanation có dòng chốt "Đáp án đúng: X" / "Chọn ( X)", bắt buộc correct = X
+            $expText = (string) ($explanations[$qNum] ?? $q['explanation'] ?? '');
+            if ($expText !== '') {
+                if (preg_match('/(?:→|➡)?\s*(?:Đáp\s*án(?:\s*đúng)?|Answer|Key|Correct)\s*[:\-]\s*\(?\s*([A-D])\s*\)?(?![^\r\n●]{0,30}(?:\bsai\b|\bwrong\b|\bloại\b))/iu', $expText, $em)) {
+                    $answers[$qNum] = strtoupper($em[1]);
+                } elseif (preg_match('/(?:→|➡)?\s*Chọn(?:\s*đáp\s*án)?\s*[:\-]?\s*\(?\s*([A-D])\s*\)?(?![^\r\n●]{0,30}(?:\bsai\b|\bwrong\b|\bloại\b))/iu', $expText, $em)) {
+                    $answers[$qNum] = strtoupper($em[1]);
+                } elseif (empty($answers[$qNum]) && preg_match('/(?:^|\R)\s*\(?\s*([A-D])\s*\)?\s*(?=\R|$)/u', $expText, $em)) {
+                    $answers[$qNum] = strtoupper($em[1]);
+                } elseif (empty($answers[$qNum]) && preg_match('/(?:^|\R)\s*([A-D])\s+(?=[^\r\n]*\?)/u', $expText, $em)) {
+                    $answers[$qNum] = strtoupper($em[1]);
+                } elseif (empty($answers[$qNum]) && preg_match('/(?:\([D]\)|\?)\s+[^\r\n]*?\s+([A-D])\s*$/u', $expText, $em)) {
+                    $answers[$qNum] = strtoupper($em[1]);
+                }
+            }
+
+            if (empty($answers[$qNum]) && ! empty($q['correct_answer'])) {
+                $answers[$qNum] = strtoupper(trim((string) $q['correct_answer']));
+            }
+        }
+
+        foreach ($parsedQuestions as $idx => $q) {
+            $gKey = (string) ($q['group_key'] ?? '');
+            if ($gKey !== '' && trim((string) ($q['stimulus_text'] ?? '')) === '' && isset($groupStimuli[$gKey])) {
+                $parsedQuestions[$idx]['stimulus_text'] = $groupStimuli[$gKey];
+            }
+        }
+
+        $answerData['answers'] = $answers;
+        $answerData['explanations'] = $explanations;
 
         return $parsedQuestions;
     }

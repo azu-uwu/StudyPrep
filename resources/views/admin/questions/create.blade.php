@@ -294,7 +294,7 @@
                             <label class="qcreate-field-label" style="margin: 0; color: #0369a1;">
                                 Âm thanh Listening (Upload Audio hoặc Sinh giọng đọc TTS)
                             </label>
-                            <button type="button" id="btnGenerateTts" class="btn-admin-action" style="padding: 5px 12px; font-size: 12px; font-weight: 700; color: #0369a1; border-color: #7dd3fc; background: #ffffff; display: inline-flex; align-items: center; gap: 5px;" onclick="generateTtsAudio()">
+                            <button type="button" id="btnGenerateTts" data-tts-url="{{ route('api.admin.questions.generate-tts') }}" data-csrf="{{ csrf_token() }}" class="btn-admin-action" style="padding: 5px 12px; font-size: 12px; font-weight: 700; color: #0369a1; border-color: #7dd3fc; background: #ffffff; display: inline-flex; align-items: center; gap: 5px;" onclick="generateTtsAudio()">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -918,15 +918,18 @@
 
         var btn = document.getElementById('btnGenerateTts');
         var lbl = document.getElementById('btnGenerateTtsLabel');
+        var ttsUrl = btn ? btn.dataset.ttsUrl : '';
+        var csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || (btn ? btn.dataset.csrf : '');
+        if (!ttsUrl) return;
         if (btn) btn.disabled = true;
         if (lbl) lbl.textContent = 'Đang sinh audio TTS...';
 
-        fetch('{{ route('api.admin.questions.generate-tts') }}', {
+        fetch(ttsUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}'
+                'X-CSRF-TOKEN': csrfToken
             },
             body: JSON.stringify({
                 text: textToSpeak,

@@ -530,3 +530,93 @@ MODIFY COLUMN test_form_id BIGINT NULL DEFAULT NULL;
 ALTER TABLE attempt_response
 ADD COLUMN sequence_no INT NULL
 AFTER question_id;
+
+--- linh bổ sung sql 28/11
+-- Bổ sung cột audio_url cho bảng question_set (tách riêng file âm thanh MP3 với hình ảnh media_url)
+ALTER TABLE question_set
+    ADD COLUMN audio_url VARCHAR(500) NULL AFTER media_url;
+
+-- Bổ sung 2 cột directions_text và directions_audio_url vào bảng exam_section
+ALTER TABLE exam_section
+    ADD COLUMN directions_text TEXT NULL AFTER default_time_limit,
+    ADD COLUMN directions_audio_url VARCHAR(500) NULL AFTER directions_text;
+
+-- Bảng pdf_import_sessions: Lưu phiên Staging Bulk Import PDF
+CREATE TABLE IF NOT EXISTS pdf_import_sessions (
+    import_session_id VARCHAR(64) NOT NULL,
+    admin_user_id BIGINT UNSIGNED NULL,
+    question_file_name VARCHAR(255) NOT NULL,
+    question_pdf_path VARCHAR(255) NOT NULL,
+    answer_file_name VARCHAR(255) NULL,
+    answer_pdf_path VARCHAR(255) NULL,
+    import_scope VARCHAR(20) NOT NULL DEFAULT 'FULL_LR',
+    target_test_id BIGINT UNSIGNED NULL,
+    publish_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    status VARCHAR(30) NOT NULL DEFAULT 'PARSING',
+    summary_json JSON NULL,
+    validation_errors_json JSON NULL,
+    committed_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+
+    PRIMARY KEY (import_session_id),
+    KEY idx_pdf_import_sessions_admin_user (admin_user_id)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+-- Bảng pdf_import_staging_questions: Lưu từng câu hỏi tạm trong phiên Staging PDF
+CREATE TABLE IF NOT EXISTS pdf_import_staging_questions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    import_session_id VARCHAR(64) NOT NULL,
+    question_number SMALLINT UNSIGNED NOT NULL,
+    part_code VARCHAR(20) NOT NULL,
+    group_key VARCHAR(100) NULL,
+    group_title VARCHAR(255) NULL,
+    stimulus_text LONGTEXT NULL,
+    content TEXT NULL,
+    options_json JSON NULL,
+    correct_answer VARCHAR(5) NULL,
+    transcript LONGTEXT NULL,
+    explanation LONGTEXT NULL,
+    media_url VARCHAR(255) NULL,
+    validation_status VARCHAR(20) NOT NULL DEFAULT 'VALID',
+    validation_issues_json JSON NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY pdf_staging_session_qnum_unique (import_session_id, question_number),
+    KEY idx_pdf_staging_session (import_session_id),
+    CONSTRAINT fk_pdf_staging_questions_session
+        FOREIGN KEY (import_session_id)
+        REFERENCES pdf_import_sessions (import_session_id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+-- Bảng cache & cache_locks (từ migration 2026_11_29_065813)
+CREATE TABLE IF NOT EXISTS cache (
+    `key` VARCHAR(255) NOT NULL,
+    `value` MEDIUMTEXT NOT NULL,
+    expiration BIGINT NOT NULL,
+    PRIMARY KEY (`key`),
+    KEY idx_cache_expiration (expiration)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS cache_locks (
+    `key` VARCHAR(255) NOT NULL,
+    owner VARCHAR(255) NOT NULL,
+    expiration BIGINT NOT NULL,
+    PRIMARY KEY (`key`),
+    KEY idx_cache_locks_expiration (expiration)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+-- Bổ sung cột audio_url cho bảng vocabularies (từ migration 2026_11_29_072033)
+ALTER TABLE vocabularies
+    ADD COLUMN audio_url VARCHAR(500) NULL AFTER image_url;

@@ -3,9 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Services\AiToeicService;
-use App\Services\TestFormService;
-use App\Services\WordQuestionImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,69 +12,10 @@ use Illuminate\Support\Str;
 class AiToeicController extends Controller
 {
     /**
-     * AI Parser: Đọc file Word (.docx) kèm hình ảnh/audio nhúng và trả về JSON cấu trúc đề TOEIC chuẩn.
-     * POST /api/admin/questions/ai-parse-docx
-     */
-    public function parseDocx(
-        Request $request,
-        WordQuestionImportService $importService,
-        TestFormService $testFormService
-    ): JsonResponse {
-        $validated = $request->validate([
-            'file' => ['required', 'file', 'max:20480'],
-            'exam_title' => ['nullable', 'string', 'max:255'],
-            'save' => ['nullable', 'boolean'],
-            'default_part_code' => ['nullable', 'string', 'max:32'],
-            'test_form_id' => ['nullable', 'integer'],
-            'status' => ['nullable', 'in:ACTIVE,DRAFT'],
-        ]);
-
-        $file = $request->file('file');
-        $extension = strtolower($file->getClientOriginalExtension());
-        if (! in_array($extension, ['docx', 'json', 'csv', 'txt'], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Định dạng tệp không hỗ trợ. Vui lòng chọn tệp .docx, .json, .csv hoặc .txt.',
-            ], 422);
-        }
-
-        $examTitle = $validated['exam_title'] ?? pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-
-        if ($extension === 'docx') {
-            $structured = $importService->parseDocxToStructuredJson($file->getRealPath(), $examTitle);
-        } else {
-            $flat = $importService->parseUploadedFile($file);
-            $structured = $importService->convertFlatQuestionsToStructuredJson($flat, $examTitle);
-        }
-
-        $response = [
-            'success' => true,
-            'data' => $structured,
-        ];
-
-        if ($request->boolean('save')) {
-            $testFormService->ensureStandardSectionsExist();
-            $flatQuestions = $importService->flattenStructuredJson($structured);
-            $importResult = $importService->importQuestions(
-                $flatQuestions,
-                $validated['default_part_code'] ?? 'PART5',
-                $validated['status'] ?? 'ACTIVE',
-                isset($validated['test_form_id']) ? (int) $validated['test_form_id'] : null,
-            );
-
-            $response['saved_count'] = $importResult['created'];
-            $response['saved_question_ids'] = $importResult['question_ids'];
-            $response['attached_to_test'] = $importResult['attached'];
-        }
-
-        return response()->json($response);
-    }
-
-    /**
-     * AI Explanation: Sinh lời giải chi tiết cho danh sách câu hỏi sau khi học sinh nộp bài thi.
+     * Trả về lời giải có sẵn từ CSDL cho danh sách câu hỏi sau khi học viên nộp bài thi.
      * POST /api/ai/explain-attempt
      */
-    public function explainAttempt(Request $request, AiToeicService $aiService): JsonResponse
+    public function explainAttempt(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'questions' => ['required', 'array', 'min:1', 'max:200'],
@@ -89,7 +27,20 @@ class AiToeicController extends Controller
             'questions.*.correct_answer' => ['nullable', 'string', 'max:20'],
         ]);
 
-        $explanations = $aiService->generateAttemptExplanations($validated['questions']);
+        $qIds = array_values(array_filter(array_map(
+            static fn (array $q): int => (int) ($q['question_id'] ?? 0),
+            $validated['questions']
+        )));
+
+        $dbExplanations = ! empty($qIds) && Schema::hasTable('question')
+            ? DB::table('question')->whereIn('question_id', $qIds)->pluck('explanation', 'question_id')->all()
+            : [];
+
+        $explanations = [];
+        foreach ($validated['questions'] as $q) {
+            $qid = (int) ($q['question_id'] ?? 0);
+            $explanations[$qid] = (string) ($dbExplanations[$qid] ?? '');
+        }
 
         return response()->json([
             'success' => true,
@@ -98,11 +49,11 @@ class AiToeicController extends Controller
     }
 
     /**
-     * Speaking Audio Recording + AI Speech Evaluation:
-     * Lưu file âm thanh ghi âm từ Web Audio API (MediaRecorder) và chấm điểm/nhận xét bằng AI.
+     * Speaking Audio Recording:
+     * Lưu file âm thanh ghi âm từ Web Audio API (MediaRecorder).
      * POST /api/speaking/recordings
      */
-    public function storeSpeakingRecording(Request $request, AiToeicService $aiService): JsonResponse
+    public function storeSpeakingRecording(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'audio' => ['nullable', 'file', 'max:25600'],
@@ -129,9 +80,10 @@ class AiToeicController extends Controller
         }
 
         $transcript = trim((string) ($validated['transcript'] ?? ''));
-        $prompt = trim((string) ($validated['prompt'] ?? 'TOEIC Speaking Practice'));
-
-        $evaluation = $aiService->evaluateSpeaking($prompt, $transcript);
+        $evaluation = [
+            'overall_score' => 0,
+            'feedback' => '',
+        ];
 
         if (
             isset($validated['attempt_id'], $validated['question_id'])

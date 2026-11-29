@@ -67,6 +67,7 @@
     {{-- 2. FORM TẢI LÊN FILE & CẤU HÌNH ĐÍCH ĐẾN (Kế thừa trực tiếp như bên Nhập câu hỏi hàng loạt, không còn bước rườm rà) --}}
     <form action="{{ route('admin.vocabularies.import') }}" method="POST" enctype="multipart/form-data" id="bulkImportVocabForm" onsubmit="return validateVocabImportForm()">
         @csrf
+        <input type="hidden" name="use_staging_review" value="1">
         <input type="hidden" name="return_to_import_view" value="1">
 
         <div class="qimport-top-grid" style="margin-bottom: 24px;">
@@ -333,7 +334,7 @@
             <h3 class="admin-modal-title" id="edit-vocab-modal-title">Cập nhật từ vựng</h3>
             <button type="button" class="admin-modal-close" onclick="closeAdminModal('modal-edit-imported-vocab')">&times;</button>
         </div>
-        <form id="form-edit-imported-vocab" method="POST" action="">
+        <form id="form-edit-imported-vocab" method="POST" action="" data-update-base-url="{{ url('/admin/vocabularies') }}">
             @csrf
             @method('PUT')
             <input type="hidden" name="redirect_back" value="1">
@@ -521,7 +522,10 @@
 
     function openEditImportedVocabModal(v, cleanPos, targetLevel, cleanMeaningVi, cleanDefEn) {
         var form = document.getElementById('form-edit-imported-vocab');
-        form.action = '{{ url('/admin/vocabularies') }}/' + v.vocabulary_id;
+        var baseUrl = form ? form.dataset.updateBaseUrl : '';
+        if (form && baseUrl) {
+            form.action = baseUrl + '/' + v.vocabulary_id;
+        }
         document.getElementById('edit-vocab-modal-title').innerText = 'Cập nhật từ vựng: ' + (v.word || '');
         document.getElementById('edit_vocab_word').value = v.word || '';
         document.getElementById('edit_vocab_pronunciation').value = v.pronunciation || '';

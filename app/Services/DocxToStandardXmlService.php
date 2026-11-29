@@ -60,7 +60,7 @@ class DocxToStandardXmlService
         }
 
         // Ép chuẩn 3 Part Reading (101-130 -> PART5, 131-146 -> PART6, 147-200 -> PART7) & gom nhóm Part 6 mỗi 4 câu
-        if ($effectiveScope === 'READING' || $this->hasReadingNumberRange($parsedQuestions)) {
+        if ($effectiveScope === 'READING' || ($effectiveScope === 'AUTO' && $this->hasReadingNumberRange($parsedQuestions))) {
             $parsedQuestions = $this->enforceReadingPartsAndGrouping($parsedQuestions);
         }
 
@@ -290,10 +290,23 @@ class DocxToStandardXmlService
             return ['parser_lines' => [], 'blocks' => [], 'bold_option_hints' => []];
         }
 
+        $orderedNodes = [];
         foreach ($bodyNodes as $node) {
             if (! $node instanceof DOMElement) {
                 continue;
             }
+            if ($node->localName === 'sdt') {
+                foreach ($xpath->query('./w:sdtContent/*', $node) as $innerNode) {
+                    if ($innerNode instanceof DOMElement) {
+                        $orderedNodes[] = $innerNode;
+                    }
+                }
+            } else {
+                $orderedNodes[] = $node;
+            }
+        }
+
+        foreach ($orderedNodes as $node) {
 
             if ($node->localName === 'p') {
                 $pData = $extractParagraphTextAndBold($node);
@@ -338,6 +351,7 @@ class DocxToStandardXmlService
             } elseif ($node->localName === 'tbl') {
                 $tableRows = [];
                 $tableImages = [];
+                $pendingTableTextLines = [];
 
                 foreach ($xpath->query('./w:tr', $node) as $rowNode) {
                     $rowCellsText = [];
@@ -382,11 +396,29 @@ class DocxToStandardXmlService
                         }
                         $nonEmptyCells = array_values(array_filter($rowCellsText, static fn (string $t): bool => trim($t) !== ''));
                         if (! empty($nonEmptyCells)) {
-                            $parserLines[] = implode(' | ', array_map(
+                            $pendingTableTextLines[] = array_map(
                                 static fn (string $c): string => preg_replace('/\s+/u', ' ', $c) ?? $c,
                                 $nonEmptyCells
-                            ));
+                            );
                         }
+                    }
+                }
+
+                // Nếu là bảng dữ liệu >= 2 hàng và >= 2 cột (không phải bảng câu hỏi), xuất dạng Markdown Table chuẩn
+                $isDataTable = count($pendingTableTextLines) >= 2
+                    && count($pendingTableTextLines[0]) >= 2
+                    && preg_match('/^(?:STT|Question\s+\d|\d{1,3}\.|\(A\))/iu', $pendingTableTextLines[0][0] ?? '') !== 1;
+                if ($isDataTable) {
+                    $colCount = count($pendingTableTextLines[0]);
+                    foreach ($pendingTableTextLines as $rIdx => $cells) {
+                        $parserLines[] = '| '.implode(' | ', $cells).' |';
+                        if ($rIdx === 0) {
+                            $parserLines[] = '| '.implode(' | ', array_fill(0, $colCount, '---')).' |';
+                        }
+                    }
+                } else {
+                    foreach ($pendingTableTextLines as $cells) {
+                        $parserLines[] = implode(' | ', $cells);
                     }
                 }
 
@@ -465,7 +497,7 @@ class DocxToStandardXmlService
             $setIdx = $groupKeyMap[$setKey];
             $options = is_array($q['options'] ?? null) ? $q['options'] : [];
             $seq = (int) ($q['question_number'] ?? ($idx + 1));
-            $qContent = trim((string) ($q['content'] ?? ''));
+            $qContent = $partCode === 'PART1' ? '' : trim((string) ($q['content'] ?? ''));
             if ($partCode === 'PART6' && $qContent === '') {
                 $qContent = "Blank {$seq} (Complete the text)";
             }
@@ -691,9 +723,25 @@ class DocxToStandardXmlService
      */
     public function validateSets(array $sets): array
     {
+        $seenFingerprints = [];
+
         foreach ($sets as $sIdx => $set) {
             $part = strtoupper((string) ($set['part'] ?? 'PART5'));
+            $title = (string) ($set['title'] ?? '');
             $setErrors = [];
+
+            if (
+                in_array($part, ['PART3', 'PART4', 'PART6', 'PART7'], true)
+                && preg_match('/Questions?\s+(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})/iu', $title, $rm) === 1
+            ) {
+                $start = (int) $rm[1];
+                $end = (int) $rm[2];
+                $expectedCount = max(1, $end - $start + 1);
+                $actualCount = count($set['questions'] ?? []);
+                if ($actualCount !== $expectedCount) {
+                    $setErrors[] = "Cụm Questions {$start}–{$end} yêu cầu {$expectedCount} câu nhưng đang nhận diện {$actualCount} câu.";
+                }
+            }
 
             if ($part === 'PART1' && empty($set['media_url'])) {
                 $setErrors[] = 'Part 1 thiếu hình ảnh minh họa (media_url).';
@@ -737,6 +785,28 @@ class DocxToStandardXmlService
                 } else {
                     if (in_array($part, ['SPK_T2', 'WRITING_T1'], true) && empty($q['media_url']) && empty($set['media_url'])) {
                         $qErrors[] = "{$part} thiếu hình ảnh mô tả.";
+                    }
+                }
+
+                $contentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($q['content'] ?? ''))));
+                $optsForFp = is_array($q['options'] ?? null) ? $q['options'] : [];
+                ksort($optsForFp);
+                $optsNorm = mb_strtolower(implode('|', array_map(static fn (mixed $v): string => trim((string) preg_replace('/\s+/u', ' ', (string) $v)), $optsForFp)));
+                if ($contentNorm !== '' || $optsNorm !== '') {
+                    $fingerprint = implode('||', [
+                        $part,
+                        $contentNorm,
+                        trim((string) ($q['media_url'] ?? $set['media_url'] ?? '')),
+                        trim((string) ($set['audio_url'] ?? '')),
+                        mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($set['stimulus'] ?? '')))),
+                        mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($set['transcript'] ?? '')))),
+                        $optsNorm,
+                    ]);
+                    $seqLabel = (int) ($q['seq'] ?? ($qIdx + 1));
+                    if (isset($seenFingerprints[$fingerprint])) {
+                        $qErrors[] = "Câu hỏi bị trùng lặp nội dung & ngữ liệu với câu #{$seenFingerprints[$fingerprint]}.";
+                    } else {
+                        $seenFingerprints[$fingerprint] = $seqLabel;
                     }
                 }
 
@@ -876,7 +946,14 @@ class DocxToStandardXmlService
             }
 
             if (trim((string) ($set['stimulus'] ?? '')) !== '') {
-                $this->appendEscapedXmlElement($dom, $setEl, 'stimulus', (string) $set['stimulus']);
+                $stimClean = $this->sanitizeXmlText((string) $set['stimulus']);
+                $stimEl = $dom->createElement('stimulus');
+                if (str_contains($stimClean, '<')) {
+                    $stimEl->appendChild($dom->createCDATASection(str_replace(']]>', ']]]]><![CDATA[>', $stimClean)));
+                } else {
+                    $stimEl->appendChild($dom->createTextNode($stimClean));
+                }
+                $setEl->appendChild($stimEl);
             }
 
             foreach ($set['questions'] ?? [] as $q) {
@@ -1028,6 +1105,7 @@ class DocxToStandardXmlService
                 || preg_match('/^(?:▶|►|⏸|⏹|🔊)$/u', $trimmed) === 1
                 || preg_match('/^Tốc\s*độ\s*:\s*[\d\.]+x$/iu', $trimmed) === 1
                 || preg_match('/^Giải\s*thích\s*chi\s*tiết\s*[▲▼]?$/iu', $trimmed) === 1
+                || $trimmed === '|'
             ) {
                 continue;
             }
@@ -1065,7 +1143,7 @@ class DocxToStandardXmlService
     /**
      * @param  list<array<string, mixed>>  $questions
      */
-    private function hasReadingNumberRange(array $questions): bool
+    public function hasReadingNumberRange(array $questions): bool
     {
         foreach ($questions as $q) {
             $num = (int) ($q['question_number'] ?? 0);
@@ -1084,7 +1162,7 @@ class DocxToStandardXmlService
      * @param  list<array<string, mixed>>  $questions
      * @return list<array<string, mixed>>
      */
-    private function enforceReadingPartsAndGrouping(array $questions): array
+    public function enforceReadingPartsAndGrouping(array $questions): array
     {
         foreach ($questions as $idx => $q) {
             $num = (int) ($q['question_number'] ?? 0);
@@ -1106,5 +1184,143 @@ class DocxToStandardXmlService
         }
 
         return $questions;
+    }
+
+    /**
+     * Phân tích tệp bảng tính (.xlsx / .csv) kèm tùy chọn .zip media sang Staging chuẩn StudyPrep.
+     *
+     * @return array<string, mixed>
+     */
+    public function stageSpreadsheetImport(
+        UploadedFile $file,
+        ?UploadedFile $mediaZip = null,
+        string $importScope = 'AUTO',
+        ?int $targetTestId = null,
+        string $publishStatus = 'ACTIVE'
+    ): array {
+        $batchId = date('Ymd_His').'_'.Str::lower(Str::random(6));
+        $spreadsheetParser = app(SpreadsheetQuestionParser::class);
+        $mediaMap = $mediaZip !== null ? $spreadsheetParser->extractMediaZipToStaging($mediaZip, $batchId) : [];
+        $parsedQuestions = $spreadsheetParser->parseQuestions($file, $mediaMap);
+
+        $effectiveScope = strtoupper(trim($importScope)) ?: 'AUTO';
+        if ($effectiveScope === 'READING' || ($effectiveScope === 'AUTO' && $this->hasReadingNumberRange($parsedQuestions))) {
+            $parsedQuestions = $this->enforceReadingPartsAndGrouping($parsedQuestions);
+        }
+
+        $sets = $this->buildStandardSets($parsedQuestions);
+        $sets = $this->validateSets($sets);
+        $summary = $this->summarizeSets($sets);
+
+        $payload = [
+            'batch_id' => $batchId,
+            'source_type' => 'SPREADSHEET',
+            'file_name' => $file->getClientOriginalName(),
+            'import_scope' => $effectiveScope,
+            'target_test_id' => $targetTestId,
+            'publish_status' => strtoupper($publishStatus) === 'DRAFT' ? 'DRAFT' : 'ACTIVE',
+            'staging_dir' => 'storage/staging/import_'.$batchId,
+            'created_at' => now()->toIso8601String(),
+            'expires_at' => now()->addSeconds(self::CACHE_TTL_SECONDS)->timestamp,
+            'sets' => $sets,
+            'part_directions' => [],
+            'summary' => $summary,
+        ];
+
+        $this->saveStagingPayload($batchId, $payload);
+
+        return $payload;
+    }
+
+    /**
+     * Phân tích file Word (.docx) Đáp án & Lời giải rời thành map theo số thứ tự câu (seq).
+     *
+     * @return array<int, array{correct?: string, transcript?: string, explanation?: string}>
+     */
+    public function parseDocxAnswerKeyMap(UploadedFile $answerDocx): array
+    {
+        $tempBatch = 'ans_'.Str::lower(Str::random(6));
+        $extracted = $this->extractSequentialDocxContent((string) $answerDocx->getRealPath(), $tempBatch);
+        $this->cleanupStagingDirectory($tempBatch);
+
+        $lines = $this->stripWebUiNoiseLines($extracted['parser_lines']);
+        $map = [];
+        $parsed = $this->wordParser->parseLines($lines, 'AUTO');
+
+        foreach ($parsed as $q) {
+            $seq = (int) ($q['question_number'] ?? 0);
+            if ($seq <= 0) {
+                continue;
+            }
+            $entry = [];
+            $corr = strtoupper(trim((string) ($q['correct'] ?? '')));
+            if (in_array($corr, ['A', 'B', 'C', 'D'], true)) {
+                $entry['correct'] = $corr;
+            }
+            $tr = trim((string) ($q['audio_transcript'] ?? ''));
+            if ($tr !== '') {
+                $entry['transcript'] = $tr;
+            }
+            $exp = trim((string) ($q['explanation'] ?? ''));
+            if ($exp !== '') {
+                $entry['explanation'] = $exp;
+            }
+            if (! empty($entry)) {
+                $map[$seq] = $entry;
+            }
+        }
+
+        // Bổ sung quét nhanh các dòng bảng/cặp đáp án dạng "101. B | Giải thích..." hoặc "101 (B)"
+        foreach ($lines as $line) {
+            if (preg_match_all('/(?:^|\s|\|)(\d{1,3})\s*[\.\:\)\-]?\s*\(?([A-D])\)?(?=\s|$|\||[.,;])/iu', $line, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $m) {
+                    $seq = (int) $m[1];
+                    $letter = strtoupper($m[2]);
+                    if ($seq >= 1 && $seq <= 200 && empty($map[$seq]['correct'])) {
+                        $map[$seq]['correct'] = $letter;
+                    }
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Hợp nhất map Đáp án / Transcript / Giải thích (theo seq) vào danh sách QuestionSet staging
+     * và chạy lại validateSets().
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @param  array<int, array{correct?: string, transcript?: string, explanation?: string}>  $answerMap
+     * @return list<array<string, mixed>>
+     */
+    public function mergeAnswerKeyMapIntoSets(array $sets, array $answerMap): array
+    {
+        if (empty($answerMap)) {
+            return $sets;
+        }
+
+        foreach ($sets as $sIdx => $set) {
+            $setTranscript = trim((string) ($set['transcript'] ?? ''));
+            foreach ($set['questions'] ?? [] as $qIdx => $q) {
+                $seq = (int) ($q['seq'] ?? 0);
+                if ($seq <= 0 || ! isset($answerMap[$seq])) {
+                    continue;
+                }
+                $ans = $answerMap[$seq];
+                if (! empty($ans['correct'])) {
+                    $sets[$sIdx]['questions'][$qIdx]['correct'] = strtoupper((string) $ans['correct']);
+                }
+                if (! empty($ans['explanation']) && trim((string) ($q['explanation'] ?? '')) === '') {
+                    $sets[$sIdx]['questions'][$qIdx]['explanation'] = (string) $ans['explanation'];
+                }
+                if (! empty($ans['transcript']) && $setTranscript === '') {
+                    $setTranscript = (string) $ans['transcript'];
+                    $sets[$sIdx]['transcript'] = $setTranscript;
+                }
+            }
+        }
+
+        return $this->validateSets($sets);
     }
 }

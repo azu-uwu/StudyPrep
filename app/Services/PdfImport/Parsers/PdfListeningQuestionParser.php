@@ -27,51 +27,119 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
         $currentGroupStimulus = null;
         $currentGroupMedia = null;
         $activeQuestionNumber = null;
+        $activeOptionLetter = null;
         $part1ContentImages = $this->collectPart1ContentImages($extractedDocument);
 
         foreach ($extractedDocument['pages'] ?? [] as $page) {
             $pageNo = (int) ($page['page_no'] ?? 1);
+            $pageWidth = (float) ($page['width'] ?? 595.0);
             $blocks = is_array($page['blocks'] ?? null) ? $page['blocks'] : [];
             $tables = is_array($page['tables'] ?? null) ? $page['tables'] : [];
             $images = is_array($page['images'] ?? null) ? $page['images'] : [];
+            foreach ($page['context_images'] ?? [] as $cImg) {
+                if (! is_array($cImg)) {
+                    continue;
+                }
+                $relPath = (string) ($cImg['relative_path'] ?? ltrim((string) ($cImg['url'] ?? ''), '/'));
+                if ($relPath === '') {
+                    continue;
+                }
+                $cImg['relative_path'] = $relPath;
+                $images[] = $cImg;
+            }
             $usedImages = [];
 
-            // Ghép bảng vào danh sách phần tử có tọa độ để giữ đúng ngữ cảnh Part 3/4 graphic
+            // Ghép bảng vào danh sách phần tử có tọa độ & sắp xếp theo từng cột (trái trước -> phải sau) để không rớt options
+            $splitX = $pageWidth * 0.48;
             $timelineItems = [];
             foreach ($blocks as $b) {
+                $x0 = (float) ($b['x0'] ?? 0);
+                $x1 = (float) ($b['x1'] ?? 0);
+                $col = (string) ($b['column'] ?? '');
+                if ($col === '') {
+                    if ($x0 < $pageWidth * 0.42 && $x1 > $pageWidth * 0.58) {
+                        $col = 'full';
+                    } elseif ($x0 < $splitX) {
+                        $col = 'left';
+                    } else {
+                        $col = 'right';
+                    }
+                }
                 $timelineItems[] = [
                     'kind' => 'block',
+                    'col_rank' => ($col === 'full' || $col === 'single') ? 0 : ($col === 'left' ? 1 : 2),
                     'y0' => (float) ($b['y0'] ?? 0),
-                    'x0' => (float) ($b['x0'] ?? 0),
+                    'x0' => $x0,
                     'text' => (string) ($b['text'] ?? ''),
                 ];
             }
             foreach ($tables as $t) {
+                $x0 = (float) ($t['x0'] ?? 0);
+                $x1 = (float) ($t['x1'] ?? 0);
+                $colRank = ($x0 < $pageWidth * 0.42 && $x1 > $pageWidth * 0.58) ? 0 : ($x0 < $splitX ? 1 : 2);
                 $timelineItems[] = [
                     'kind' => 'table',
+                    'col_rank' => $colRank,
                     'y0' => (float) ($t['y0'] ?? 0),
-                    'x0' => (float) ($t['x0'] ?? 0),
+                    'x0' => $x0,
                     'text' => (string) ($t['text'] ?? ''),
                 ];
             }
 
             usort($timelineItems, static function (array $a, array $b): int {
-                $cmpY = $a['y0'] <=> $b['y0'];
-
-                return $cmpY !== 0 ? $cmpY : ($a['x0'] <=> $b['x0']);
+                return ($a['col_rank'] <=> $b['col_rank'])
+                    ?: ($a['y0'] <=> $b['y0'])
+                    ?: ($a['x0'] <=> $b['x0']);
             });
 
             foreach ($timelineItems as $item) {
                 if ($item['kind'] === 'table') {
-                    if ($currentGroupKey !== null && trim($item['text']) !== '') {
-                        $currentGroupStimulus = $this->appendText($currentGroupStimulus, "[Bảng/Graphic]\n".$item['text']);
+                    $rawTableText = trim((string) $item['text']);
+                    if ($rawTableText === '') {
+                        continue;
+                    }
+
+                    $tableLines = preg_split('/\R/u', $rawTableText) ?: [];
+                    $stimulusLines = [];
+                    $questionLinesFromTable = [];
+                    $inTableQuestions = false;
+
+                    foreach ($tableLines as $tLine) {
+                        $tTrim = trim(preg_replace('/\s+/u', ' ', $tLine) ?? '');
+                        if ($tTrim === '') {
+                            continue;
+                        }
+                        if (
+                            $currentGroupRangeStart !== null
+                            && $currentGroupRangeEnd !== null
+                            && preg_match('/^(?:Question\s+|Q)?(\d{1,3})\s*[\.\)\:]\s*/iu', $tTrim, $tqm) === 1
+                        ) {
+                            $tNum = (int) $tqm[1];
+                            if ($tNum >= $currentGroupRangeStart && $tNum <= $currentGroupRangeEnd) {
+                                $inTableQuestions = true;
+                            }
+                        }
+
+                        if ($inTableQuestions) {
+                            $questionLinesFromTable[] = $tTrim;
+                        } else {
+                            $stimulusLines[] = $tTrim;
+                        }
+                    }
+
+                    if ($currentGroupKey !== null && ! empty($stimulusLines)) {
+                        $currentGroupStimulus = $this->appendText($currentGroupStimulus, "[Bảng/Graphic]\n".implode("\n", $stimulusLines));
                         $this->syncGroupStimulus($questions, $currentGroupKey, $currentGroupStimulus);
                     }
 
-                    continue;
-                }
+                    if (empty($questionLinesFromTable)) {
+                        continue;
+                    }
 
-                $lines = preg_split('/\R/u', $item['text']) ?: [];
+                    $lines = $questionLinesFromTable;
+                } else {
+                    $lines = preg_split('/\R/u', $item['text']) ?: [];
+                }
                 $blockY = $item['y0'];
 
                 foreach ($lines as $rawLine) {
@@ -82,27 +150,38 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
                     // Dừng nếu sang vùng Reading (Part 5 trở đi: câu 101+)
                     if (preg_match('/^\s*(?:PART\s*[567]\b|READING\s+TEST\b)/iu', $line)) {
-                        return array_values($questions);
+                        ksort($questions);
+
+                        return $this->deduplicateGroupQuestions(array_values($questions));
                     }
 
                     // Nhận diện tiêu đề nhóm Part 3 / Part 4: "Questions 32-34 refer to..."
-                    if (preg_match('/^(?:Questions|Q)\s*(\d{1,3})\s*[\-\–]\s*(\d{1,3})\b(.*)$/iu', $line, $gm)) {
+                    if (preg_match('/^(?:Questions|Q)\s*(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})\b(.*)$/iu', $line, $gm)) {
                         $start = (int) $gm[1];
                         $end = (int) $gm[2];
                         if ($start >= 101) {
-                            return array_values($questions);
+                            ksort($questions);
+
+                            return $this->deduplicateGroupQuestions(array_values($questions));
                         }
-                        if ($start >= 32 && $end <= 100) {
+                        if ($start >= 32 && $end <= 100 && $end >= $start) {
                             $currentGroupRangeStart = $start;
                             $currentGroupRangeEnd = $end;
-                            $currentGroupKey = "L_P{$pageNo}_{$start}_{$end}";
-                            $currentGroupTitle = $line;
+                            $currentGroupKey = "L_{$start}_{$end}";
+                            $currentGroupTitle = "Questions {$start}-{$end}";
                             $currentGroupStimulus = null;
                             $currentGroupMedia = $this->findNearestImage($images, $usedImages, $blockY, 220.0);
                             $activeQuestionNumber = null;
+                            $activeOptionLetter = null;
                             $part1ContentImages = $this->collectPart1ContentImages($extractedDocument);
 
-                            continue;
+                            // Nếu cùng dòng tiêu đề có dính luôn câu hỏi đầu cụm (VD: "...refer to the following chart. 98. What...")
+                            $tail = trim((string) $gm[3]);
+                            if (preg_match('/\b('.implode('|', range($start, $end)).')\s*[\.\)\:]\s*(.+)$/iu', $tail, $inlineQ)) {
+                                $line = $inlineQ[1].'. '.$inlineQ[2];
+                            } else {
+                                continue;
+                            }
                         }
                     }
 
@@ -112,7 +191,9 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         $stem = trim($qm[2]);
 
                         if ($qNum >= 101) {
-                            return array_values($questions);
+                            ksort($questions);
+
+                            return $this->deduplicateGroupQuestions(array_values($questions));
                         }
 
                         if ($qNum >= 1 && $qNum <= 100) {
@@ -125,9 +206,11 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupRangeEnd = null;
                                 $currentGroupStimulus = null;
                                 $currentGroupMedia = null;
-                            } elseif ($currentGroupRangeStart !== null && ($qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
+                            } elseif ($currentGroupRangeStart !== null && $currentGroupRangeEnd !== null && ($qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
                                 $currentGroupKey = null;
                                 $currentGroupTitle = null;
+                                $currentGroupRangeStart = null;
+                                $currentGroupRangeEnd = null;
                                 $currentGroupStimulus = null;
                                 $currentGroupMedia = null;
                             }
@@ -141,23 +224,31 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                                     $stem = '';
                                 }
                             } elseif ($currentGroupKey !== null) {
+                                if ($currentGroupMedia === null && preg_match('/Look\s+at\s+the\s+(?:graphic|chart|map|table|schedule|diagram|list)/iu', $stem)) {
+                                    $currentGroupMedia = $this->findNearestImage($images, $usedImages, $blockY, 450.0);
+                                    if ($currentGroupMedia !== null) {
+                                        $this->syncGroupMedia($questions, $currentGroupKey, $currentGroupMedia);
+                                    }
+                                }
                                 $mediaUrl = $currentGroupMedia;
                             }
 
+                            $existingQ = $questions[$qNum] ?? null;
                             $questions[$qNum] = [
                                 'question_number' => $qNum,
                                 'part_code' => $partCode,
-                                'group_key' => $currentGroupKey,
-                                'group_title' => $currentGroupTitle,
-                                'stimulus_text' => $currentGroupStimulus,
-                                'content' => $stem,
-                                'options' => [],
-                                'correct_answer' => null,
-                                'transcript' => null,
-                                'explanation' => null,
-                                'media_url' => $mediaUrl,
+                                'group_key' => $currentGroupKey ?? ($existingQ['group_key'] ?? null),
+                                'group_title' => $currentGroupTitle ?? ($existingQ['group_title'] ?? null),
+                                'stimulus_text' => $currentGroupStimulus ?? ($existingQ['stimulus_text'] ?? null),
+                                'content' => $stem !== '' ? $stem : (string) ($existingQ['content'] ?? ''),
+                                'options' => is_array($existingQ['options'] ?? null) ? $existingQ['options'] : [],
+                                'correct_answer' => $existingQ['correct_answer'] ?? null,
+                                'transcript' => $existingQ['transcript'] ?? null,
+                                'explanation' => $existingQ['explanation'] ?? null,
+                                'media_url' => $mediaUrl ?? ($existingQ['media_url'] ?? null),
                             ];
                             $activeQuestionNumber = $qNum;
+                            $activeOptionLetter = null;
 
                             continue;
                         }
@@ -171,6 +262,7 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                             $lbl = strtoupper($om[1]);
                             if (in_array($lbl, $allowed, true)) {
                                 $questions[$activeQuestionNumber]['options'][$lbl] = trim($om[2]);
+                                $activeOptionLetter = $lbl;
                             }
                         }
 
@@ -184,12 +276,21 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
                         if (in_array($lbl, $allowed, true)) {
                             $questions[$activeQuestionNumber]['options'][$lbl] = trim($om[2]);
+                            $activeOptionLetter = $lbl;
                         }
 
                         continue;
                     }
 
-                    // Nối tiếp nội dung câu hỏi nếu chưa vào options
+                    // Nối tiếp nội dung phương án (A/B/C/D) bị ngắt trang giữa chừng
+                    if ($activeQuestionNumber !== null && $activeOptionLetter !== null) {
+                        $existingOpt = (string) ($questions[$activeQuestionNumber]['options'][$activeOptionLetter] ?? '');
+                        $questions[$activeQuestionNumber]['options'][$activeOptionLetter] = trim($existingOpt.' '.$line);
+
+                        continue;
+                    }
+
+                    // Nối tiếp nội dung thân câu hỏi nếu chưa vào options (xuyên trang)
                     if ($activeQuestionNumber !== null && empty($questions[$activeQuestionNumber]['options'])) {
                         $existing = (string) $questions[$activeQuestionNumber]['content'];
                         $questions[$activeQuestionNumber]['content'] = $existing === '' ? $line : ($existing.' '.$line);
@@ -200,7 +301,43 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
         ksort($questions);
 
-        return array_values($questions);
+        return $this->deduplicateGroupQuestions(array_values($questions));
+    }
+
+    /**
+     * Loại bỏ bản sao trùng lặp trong cùng cụm Part 3/4 (trùng nội dung chuẩn hóa hoặc trùng seq),
+     * giữ bản đầy đủ nhất.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @return list<array<string, mixed>>
+     */
+    private function deduplicateGroupQuestions(array $questions): array
+    {
+        $seenInGroup = [];
+        $result = [];
+
+        foreach ($questions as $q) {
+            $gKey = (string) ($q['group_key'] ?? '');
+            $contentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($q['content'] ?? ''))));
+            if ($gKey !== '' && $contentNorm !== '') {
+                $dupKey = $gKey.'|'.$contentNorm;
+                if (isset($seenInGroup[$dupKey])) {
+                    $prevIdx = $seenInGroup[$dupKey];
+                    $prevOpts = count($result[$prevIdx]['options'] ?? []);
+                    $currOpts = count($q['options'] ?? []);
+                    if ($currOpts > $prevOpts) {
+                        $result[$prevIdx]['options'] = $q['options'];
+                    }
+
+                    continue;
+                }
+                $seenInGroup[$dupKey] = count($result);
+            }
+
+            $result[] = $q;
+        }
+
+        return $result;
     }
 
     private function resolveListeningPart(int $questionNumber): string
@@ -307,7 +444,7 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
     private function isBoilerplateLine(string $line): bool
     {
-        return preg_match('/^(?:Directions\s*:|GO\s+ON\s+TO\s+THE\s+NEXT\s+PAGE|LISTENING\s+TEST|PART\s*[1-4]\b|Mark\s+your\s+answers\s+on\s+your\s+answer\s+sheet)/iu', $line) === 1;
+        return preg_match('/^(?:Directions\s*:|GO\s+ON\s+TO\s+THE\s+NEXT\s+PAGE|LISTENING\s+TEST|PART\s*[1-4]\b|Mark\s+your\s+answers\s+on\s+your\s+answer\s+sheet|ETS\s+(?:TOEIC|\d{4}).*|(?:ACTUAL\s+)?TEST\s+\d+\b.*|(?:Page\s*)?\d{1,3}(?:\s*\/\s*\d{1,3})?)$/iu', $line) === 1;
     }
 
     private function appendText(?string $base, string $addition): string
@@ -329,6 +466,18 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
         foreach ($questions as $qNum => $q) {
             if (($q['group_key'] ?? null) === $groupKey) {
                 $questions[$qNum]['stimulus_text'] = $stimulus;
+            }
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $questions
+     */
+    private function syncGroupMedia(array &$questions, string $groupKey, string $mediaUrl): void
+    {
+        foreach ($questions as $qNum => $q) {
+            if (($q['group_key'] ?? null) === $groupKey && empty($q['media_url'])) {
+                $questions[$qNum]['media_url'] = $mediaUrl;
             }
         }
     }

@@ -6,9 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Topic;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
+use App\Services\SpreadsheetQuestionParser;
+use App\Services\TextToSpeechService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -39,31 +43,12 @@ class VocabularyController extends Controller
             ]);
         }
 
-        // 1. Tìm kiếm theo Từ vựng (Word), Phiên âm, Nghĩa tiếng Việt, Ví dụ
-        if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $q->where('word', 'like', "%{$search}%")
-                    ->orWhere('pronunciation', 'like', "%{$search}%")
-                    ->orWhere('meaning_vi', 'like', "%{$search}%")
-                    ->orWhere('example_en', 'like', "%{$search}%")
-                    ->orWhere('example_vi', 'like', "%{$search}%");
-            });
-        }
-
-        // 2. Lọc theo Từ loại (POS)
-        if ($posFilter !== 'all' && $posFilter !== '') {
-            $query->where('part_of_speech', 'like', "{$posFilter}%");
-        }
-
-        // 3. Lọc theo Mục tiêu / Level (450+, 550+, 650+, 750+, 800+)
-        if ($levelFilter !== 'all' && $levelFilter !== '') {
-            $query->where('part_of_speech', 'like', "%|{$levelFilter}%");
-        }
-
-        // 4. Lọc theo Bộ thẻ (Topic)
-        if ($topicFilter !== 'all' && $topicFilter !== '') {
-            $query->where('topic_id', (int) $topicFilter);
-        }
+        $this->applyVocabularyFilters($query, [
+            'search' => $search,
+            'pos' => $posFilter,
+            'level' => $levelFilter,
+            'topic_id' => $topicFilter,
+        ]);
 
         $vocabularies = $query->orderBy('vocabulary_id', 'asc')->paginate($perPage)->withQueryString();
 
@@ -72,7 +57,7 @@ class VocabularyController extends Controller
         $totalLearnersInteractions = $hasUserVocab ? UserVocabulary::count() : 0;
         $totalMasteredCount = $hasUserVocab ? UserVocabulary::where('is_done', 1)->count() : 0;
 
-        $topics = Topic::system()->orderBy('name')->get(['topic_id', 'name']);
+        $topics = Topic::whereNull('user_id')->orderBy('name')->get(['topic_id', 'name']);
 
         // Selected preview item for live flashcard simulator
         $previewId = $request->input('preview_id');
@@ -302,48 +287,157 @@ class VocabularyController extends Controller
     }
 
     /**
-     * Thao tác hàng loạt (Gán vào bộ thẻ hoặc Xóa hàng loạt) bảo toàn liên kết học viên.
+     * Áp dụng bộ lọc danh sách từ vựng dùng chung cho index() và bulkAction().
+     *
+     * @param  Builder<Vocabulary>  $query
+     * @param  array{search?: string, pos?: string, level?: string, topic_id?: string}  $filters
      */
-    public function bulkAction(Request $request): RedirectResponse
+    private function applyVocabularyFilters($query, array $filters): void
     {
-        $action = $request->input('action');
-        $selectedIds = $request->input('selected_ids', []);
+        $search = trim((string) ($filters['search'] ?? ''));
+        $posFilter = (string) ($filters['pos'] ?? 'all');
+        $levelFilter = (string) ($filters['level'] ?? 'all');
+        $topicFilter = (string) ($filters['topic_id'] ?? 'all');
 
-        if (empty($selectedIds) || ! is_array($selectedIds)) {
-            return redirect()->route('admin.vocabularies.index')->with('info', 'Chưa có từ vựng nào được chọn!');
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('word', 'like', "%{$search}%")
+                    ->orWhere('pronunciation', 'like', "%{$search}%")
+                    ->orWhere('meaning_vi', 'like', "%{$search}%")
+                    ->orWhere('example_en', 'like', "%{$search}%")
+                    ->orWhere('example_vi', 'like', "%{$search}%");
+            });
         }
 
-        $validIds = array_values(array_filter(array_map('intval', $selectedIds), fn ($id) => $id > 0));
+        if ($posFilter !== 'all' && $posFilter !== '') {
+            $query->where('part_of_speech', 'like', "{$posFilter}%");
+        }
+
+        if ($levelFilter !== 'all' && $levelFilter !== '') {
+            $query->where('part_of_speech', 'like', "%|{$levelFilter}%");
+        }
+
+        if ($topicFilter !== 'all' && $topicFilter !== '') {
+            $query->where('topic_id', (int) $topicFilter);
+        }
+    }
+
+    /**
+     * Thao tác hàng loạt (Sinh Audio TTS, Gán vào bộ thẻ hoặc Xóa theo phạm vi chọn) bảo toàn liên kết học viên.
+     */
+    public function bulkAction(Request $request, TextToSpeechService $ttsService): RedirectResponse
+    {
+        $action = $request->input('action');
+        $selectAll = $request->boolean('select_all');
+
+        if ($selectAll) {
+            $query = Vocabulary::query();
+            $this->applyVocabularyFilters($query, [
+                'search' => (string) $request->input('filter_search', ''),
+                'pos' => (string) $request->input('filter_pos', 'all'),
+                'level' => (string) $request->input('filter_level', 'all'),
+                'topic_id' => (string) $request->input('filter_topic_id', 'all'),
+            ]);
+
+            $excludedIds = array_values(array_filter(
+                array_map('intval', (array) $request->input('excluded_ids', [])),
+                static fn (int $id): bool => $id > 0
+            ));
+            if ($excludedIds !== []) {
+                $query->whereNotIn('vocabulary_id', $excludedIds);
+            }
+
+            $validIds = $query->orderBy('vocabulary_id')->pluck('vocabulary_id')->map(static fn ($id): int => (int) $id)->all();
+        } else {
+            $selectedIds = $request->input('selected_ids', []);
+            if (empty($selectedIds) || ! is_array($selectedIds)) {
+                return redirect()->route('admin.vocabularies.index')->with('info', 'Chưa có từ vựng nào được chọn!');
+            }
+
+            $validIds = array_values(array_unique(array_filter(array_map('intval', $selectedIds), static fn (int $id): bool => $id > 0)));
+        }
+
         if (empty($validIds)) {
             return redirect()->route('admin.vocabularies.index')->with('info', 'Danh sách từ vựng được chọn không hợp lệ.');
         }
 
-        if ($action === 'delete') {
-            DB::transaction(function () use ($validIds) {
-                if (Schema::hasTable('user_vocabulary')) {
-                    UserVocabulary::whereIn('vocabulary_id', $validIds)->delete();
+        if ($action === 'generate_tts') {
+            $vocabs = Vocabulary::whereIn('vocabulary_id', $validIds)->get();
+            $generated = 0;
+            $alreadyHasAudio = 0;
+            $failed = 0;
+
+            foreach ($vocabs as $vocab) {
+                if (! empty($vocab->audio_url)) {
+                    $alreadyHasAudio++;
+
+                    continue;
                 }
-                Vocabulary::whereIn('vocabulary_id', $validIds)->delete();
+
+                $wordText = trim((string) $vocab->word);
+                if ($wordText === '') {
+                    $failed++;
+
+                    continue;
+                }
+
+                try {
+                    $result = $ttsService->generateAudio(
+                        $wordText,
+                        1,
+                        'vocab_'.$vocab->vocabulary_id.'_'.Str::slug($wordText, '_'),
+                        'en',
+                        'audio/vocabularies'
+                    );
+                    $vocab->update(['audio_url' => $result['relative_path']]);
+                    $generated++;
+                } catch (\Throwable) {
+                    $failed++;
+                }
+            }
+
+            $msg = "Đã sinh Audio TTS thành công cho {$generated} từ vựng!";
+            if ($alreadyHasAudio > 0) {
+                $msg .= " (Bỏ qua {$alreadyHasAudio} từ đã có audio).";
+            }
+            if ($failed > 0) {
+                $msg .= " ({$failed} từ lỗi không thể sinh audio).";
+            }
+
+            return redirect()->back(302, [], route('admin.vocabularies.index'))->with('info', $msg);
+        }
+
+        if ($action === 'delete') {
+            DB::transaction(function () use ($validIds): void {
+                foreach (array_chunk($validIds, 500) as $chunk) {
+                    if (Schema::hasTable('user_vocabulary')) {
+                        UserVocabulary::whereIn('vocabulary_id', $chunk)->delete();
+                    }
+                    Vocabulary::whereIn('vocabulary_id', $chunk)->delete();
+                }
             });
 
             $count = count($validIds);
 
-            return redirect()->route('admin.vocabularies.index')->with('info', "Đã xóa thành công {$count} từ vựng đã chọn!");
+            return redirect()->back(302, [], route('admin.vocabularies.index'))->with('info', "Đã xóa thành công {$count} từ vựng đã chọn!");
         }
 
         if ($action === 'assign_topic') {
             $targetTopicId = (int) $request->input('target_topic_id');
             if ($targetTopicId > 0 && Topic::where('topic_id', $targetTopicId)->exists()) {
-                $count = Vocabulary::whereIn('vocabulary_id', $validIds)->update(['topic_id' => $targetTopicId]);
+                $count = 0;
+                foreach (array_chunk($validIds, 500) as $chunk) {
+                    $count += Vocabulary::whereIn('vocabulary_id', $chunk)->update(['topic_id' => $targetTopicId]);
+                }
                 $topic = Topic::find($targetTopicId);
 
-                return redirect()->route('admin.vocabularies.index')->with('info', "Đã gán {$count} từ vựng vào bộ thẻ \"{$topic->name}\" thành công!");
+                return redirect()->back(302, [], route('admin.vocabularies.index'))->with('info', "Đã gán {$count} từ vựng vào bộ thẻ \"{$topic->name}\" thành công!");
             }
 
-            return redirect()->route('admin.vocabularies.index')->with('info', 'Bộ thẻ đích không tồn tại hoặc không hợp lệ.');
+            return redirect()->back(302, [], route('admin.vocabularies.index'))->with('info', 'Bộ thẻ đích không tồn tại hoặc không hợp lệ.');
         }
 
-        return redirect()->route('admin.vocabularies.index')->with('info', 'Thao tác không được hỗ trợ.');
+        return redirect()->back(302, [], route('admin.vocabularies.index'))->with('info', 'Thao tác không được hỗ trợ.');
     }
 
     /**
@@ -556,7 +650,7 @@ class VocabularyController extends Controller
     }
 
     /**
-     * Nhập từ vựng hàng loạt từ file CSV hoặc TXT.
+     * Nhập từ vựng hàng loạt từ file CSV, TXT hoặc XLSX.
      */
     public function import(Request $request): RedirectResponse
     {
@@ -588,55 +682,146 @@ class VocabularyController extends Controller
         }
 
         $file = $request->file('file');
-        $path = $file->getRealPath();
-        $handle = fopen($path, 'r');
-        if (! $handle) {
+        $path = (string) $file->getRealPath();
+        if ($path === '' || ! is_file($path)) {
             return redirect()->back()->with('info', 'Không thể mở tệp dữ liệu đã tải lên.');
         }
 
-        // Bỏ qua UTF-8 BOM nếu có
-        $bom = fread($handle, 3);
-        if ($bom !== "\xEF\xBB\xBF") {
-            rewind($handle);
+        $sheets = $this->readImportSpreadsheetRows($path, (string) $file->getClientOriginalExtension());
+        if ($sheets === null) {
+            return redirect()->back()->with('info', 'Định dạng tệp không hợp lệ hoặc là tệp nhị phân/Excel cũ (.xls). Vui lòng tải lên tệp .xlsx hoặc .csv (UTF-8).');
         }
 
-        $rowNum = 0;
+        if ($sheets === []) {
+            return redirect()->back()->with('info', 'Tệp dữ liệu không có dòng hợp lệ nào để nhập.');
+        }
+
+        $parsedItems = [];
+        $seenWordsInBatch = [];
+        $deduplicatedInFile = 0;
+
+        foreach ($sheets as $sheetRows) {
+            $colMap = null;
+
+            foreach ($sheetRows as $rowIndex => $row) {
+                if ($rowIndex === 0) {
+                    $detectedMap = $this->detectVocabularyHeaderMap($row);
+                    if ($detectedMap !== null) {
+                        $colMap = $detectedMap;
+
+                        continue;
+                    }
+                    if ($this->isVocabularyHeaderRow($row)) {
+                        continue;
+                    }
+                } elseif ($this->isVocabularyHeaderRow($row)) {
+                    $detectedMap = $this->detectVocabularyHeaderMap($row);
+                    if ($detectedMap !== null) {
+                        $colMap = $detectedMap;
+                    }
+
+                    continue;
+                }
+
+                $word = $this->sanitizeImportCell($colMap !== null && isset($colMap['word']) ? ($row[$colMap['word']] ?? '') : ($row[0] ?? ''));
+                if ($word === '') {
+                    continue;
+                }
+
+                $pos = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['pos'] ?? -1] ?? '') : ($row[1] ?? ''));
+                if ($pos === '') {
+                    $pos = 'Từ vựng';
+                }
+
+                $ipa = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['ipa'] ?? -1] ?? '') : ($row[2] ?? ''));
+                $defEn = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['def_en'] ?? -1] ?? '') : ($row[3] ?? ''));
+                $meaningVi = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['meaning_vi'] ?? -1] ?? '') : ($row[4] ?? ''));
+                $exampleEn = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['example_en'] ?? -1] ?? '') : ($row[5] ?? ''));
+                $exampleVi = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['example_vi'] ?? -1] ?? '') : ($row[6] ?? ''));
+                $rowLevel = $this->sanitizeImportCell($colMap !== null ? ($row[$colMap['level'] ?? -1] ?? '') : ($row[7] ?? ''));
+                $level = $this->normalizeLevel($rowLevel) ?? $defaultLevel;
+
+                $meaning = $meaningVi;
+                if ($defEn !== '') {
+                    $meaning .= ' || '.$defEn;
+                }
+
+                $normalizedWordKey = mb_strtolower($word);
+                if (isset($seenWordsInBatch[$normalizedWordKey])) {
+                    $deduplicatedInFile++;
+                    $prevIdx = $seenWordsInBatch[$normalizedWordKey];
+                    if ($parsedItems[$prevIdx]['meaning'] === '' && $meaning !== '') {
+                        $parsedItems[$prevIdx]['meaning'] = $meaning;
+                        $parsedItems[$prevIdx]['meaning_vi'] = $meaningVi;
+                        $parsedItems[$prevIdx]['def_en'] = $defEn;
+                    }
+                    if ($parsedItems[$prevIdx]['ipa'] === '' && $ipa !== '') {
+                        $parsedItems[$prevIdx]['ipa'] = $ipa;
+                    }
+                    if ($parsedItems[$prevIdx]['part_of_speech'] === 'Từ vựng' && $pos !== 'Từ vựng') {
+                        $parsedItems[$prevIdx]['part_of_speech'] = $pos;
+                    }
+                    if ($parsedItems[$prevIdx]['example_en'] === '' && $exampleEn !== '') {
+                        $parsedItems[$prevIdx]['example_en'] = $exampleEn;
+                    }
+                    if ($parsedItems[$prevIdx]['example_vi'] === '' && $exampleVi !== '') {
+                        $parsedItems[$prevIdx]['example_vi'] = $exampleVi;
+                    }
+
+                    continue;
+                }
+
+                $seenWordsInBatch[$normalizedWordKey] = count($parsedItems);
+                $parsedItems[] = [
+                    'word' => $word,
+                    'ipa' => $ipa,
+                    'part_of_speech' => $pos,
+                    'level' => $level,
+                    'meaning' => $meaning,
+                    'meaning_vi' => $meaningVi,
+                    'def_en' => $defEn,
+                    'example_en' => $exampleEn,
+                    'example_vi' => $exampleVi,
+                    'topic_id' => $topicId,
+                ];
+            }
+        }
+
+        if ($parsedItems === []) {
+            return redirect()->back()->with('info', 'Tệp dữ liệu không có từ vựng hợp lệ nào để nhập.');
+        }
+
+        // Luồng Staging Review: lưu tạm ra staging.json, chưa ghi vào MySQL
+        if ($request->boolean('use_staging_review')) {
+            $batchId = date('Ymd_His').'_'.Str::lower(Str::random(6));
+            $stagingDir = storage_path("app/public/staging/vocab_{$batchId}");
+            File::ensureDirectoryExists($stagingDir);
+
+            $stagingPayload = [
+                'batch_id' => $batchId,
+                'topic_id' => $topicId,
+                'default_level' => $defaultLevel,
+                'import_mode' => $mode,
+                'source_filename' => $file->getClientOriginalName(),
+                'deduplicated_in_file' => $deduplicatedInFile,
+                'created_at' => now()->toIso8601String(),
+                'items' => $parsedItems,
+            ];
+
+            File::put(
+                $stagingDir.DIRECTORY_SEPARATOR.'staging.json',
+                json_encode($stagingPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+            );
+
+            return redirect()->route('admin.vocabularies.import.review', ['batchId' => $batchId]);
+        }
+
         $imported = 0;
         $skipped = 0;
         $importedIds = [];
 
-        while (($row = fgetcsv($handle, 4096, ',')) !== false) {
-            $rowNum++;
-
-            // Hỗ trợ trường hợp file dùng dấu chấm phẩy ';' phân cách
-            if (count($row) === 1 && str_contains($row[0] ?? '', ';')) {
-                $row = str_getcsv($row[0], ';');
-            }
-
-            if ($rowNum === 1 && (
-                str_contains(strtolower($row[0] ?? ''), 'từ') ||
-                str_contains(strtolower($row[0] ?? ''), 'word') ||
-                str_contains(strtolower($row[0] ?? ''), 'id')
-            )) {
-                continue; // Bỏ qua dòng tiêu đề
-            }
-
-            $word = trim($row[0] ?? '');
-            if ($word === '') {
-                continue;
-            }
-
-            $pos = trim($row[1] ?? 'Từ vựng');
-            $ipa = trim($row[2] ?? '');
-            $defEn = trim($row[3] ?? '');
-            $meaningVi = trim($row[4] ?? '');
-            $exampleEn = trim($row[5] ?? '');
-            $exampleVi = trim($row[6] ?? '');
-            $rowLevel = trim($row[7] ?? '');
-            $level = $this->normalizeLevel($rowLevel) ?? $defaultLevel;
-
-            // Kiểm tra trùng từ
-            $existing = Vocabulary::where('word', $word)->first();
+        foreach ($parsedItems as $item) {
+            $existing = Vocabulary::where('word', $item['word'])->first();
             if ($existing) {
                 if ($mode === 'skip') {
                     $skipped++;
@@ -644,16 +829,12 @@ class VocabularyController extends Controller
                     continue;
                 }
                 if ($mode === 'overwrite') {
-                    $meaning = $meaningVi;
-                    if (! empty($defEn)) {
-                        $meaning .= ' || '.$defEn;
-                    }
                     $existing->update([
-                        'part_of_speech' => $pos.'|'.$level,
-                        'pronunciation' => $ipa ?: $existing->pronunciation,
-                        'meaning_vi' => $meaning ?: $existing->meaning_vi,
-                        'example_en' => $exampleEn ?: $existing->example_en,
-                        'example_vi' => $exampleVi ?: $existing->example_vi,
+                        'part_of_speech' => $item['part_of_speech'].'|'.$item['level'],
+                        'pronunciation' => $item['ipa'] ?: $existing->pronunciation,
+                        'meaning_vi' => $item['meaning'] ?: $existing->meaning_vi,
+                        'example_en' => $item['example_en'] ?: $existing->example_en,
+                        'example_vi' => $item['example_vi'] ?: $existing->example_vi,
                         'topic_id' => $topicId,
                     ]);
                     $imported++;
@@ -663,24 +844,18 @@ class VocabularyController extends Controller
                 }
             }
 
-            $meaning = $meaningVi;
-            if (! empty($defEn)) {
-                $meaning .= ' || '.$defEn;
-            }
-
             $newVocab = Vocabulary::create([
                 'topic_id' => $topicId,
-                'word' => $word,
-                'pronunciation' => $ipa,
-                'part_of_speech' => $pos.'|'.$level,
-                'meaning_vi' => $meaning ?: 'Nghĩa từ vựng',
-                'example_en' => $exampleEn,
-                'example_vi' => $exampleVi,
+                'word' => $item['word'],
+                'pronunciation' => $item['ipa'],
+                'part_of_speech' => $item['part_of_speech'].'|'.$item['level'],
+                'meaning_vi' => $item['meaning'] !== '' ? $item['meaning'] : 'Nghĩa từ vựng',
+                'example_en' => $item['example_en'],
+                'example_vi' => $item['example_vi'],
             ]);
             $imported++;
             $importedIds[] = $newVocab->vocabulary_id;
         }
-        fclose($handle);
 
         $msg = "Đã nhập thành công {$imported} từ vựng vào bộ thẻ!";
         if ($skipped > 0) {
@@ -694,6 +869,359 @@ class VocabularyController extends Controller
         }
 
         return redirect()->route('admin.vocabularies.index')->with('info', $msg);
+    }
+
+    /**
+     * Hiển thị màn hình Staging Review trước khi ghi từ vựng vào MySQL.
+     */
+    public function reviewImport(string $batchId): View|RedirectResponse
+    {
+        if (preg_match('/^[A-Za-z0-9_-]+$/', $batchId) !== 1) {
+            return redirect()->route('admin.vocabularies.import-view')
+                ->with('info', 'Mã phiên Staging không hợp lệ.');
+        }
+
+        $stagingPath = storage_path("app/public/staging/vocab_{$batchId}/staging.json");
+        if (! File::isFile($stagingPath)) {
+            return redirect()->route('admin.vocabularies.import-view')
+                ->with('info', 'Không tìm thấy dữ liệu Staging hoặc phiên nhập khẩu đã hết hạn.');
+        }
+
+        $staging = json_decode((string) File::get($stagingPath), true);
+        if (! is_array($staging) || empty($staging['items']) || ! is_array($staging['items'])) {
+            return redirect()->route('admin.vocabularies.import-view')
+                ->with('info', 'Dữ liệu Staging trống hoặc không hợp lệ.');
+        }
+
+        $topics = Topic::whereNull('user_id')->orderBy('name')->get(['topic_id', 'name']);
+
+        // Lấy danh sách từ hiện có theo từng bộ thẻ hệ thống (topics.user_id IS NULL) để cảnh báo trùng
+        $existingByTopic = Vocabulary::query()
+            ->join('topics', 'vocabularies.topic_id', '=', 'topics.topic_id')
+            ->whereNull('topics.user_id')
+            ->get(['vocabularies.topic_id', 'vocabularies.word'])
+            ->groupBy('topic_id')
+            ->map(fn ($group) => $group->pluck('word')->map(fn ($w) => mb_strtolower(trim((string) $w)))->flip()->all())
+            ->all();
+
+        $warningCount = 0;
+        $items = [];
+        foreach ($staging['items'] as $item) {
+            $itemTopicId = (int) ($item['topic_id'] ?? $staging['topic_id'] ?? 0);
+            $wordLower = mb_strtolower(trim((string) ($item['word'] ?? '')));
+            $meaning = trim((string) ($item['meaning'] ?? ''));
+
+            $missingMeaning = $meaning === '';
+            $duplicateInTopic = $wordLower !== '' && isset($existingByTopic[$itemTopicId][$wordLower]);
+
+            if ($missingMeaning || $duplicateInTopic) {
+                $warningCount++;
+            }
+
+            $item['missing_meaning'] = $missingMeaning;
+            $item['duplicate_in_topic'] = $duplicateInTopic;
+            $items[] = $item;
+        }
+
+        $staging['items'] = $items;
+
+        return view('admin.vocabularies.import-review', compact('staging', 'topics', 'batchId', 'warningCount'));
+    }
+
+    /**
+     * Duyệt & Lưu toàn bộ từ vựng từ màn hình Staging Review vào MySQL trong DB::transaction().
+     */
+    public function commitImport(Request $request, string $batchId, TextToSpeechService $ttsService): RedirectResponse
+    {
+        if (preg_match('/^[A-Za-z0-9_-]+$/', $batchId) !== 1) {
+            return redirect()->route('admin.vocabularies.import-view')
+                ->with('info', 'Mã phiên Staging không hợp lệ.');
+        }
+
+        $stagingDir = storage_path("app/public/staging/vocab_{$batchId}");
+        $stagingPath = $stagingDir.DIRECTORY_SEPARATOR.'staging.json';
+        $staging = File::isFile($stagingPath) ? json_decode((string) File::get($stagingPath), true) : [];
+        $importMode = is_array($staging) ? ($staging['import_mode'] ?? 'skip') : 'skip';
+        if (! in_array($importMode, ['skip', 'overwrite'], true)) {
+            $importMode = 'skip';
+        }
+
+        $rawItems = null;
+        $itemsJson = $request->input('items_json');
+        if (is_string($itemsJson) && trim($itemsJson) !== '') {
+            $decoded = json_decode($itemsJson, true);
+            if (is_array($decoded)) {
+                $rawItems = $decoded;
+            }
+        }
+        if ($rawItems === null) {
+            $rawItems = $request->input('items', []);
+        }
+
+        if (! is_array($rawItems) || $rawItems === []) {
+            return redirect()->back()->with('info', 'Không có từ vựng nào để lưu.');
+        }
+
+        $validTopics = Topic::pluck('topic_id')->flip()->all();
+        $fallbackTopicId = Topic::whereNull('user_id')->value('topic_id') ?? Topic::value('topic_id');
+        $autoGenerateTts = $request->boolean('auto_generate_tts');
+
+        $savedCount = 0;
+        $skippedCount = 0;
+        $savedIds = [];
+        $insertedTuples = [];
+
+        DB::transaction(function () use ($rawItems, $importMode, $validTopics, $fallbackTopicId, $autoGenerateTts, &$savedCount, &$skippedCount, &$savedIds, &$insertedTuples): void {
+            $prepared = [];
+            foreach ($rawItems as $row) {
+                if (! is_array($row) || ! empty($row['skip'])) {
+                    continue;
+                }
+
+                $word = $this->sanitizeImportCell($row['word'] ?? '');
+                if ($word === '') {
+                    continue;
+                }
+
+                $topicId = (int) ($row['topic_id'] ?? $fallbackTopicId);
+                if ($topicId <= 0 || ! isset($validTopics[$topicId])) {
+                    $topicId = (int) $fallbackTopicId;
+                }
+
+                $pos = $this->sanitizeImportCell($row['part_of_speech'] ?? 'Từ vựng');
+                if ($pos === '') {
+                    $pos = 'Từ vựng';
+                }
+
+                $level = $this->normalizeLevel((string) ($row['level'] ?? '650+')) ?? '650+';
+                $ipa = $this->sanitizeImportCell($row['ipa'] ?? '');
+                $meaning = $this->sanitizeImportCell($row['meaning'] ?? '');
+                $exampleEn = $this->sanitizeImportCell($row['example_en'] ?? '');
+                $exampleVi = $this->sanitizeImportCell($row['example_vi'] ?? '');
+
+                $prepared[] = [
+                    'topic_id' => $topicId,
+                    'word' => $word,
+                    'pronunciation' => $ipa,
+                    'part_of_speech' => $pos.'|'.$level,
+                    'meaning_vi' => $meaning !== '' ? $meaning : 'Nghĩa từ vựng',
+                    'example_en' => $exampleEn,
+                    'example_vi' => $exampleVi,
+                ];
+            }
+
+            foreach (array_chunk($prepared, 500) as $chunk) {
+                $chunkTopicIds = array_values(array_unique(array_column($chunk, 'topic_id')));
+                $chunkWords = array_values(array_unique(array_column($chunk, 'word')));
+
+                $existingMap = Vocabulary::query()
+                    ->whereIn('topic_id', $chunkTopicIds)
+                    ->whereIn('word', $chunkWords)
+                    ->get()
+                    ->keyBy(fn (Vocabulary $v): string => $v->topic_id.'|'.mb_strtolower($v->word));
+
+                $toInsert = [];
+                foreach ($chunk as $item) {
+                    $key = $item['topic_id'].'|'.mb_strtolower($item['word']);
+                    $existing = $existingMap->get($key);
+
+                    if ($existing) {
+                        if ($importMode === 'skip') {
+                            $skippedCount++;
+
+                            continue;
+                        }
+
+                        $existing->update([
+                            'part_of_speech' => $item['part_of_speech'],
+                            'pronunciation' => $item['pronunciation'] !== '' ? $item['pronunciation'] : $existing->pronunciation,
+                            'meaning_vi' => $item['meaning_vi'] !== '' ? $item['meaning_vi'] : $existing->meaning_vi,
+                            'example_en' => $item['example_en'] !== '' ? $item['example_en'] : $existing->example_en,
+                            'example_vi' => $item['example_vi'] !== '' ? $item['example_vi'] : $existing->example_vi,
+                        ]);
+                        $savedCount++;
+                        if ($autoGenerateTts) {
+                            $savedIds[] = $existing->vocabulary_id;
+                        }
+
+                        continue;
+                    }
+
+                    $toInsert[] = $item;
+                    $existingMap->put($key, new Vocabulary($item));
+                }
+
+                if ($toInsert !== []) {
+                    foreach (array_chunk($toInsert, 500) as $insertBatch) {
+                        Vocabulary::insert($insertBatch);
+                        $savedCount += count($insertBatch);
+                        if ($autoGenerateTts) {
+                            foreach ($insertBatch as $ins) {
+                                $insertedTuples[$ins['topic_id']][] = $ins['word'];
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        $ttsGenerated = 0;
+        if ($autoGenerateTts) {
+            if ($insertedTuples !== []) {
+                foreach ($insertedTuples as $tId => $words) {
+                    foreach (array_chunk($words, 500) as $wChunk) {
+                        $ids = Vocabulary::where('topic_id', $tId)->whereIn('word', $wChunk)->pluck('vocabulary_id')->all();
+                        array_push($savedIds, ...$ids);
+                    }
+                }
+            }
+
+            if ($savedIds !== []) {
+                $vocabsForTts = Vocabulary::whereIn('vocabulary_id', array_values(array_unique($savedIds)))->get();
+                foreach ($vocabsForTts as $vocab) {
+                    if (! empty($vocab->audio_url) || trim((string) $vocab->word) === '') {
+                        continue;
+                    }
+
+                    try {
+                        $ttsResult = $ttsService->generateAudio(
+                            (string) $vocab->word,
+                            1,
+                            'vocab_'.$vocab->vocabulary_id.'_'.Str::slug((string) $vocab->word, '_'),
+                            'en',
+                            'audio/vocabularies'
+                        );
+                        $vocab->update(['audio_url' => $ttsResult['relative_path']]);
+                        $ttsGenerated++;
+                    } catch (\Throwable) {
+                        // Không làm gián đoạn quá trình duyệt lưu nếu TTS tạm thời lỗi mạng
+                    }
+                }
+            }
+        }
+
+        if (File::isDirectory($stagingDir)) {
+            File::deleteDirectory($stagingDir);
+        }
+
+        $msg = "Đã duyệt và lưu thành công {$savedCount} từ vựng vào hệ thống!";
+        if ($skippedCount > 0) {
+            $msg .= " (Bỏ qua {$skippedCount} từ trùng lặp).";
+        }
+        if ($ttsGenerated > 0) {
+            $msg .= " Đã sinh Audio TTS cho {$ttsGenerated} từ.";
+        }
+
+        return redirect()->route('admin.vocabularies.index')->with('info', $msg);
+    }
+
+    /**
+     * Đọc toàn bộ các sheet từ tệp .xlsx hoặc .csv/.txt; trả về null nếu là tệp nhị phân không hợp lệ.
+     *
+     * @return list<list<list<string>>>|null
+     */
+    private function readImportSpreadsheetRows(string $filePath, string $extension): ?array
+    {
+        $handle = fopen($filePath, 'rb');
+        if (! $handle) {
+            return null;
+        }
+        $headerBytes = (string) fread($handle, 512);
+        fclose($handle);
+
+        $ext = strtolower(trim($extension));
+        $isZipMagic = str_starts_with($headerBytes, "PK\x03\x04");
+        $isLegacyXls = str_starts_with($headerBytes, "\xD0\xCF\x11\xE0");
+
+        if ($isLegacyXls) {
+            return null;
+        }
+
+        if ($ext === 'xlsx' || $isZipMagic) {
+            $sheets = app(SpreadsheetQuestionParser::class)->readAllXlsxSheetsRows($filePath);
+
+            return $sheets !== [] ? $sheets : null;
+        }
+
+        // Chặn mọi tệp nhị phân khác (chứa byte NULL) trước khi đọc CSV
+        if (str_contains($headerBytes, "\x00")) {
+            return null;
+        }
+
+        $csvRows = app(SpreadsheetQuestionParser::class)->readRows($filePath, 'csv');
+
+        return $csvRows !== [] ? [$csvRows] : [];
+    }
+
+    /**
+     * Kiểm tra xem dòng có phải là dòng tiêu đề hay không.
+     *
+     * @param  list<string>  $row
+     */
+    private function isVocabularyHeaderRow(array $row): bool
+    {
+        $col0 = mb_strtolower(trim((string) ($row[0] ?? '')));
+        if (in_array($col0, ['word', 'từ vựng', 'từ vựng (word)', 'cột 1', 'stt', 'id'], true)) {
+            return true;
+        }
+
+        $map = $this->detectVocabularyHeaderMap($row);
+
+        return $map !== null && count($map) >= 2;
+    }
+
+    /**
+     * Ánh xạ vị trí cột dựa trên tên tiêu đề (hỗ trợ cả file mẫu CSV và file Excel tiếng Việt).
+     *
+     * @param  list<string>  $headerRow
+     * @return array<string, int>|null
+     */
+    private function detectVocabularyHeaderMap(array $headerRow): ?array
+    {
+        $map = [];
+        foreach ($headerRow as $idx => $cell) {
+            $norm = mb_strtolower(trim($cell));
+            if ($norm === '') {
+                continue;
+            }
+
+            if (! isset($map['word']) && ($norm === 'từ vựng' || $norm === 'word' || str_contains($norm, 'từ vựng (') || str_contains($norm, '(word)'))) {
+                $map['word'] = $idx;
+            } elseif (! isset($map['pos']) && (str_contains($norm, 'loại từ') || str_contains($norm, 'từ loại') || str_contains($norm, 'part_of_speech') || str_contains($norm, 'part of speech') || str_contains($norm, '(pos)') || $norm === 'pos')) {
+                $map['pos'] = $idx;
+            } elseif (! isset($map['ipa']) && (str_contains($norm, 'phiên âm') || str_contains($norm, 'ipa') || str_contains($norm, 'pronunciation'))) {
+                $map['ipa'] = $idx;
+            } elseif (! isset($map['def_en']) && (str_contains($norm, 'định nghĩa') || str_contains($norm, 'definition'))) {
+                $map['def_en'] = $idx;
+            } elseif (! isset($map['meaning_vi']) && (str_contains($norm, 'nghĩa') || str_contains($norm, 'meaning'))) {
+                $map['meaning_vi'] = $idx;
+            } elseif (! isset($map['example_en']) && (str_contains($norm, 'ví dụ tiếng anh') || str_contains($norm, 'câu ví dụ') || str_contains($norm, 'example_en') || str_contains($norm, 'example en') || $norm === 'ví dụ' || $norm === 'example')) {
+                $map['example_en'] = $idx;
+            } elseif (! isset($map['example_vi']) && (str_contains($norm, 'dịch câu ví dụ') || str_contains($norm, 'ví dụ tiếng việt') || str_contains($norm, 'example_vi') || str_contains($norm, 'example vi') || str_contains($norm, 'dịch') || str_contains($norm, 'translation'))) {
+                $map['example_vi'] = $idx;
+            } elseif (! isset($map['level']) && (str_contains($norm, 'mức điểm') || str_contains($norm, 'mức độ') || str_contains($norm, 'level'))) {
+                $map['level'] = $idx;
+            }
+        }
+
+        return isset($map['word']) ? $map : null;
+    }
+
+    /**
+     * Làm sạch giá trị ô nhập khẩu để đảm bảo chuỗi UTF-8 hợp lệ cho MySQL.
+     */
+    private function sanitizeImportCell(mixed $value): string
+    {
+        $str = trim((string) $value);
+        if ($str === '') {
+            return '';
+        }
+
+        if (! mb_check_encoding($str, 'UTF-8')) {
+            $str = mb_convert_encoding($str, 'UTF-8', 'UTF-8');
+        }
+
+        return trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $str));
     }
 
     /**

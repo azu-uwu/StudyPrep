@@ -56,10 +56,18 @@
     .srev-q-box.has-error { border-color: #ef4444; background: #fffafa; }
     .srev-err-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
     .srev-xml-pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; max-height: 420px; overflow-y: auto; }
+    .srev-table-preview table { width: 100%; border-collapse: collapse; background: #fff; }
+    .srev-table-preview th, .srev-table-preview td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
+    .srev-table-preview th { background: #f1f5f9; font-weight: 700; }
+    .srev-split-grid.is-collapsed { display: none; }
+    .srev-opt-pill.is-correct { border-color: #10b981; background: #ecfdf5; }
+    .srev-is-hidden { display: none !important; }
+    .srev-part-empty-label { font-size: 11.5px; color: #64748b; font-weight: 600; }
+    .srev-part-empty-label.is-part1 { color: #b91c1c; }
 </style>
 
 <div class="qbank-page">
-    <form method="POST" action="{{ route('admin.questions.import.commit', ['batchId' => $batchId]) }}" id="stagingCommitForm" enctype="multipart/form-data">
+    <form method="POST" action="{{ route('admin.questions.import.commit', ['batchId' => $batchId]) }}" id="stagingCommitForm" enctype="multipart/form-data" data-asset-base="{{ rtrim(asset(''), '/') }}" data-tts-url="{{ url('/api/admin/questions/generate-tts') }}">
         @csrf
         <input type="hidden" name="payload_json" id="commit-payload-json" value="">
 
@@ -80,6 +88,7 @@
                 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
                     <button type="button" class="srev-filter-btn active" onclick="filterStagingSets('all', this)">Tất cả</button>
                     <button type="button" class="srev-filter-btn" onclick="filterStagingSets('error', this)">Chỉ câu lỗi</button>
+                    <button type="button" class="srev-filter-btn" id="srev-toggle-all-btn" onclick="toggleAllValidSets(this)">Mở rộng tất cả</button>
                     <select id="partFilterSelect" class="srev-input" style="width: auto; padding: 5px 9px; font-size: 12px; font-weight: 700;" onchange="filterStagingByPart(this.value)">
                         <option value="ALL">Tất cả Part</option>
                         @foreach ($partCodesInBatch as $pCode)
@@ -127,6 +136,12 @@
                     </select>
                 </div>
             </div>
+
+            {{-- Thanh đối soát nhanh chỉ tiêu từng Part chuẩn ETS --}}
+            <div id="srev-part-quota-bar" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 11.5px;">
+                <span style="font-weight: 700; color: #475569;">Đối soát chuẩn ETS:</span>
+                <span id="srev-part-quota-pills" style="display: inline-flex; flex-wrap: wrap; gap: 6px;"></span>
+            </div>
         </div>
 
         {{-- 2. KHUNG ĐỐI CHIẾU 2 CỘT (40% TRÁI / 60% PHẢI) --}}
@@ -153,10 +168,15 @@
         @php
             $partDirections = $staging['part_directions'] ?? [];
             $renderedDirectionsParts = [];
+            $validSetCount = 0;
         @endphp
         @foreach ($sets as $sIdx => $set)
             @php
                 $setHasError = ! empty($set['errors']);
+                if (! $setHasError) {
+                    $validSetCount++;
+                }
+                $isCollapsedByDefault = ! $setHasError && $validSetCount > 5;
                 $partCode = $set['part'] ?? 'PART5';
                 $showStimulus = in_array($partCode, ['PART3', 'PART4', 'PART6', 'PART7'], true) || ! empty($set['stimulus']);
                 $showTranscript = in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4', 'SPK_T3', 'SPK_T4'], true);
@@ -172,7 +192,7 @@
                         <strong style="font-size: 13px; color: #0369a1;">Directions đầu {{ $partCode }} (Lời dẫn mở đầu Part — không tính vào số câu hỏi)</strong>
                         @if (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true))
                             <button type="button" class="btn-admin-action" style="padding: 3px 10px; font-size: 11.5px; color: #0369a1; border-color: #7dd3fc; background: #fff; font-weight: 700;" onclick="previewPartDirectionsTts('{{ $partCode }}')">
-                                🔊 Nghe thử Directions TTS
+                                 Nghe thử Directions TTS
                             </button>
                         @endif
                     </div>
@@ -182,28 +202,34 @@
                     </div>
                 </div>
             @endif
-            <div class="srev-set-card review-set-card {{ $setHasError ? 'has-error' : '' }}" data-part="{{ $partCode }}" data-has-error="{{ $setHasError ? '1' : '0' }}" id="srev-set-{{ $sIdx }}">
+            <div class="srev-set-card review-set-card {{ $setHasError ? 'has-error' : '' }}" data-part="{{ $partCode }}" data-has-error="{{ $setHasError ? '1' : '0' }}" data-collapsed="{{ $isCollapsedByDefault ? '1' : '0' }}" id="srev-set-{{ $sIdx }}">
                 <div class="srev-set-head">
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <span class="q-part-pill">{{ $partCode }}</span>
                         <strong style="font-size: 13.5px; color: #0f172a;">Cụm #{{ $sIdx + 1 }}: {{ $set['title'] ?? $partCode }}</strong>
                         <span class="srev-set-q-count" style="font-size: 12px; color: #64748b;">({{ count($set['questions'] ?? []) }} câu)</span>
+                        @if (! $setHasError)
+                            <span class="srev-valid-badge" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;">✓ Hợp lệ</span>
+                        @endif
                         @foreach ($set['errors'] ?? [] as $errText)
                             <span class="srev-err-badge">⚠ {{ $errText }}</span>
                         @endforeach
                     </div>
 
                     <div style="display: inline-flex; gap: 4px; align-items: center;">
-                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; display: inline-flex; align-items: center; gap: 4px;" onclick="previewStagingQuestion({{ $sIdx }}, 0)" title="Xem trước cụm câu hỏi theo giao diện phòng thi">
+                        <button type="button" class="srev-filter-btn srev-collapse-btn" style="padding: 3px 9px; font-size: 11.5px; color: #1e293b; border-color: #cbd5e1; background: #ffffff;" data-sidx="{{ $sIdx }}" onclick="toggleSetCollapse(Number(this.dataset.sidx), this)">
+                            {{ $isCollapsedByDefault ? 'Mở rộng để sửa' : 'Thu gọn' }}
+                        </button>
+                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" onclick="previewStagingQuestion(Number(this.dataset.sidx), 0)" title="Xem trước cụm câu hỏi theo giao diện phòng thi">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                                 <circle cx="12" cy="12" r="3"></circle>
                             </svg>
                             <span>Xem trước</span>
                         </button>
-                        <button type="button" class="srev-filter-btn active" style="padding: 3px 9px; font-size: 11.5px;" onclick="toggleSetViewMode({{ $sIdx }}, 'form', this)">Form</button>
-                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" onclick="toggleSetViewMode({{ $sIdx }}, 'xml', this)">Xem mã XML</button>
-                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; display: inline-flex; align-items: center; gap: 4px;" onclick="removeStagingSet({{ $sIdx }})" title="Xóa toàn bộ cụm câu hỏi này">
+                        <button type="button" class="srev-filter-btn active" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'form', this)">Form</button>
+                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'xml', this)">Xem mã XML</button>
+                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" onclick="removeStagingSet(Number(this.dataset.sidx))" title="Xóa toàn bộ cụm câu hỏi này">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
@@ -216,7 +242,7 @@
                     </div>
                 </div>
 
-                <div class="srev-split-grid">
+                <div class="srev-split-grid {{ $isCollapsedByDefault ? 'is-collapsed' : '' }}" id="srev-split-grid-{{ $sIdx }}">
                     {{-- CỘT TRÁI (40%): BẢN GỐC TỪ FILE WORD --}}
                     <div class="srev-col-left">
                         <div class="srev-field-label" style="margin-bottom: 6px;">Nội dung gốc trong File Word</div>
@@ -233,6 +259,16 @@
                     {{-- CỘT PHẢI (60%): FORM TRỰC QUAN MẶC ĐỊNH --}}
                     <div class="srev-col-right">
                         <div id="srev-form-pane-{{ $sIdx }}">
+                            @if (! empty($set['audit_warnings']))
+                                <div class="srev-audit-warnings" style="background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 12px;">
+                                    <div style="font-weight: 700; margin-bottom: 4px;">Kiểm toán {{ $partCode }}:</div>
+                                    <ul style="margin: 0 0 0 16px; padding: 0;">
+                                        @foreach ($set['audit_warnings'] as $auditWarn)
+                                            <li>{{ $auditWarn }}</li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
                             <input type="hidden" name="sets[{{ $sIdx }}][title]" value="{{ $set['title'] ?? '' }}">
                             <input type="hidden" name="sets[{{ $sIdx }}][audio_url]" value="{{ $set['audio_url'] ?? '' }}">
 
@@ -267,15 +303,17 @@
                                            class="srev-set-image-input"
                                            accept=".jpg,.jpeg,.png,.webp,image/*"
                                            style="display: none;"
-                                           onchange="handleStagingImageSelected({{ $sIdx }}, this)">
+                                           data-sidx="{{ $sIdx }}"
+                                           onchange="handleStagingImageSelected(Number(this.dataset.sidx), this)">
 
                                     <div id="set-image-dropzone-{{ $sIdx }}"
                                          ondragover="event.preventDefault(); this.style.borderColor='#4338ca'; this.style.background='#eef2ff';"
                                          ondragleave="this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc';"
-                                         ondrop="handleStagingImageDrop(event, {{ $sIdx }}, this)"
+                                         data-sidx="{{ $sIdx }}"
+                                         ondrop="handleStagingImageDrop(event, Number(this.dataset.sidx), this)"
                                          style="border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 8px; background: #f8fafc; transition: all 0.15s ease;">
 
-                                        <div id="set-image-preview-wrap-{{ $sIdx }}" style="display: {{ $hasSetMedia ? 'block' : 'none' }};">
+                                        <div id="set-image-preview-wrap-{{ $sIdx }}" class="{{ $hasSetMedia ? '' : 'srev-is-hidden' }}">
                                             <img id="set-image-preview-{{ $sIdx }}"
                                                  src="{{ $resolvedSetMediaPreview }}"
                                                  loading="lazy"
@@ -286,27 +324,30 @@
                                                 <button type="button"
                                                         class="btn-admin-action"
                                                         style="padding: 4px 10px; font-size: 11.5px; color: #4338ca; border-color: #c7d2fe; background: #eef2ff; font-weight: 700;"
-                                                        onclick="document.getElementById('set-image-file-{{ $sIdx }}').click()">
+                                                        data-sidx="{{ $sIdx }}"
+                                                        onclick="document.getElementById('set-image-file-' + this.dataset.sidx).click()">
                                                     Thay ảnh
                                                 </button>
                                                 <button type="button"
                                                         class="btn-admin-action"
                                                         style="padding: 4px 10px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; font-weight: 700;"
-                                                        onclick="removeStagingImage({{ $sIdx }})">
+                                                        data-sidx="{{ $sIdx }}"
+                                                        onclick="removeStagingImage(Number(this.dataset.sidx))">
                                                     Xóa ảnh
                                                 </button>
                                             </div>
                                         </div>
 
-                                        <div id="set-image-empty-{{ $sIdx }}" style="display: {{ $hasSetMedia ? 'none' : 'flex' }}; flex-direction: column; align-items: center; justify-content: center; padding: 10px 6px; text-align: center; gap: 6px;">
-                                            <span style="font-size: 11.5px; color: {{ $partCode === 'PART1' ? '#b91c1c' : '#64748b' }}; font-weight: 600;">
+                                        <div id="set-image-empty-{{ $sIdx }}" class="{{ $hasSetMedia ? 'srev-is-hidden' : '' }}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 6px; text-align: center; gap: 6px;">
+                                            <span class="srev-part-empty-label {{ $partCode === 'PART1' ? 'is-part1' : '' }}">
                                                 {{ $partCode === 'PART1' ? 'Chưa có ảnh (Bắt buộc cho Part 1)' : 'Chưa có ảnh (kéo thả hoặc chọn file)' }}
                                             </span>
                                             <button type="button"
                                                     class="btn-admin-action"
                                                     style="padding: 5px 11px; font-size: 11.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;"
-                                                    onclick="document.getElementById('set-image-file-{{ $sIdx }}').click()">
-                                                + Chọn ảnh tải lên
+                                                    data-sidx="{{ $sIdx }}"
+                                                    onclick="document.getElementById('set-image-file-' + this.dataset.sidx).click()">
+                                                Tải ảnh lên / Thay ảnh
                                             </button>
                                         </div>
                                     </div>
@@ -315,9 +356,35 @@
 
                             {{-- 2. Đoạn văn / Ngữ cảnh (Stimulus) - chỉ hiện với Part 3, 4, 6, 7 --}}
                             @if ($showStimulus)
+                                @php
+                                    $rawStimulusVal = (string) ($set['stimulus'] ?? '');
+                                    $hasStimulusVisual = ! $isCollapsedByDefault && (stripos($rawStimulusVal, '<table') !== false || stripos($rawStimulusVal, '<img') !== false);
+                                    $safeStimulusTableHtml = '';
+                                    if ($hasStimulusVisual) {
+                                        $stripped = strip_tags($rawStimulusVal, '<div><img><table><thead><tbody><tfoot><tr><th><td><br><p><strong><em>');
+                                        $stripped = (string) preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $stripped);
+                                        $safeStimulusTableHtml = (string) preg_replace_callback('/<img\b[^>]*>/iu', static function (array $m): string {
+                                            if (preg_match('/\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\')/iu', $m[0], $sm) !== 1) {
+                                                return '';
+                                            }
+                                            $src = trim($sm[1] !== '' ? $sm[1] : ($sm[2] ?? ''));
+                                            if (! str_starts_with($src, '/storage/') && ! str_starts_with($src, 'storage/')) {
+                                                return '';
+                                            }
+                                            $normSrc = '/'.ltrim($src, '/');
+
+                                            return '<img src="'.e($normSrc).'" class="img-fluid rounded border" style="max-width:100%;height:auto;display:block;margin:6px 0;" alt="Reading passage visual">';
+                                        }, $stripped);
+                                    }
+                                @endphp
                                 <div style="margin-bottom: 10px;">
                                     <label class="srev-field-label">Đoạn văn / Ngữ cảnh (Stimulus)</label>
-                                    <textarea name="sets[{{ $sIdx }}][stimulus]" rows="3" class="srev-input">{{ $set['stimulus'] ?? '' }}</textarea>
+                                    <textarea name="sets[{{ $sIdx }}][stimulus]" rows="3" class="srev-input">{{ $rawStimulusVal }}</textarea>
+                                    @if ($hasStimulusVisual && $safeStimulusTableHtml !== '')
+                                        <div class="srev-table-preview" style="margin-top: 8px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; overflow-x: auto; font-size: 12.5px;">
+                                            {!! $safeStimulusTableHtml !!}
+                                        </div>
+                                    @endif
                                 </div>
                             @endif
 
@@ -326,7 +393,7 @@
                                 <div style="margin-bottom: 10px;">
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                                         <label class="srev-field-label" style="margin: 0;">Transcript (TTS)</label>
-                                        <button type="button" class="btn-admin-action" style="padding: 2px 9px; font-size: 11.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;" onclick="previewStagingTts({{ $sIdx }}, '{{ $partCode }}')">
+                                        <button type="button" class="btn-admin-action" style="padding: 2px 9px; font-size: 11.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;" data-sidx="{{ $sIdx }}" data-part="{{ $partCode }}" onclick="previewStagingTts(Number(this.dataset.sidx), this.dataset.part)">
                                             🔊 Nghe thử TTS
                                         </button>
                                     </div>
@@ -352,14 +419,14 @@
                                             @endforeach
                                         </div>
                                         <div style="display: inline-flex; align-items: center; gap: 4px;">
-                                            <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11.5px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" onclick="previewStagingQuestion({{ $sIdx }}, {{ $qIdx }})" title="Xem trước câu hỏi này theo giao diện phòng thi">
+                                            <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11.5px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" onclick="previewStagingQuestion(Number(this.dataset.sidx), Number(this.dataset.qidx))" title="Xem trước câu hỏi này theo giao diện phòng thi">
                                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                                                     <circle cx="12" cy="12" r="3"></circle>
                                                 </svg>
                                                 <span>Xem trước</span>
                                             </button>
-                                            <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" onclick="removeStagingQuestion(this, {{ $sIdx }})" title="Xóa câu hỏi này khỏi cụm">
+                                            <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" onclick="removeStagingQuestion(this, Number(this.dataset.sidx))" title="Xóa câu hỏi này khỏi cụm">
                                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                     <polyline points="3 6 5 6 21 6"></polyline>
                                                     <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
@@ -388,12 +455,13 @@
                                         <div class="srev-options-grid" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
                                             @foreach ($letters as $letter)
                                                 @php $isCorrect = strtoupper((string) ($q['correct'] ?? '')) === $letter; @endphp
-                                                <div class="srev-opt-pill" data-letter="{{ $letter }}" style="display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 7px; border: 1px solid {{ $isCorrect ? '#10b981' : '#e2e8f0' }}; background: {{ $isCorrect ? '#ecfdf5' : '#fff' }};">
+                                                <div class="srev-opt-pill {{ $isCorrect ? 'is-correct' : '' }}" data-letter="{{ $letter }}" style="display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff;">
                                                     <input type="radio"
                                                            name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][correct]"
                                                            value="{{ $letter }}"
                                                            {{ $isCorrect ? 'checked' : '' }}
-                                                           onchange="handleCorrectOptionChange(this, {{ $sIdx }})"
+                                                           data-sidx="{{ $sIdx }}"
+                                                           onchange="handleCorrectOptionChange(this, Number(this.dataset.sidx))"
                                                            style="cursor: pointer;"
                                                            title="Chọn {{ $letter }} làm đáp án đúng">
                                                     <strong style="font-size: 12px; color: #334155;">({{ $letter }})</strong>
@@ -403,14 +471,14 @@
                                                            class="srev-input"
                                                            style="padding: 4px 6px; font-size: 12.5px;">
                                                     @if ($loop->last && count($letters) > 3)
-                                                        <button type="button" onclick="removeStagingOption(this, {{ $sIdx }})" title="Xóa phương án {{ $letter }}" style="border: none; background: transparent; color: #dc2626; font-weight: 700; cursor: pointer; padding: 0 3px;">&times;</button>
+                                                        <button type="button" data-sidx="{{ $sIdx }}" onclick="removeStagingOption(this, Number(this.dataset.sidx))" title="Xóa phương án {{ $letter }}" style="border: none; background: transparent; color: #dc2626; font-weight: 700; cursor: pointer; padding: 0 3px;">&times;</button>
                                                     @endif
                                                 </div>
                                             @endforeach
                                         </div>
                                         @if (count($letters) < 4)
                                             <div style="margin-bottom: 8px;">
-                                                <button type="button" class="btn-admin-action" style="padding: 2px 8px; font-size: 11px; color: #4338ca; border-color: #c7d2fe; background: #eef2ff;" onclick="addStagingOption(this, {{ $sIdx }}, {{ $qIdx }})">+ Thêm đáp án</button>
+                                                <button type="button" class="btn-admin-action" style="padding: 2px 8px; font-size: 11px; color: #4338ca; border-color: #c7d2fe; background: #eef2ff;" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" onclick="addStagingOption(this, Number(this.dataset.sidx), Number(this.dataset.qidx))">+ Thêm đáp án</button>
                                             </div>
                                         @endif
                                     @endif
@@ -439,6 +507,56 @@
 
 @push('scripts')
 <script>
+    function toggleSetCollapse(sIdx, btn) {
+        var card = document.getElementById('srev-set-' + sIdx);
+        var grid = document.getElementById('srev-split-grid-' + sIdx);
+        if (!card || !grid) return;
+
+        var isCollapsed = card.getAttribute('data-collapsed') === '1';
+        var nextCollapsed = !isCollapsed;
+        card.setAttribute('data-collapsed', nextCollapsed ? '1' : '0');
+        grid.classList.toggle('is-collapsed', nextCollapsed);
+        grid.style.display = nextCollapsed ? 'none' : '';
+        if (btn) {
+            btn.textContent = nextCollapsed ? 'Mở rộng để sửa' : 'Thu gọn';
+        }
+        updateToggleAllButtonLabel();
+    }
+
+    function updateToggleAllButtonLabel() {
+        var btn = document.getElementById('srev-toggle-all-btn');
+        if (!btn) return;
+        var hasCollapsed = document.querySelector('.srev-set-card[data-collapsed="1"]') !== null;
+        btn.textContent = hasCollapsed ? 'Mở rộng tất cả' : 'Thu gọn cụm hợp lệ';
+    }
+
+    function toggleAllValidSets(btn) {
+        var hasCollapsed = document.querySelector('.srev-set-card[data-collapsed="1"]') !== null;
+        var shouldExpand = hasCollapsed;
+
+        document.querySelectorAll('.srev-set-card').forEach(function (card) {
+            var sIdx = card.id.replace('srev-set-', '');
+            var grid = document.getElementById('srev-split-grid-' + sIdx);
+            var collapseBtn = card.querySelector('.srev-collapse-btn');
+            var hasError = card.getAttribute('data-has-error') === '1';
+            if (!grid) return;
+
+            if (shouldExpand) {
+                card.setAttribute('data-collapsed', '0');
+                grid.classList.remove('is-collapsed');
+                grid.style.display = '';
+                if (collapseBtn) collapseBtn.textContent = 'Thu gọn';
+            } else if (!hasError) {
+                card.setAttribute('data-collapsed', '1');
+                grid.classList.add('is-collapsed');
+                grid.style.display = 'none';
+                if (collapseBtn) collapseBtn.textContent = 'Mở rộng để sửa';
+            }
+        });
+
+        updateToggleAllButtonLabel();
+    }
+
     function filterStagingSets(mode, btn) {
         document.querySelectorAll('.srev-sticky-bar .srev-filter-btn').forEach(function (b) { b.classList.remove('active'); });
         if (btn) btn.classList.add('active');
@@ -482,7 +600,8 @@
         var val = String(rawUrl || '').trim();
         if (!val) return '';
         if (/^https?:\/\//i.test(val) || val.startsWith('/')) return val;
-        var base = '{{ rtrim(asset(''), '/') }}';
+        var formEl = document.getElementById('stagingCommitForm');
+        var base = formEl ? String(formEl.getAttribute('data-asset-base') || '') : window.location.origin;
         return base + '/' + val.replace(/^\/+/, '');
     }
 
@@ -630,9 +749,11 @@
             return;
         }
         var partNum = parseInt(String(partCode).replace(/[^0-9]/g, ''), 10) || 1;
-        var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+        var formEl = document.getElementById('stagingCommitForm');
+        var ttsUrl = formEl ? String(formEl.getAttribute('data-tts-url') || '/api/admin/questions/generate-tts') : '/api/admin/questions/generate-tts';
+        var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
         try {
-            var resp = await fetch('{{ url('/api/admin/questions/generate-tts') }}', {
+            var resp = await fetch(ttsUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
                 body: JSON.stringify({ text: textEl.value.trim(), part_number: partNum })
@@ -662,9 +783,11 @@
         var partNum = parseInt(String(partCode).replace(/[^0-9]/g, ''), 10) || 1;
         if (partNum < 1 || partNum > 4) partNum = 1;
 
-        var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+        var formEl = document.getElementById('stagingCommitForm');
+        var ttsUrl = formEl ? String(formEl.getAttribute('data-tts-url') || '/api/admin/questions/generate-tts') : '/api/admin/questions/generate-tts';
+        var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
         try {
-            var resp = await fetch('{{ url('/api/admin/questions/generate-tts') }}', {
+            var resp = await fetch(ttsUrl, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -732,14 +855,24 @@
         var uniqueMediaUrls = {};
         var transcriptCount = 0;
 
+        var seenFingerprints = {};
+        var partCounts = {};
+        var ETS_TARGETS = { PART1: 6, PART2: 25, PART3: 39, PART4: 30, PART5: 30, PART6: 16, PART7: 54 };
+
         commitForm.querySelectorAll('.srev-set-card').forEach(function (card) {
             var partEl = card.querySelector('select[name$="[part]"]');
             var partCode = partEl ? String(partEl.value || 'PART5').toUpperCase() : 'PART5';
+            card.setAttribute('data-part', partCode);
+
+            var titleEl = card.querySelector('input[name$="[title]"]');
+            var titleVal = titleEl ? titleEl.value.trim() : '';
             var mediaEl = card.querySelector('input[name$="[media_url]"]');
+            var audioEl = card.querySelector('input[name$="[audio_url]"]');
             var transEl = card.querySelector('textarea[name$="[transcript]"]');
             var stimEl = card.querySelector('textarea[name$="[stimulus]"]');
 
             var setMedia = mediaEl ? mediaEl.value.trim() : '';
+            var setAudio = audioEl ? audioEl.value.trim() : '';
             var setTrans = transEl ? transEl.value.trim() : '';
             var setStim = stimEl ? stimEl.value.trim() : '';
 
@@ -747,15 +880,42 @@
             if (setTrans !== '') transcriptCount++;
 
             var setHasError = false;
-            if (partCode === 'PART1' && setMedia === '') setHasError = true;
-            if (['PART1', 'PART2', 'PART3', 'PART4'].indexOf(partCode) !== -1 && setTrans === '') setHasError = true;
-            if (['PART6', 'PART7'].indexOf(partCode) !== -1 && setStim === '' && setMedia === '') setHasError = true;
+            var dynamicSetErrs = [];
+            if (partCode === 'PART1' && setMedia === '') {
+                setHasError = true;
+                dynamicSetErrs.push('Part 1 thiếu hình ảnh minh họa.');
+            }
+            if (['PART1', 'PART2', 'PART3', 'PART4'].indexOf(partCode) !== -1 && setTrans === '') {
+                setHasError = true;
+                dynamicSetErrs.push(partCode + ' chưa có Transcript để sinh Audio TTS.');
+            }
+            if (['PART6', 'PART7'].indexOf(partCode) !== -1 && setStim === '' && setMedia === '') {
+                setHasError = true;
+                dynamicSetErrs.push(partCode + ' thiếu đoạn văn đọc hiểu.');
+            }
+
+            var qBoxesInCard = card.querySelectorAll('.srev-q-box');
+            if (['PART3', 'PART4', 'PART6', 'PART7'].indexOf(partCode) !== -1) {
+                var rangeMatch = titleVal.match(/Questions?\s+(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})/i);
+                if (rangeMatch) {
+                    var rStart = parseInt(rangeMatch[1], 10);
+                    var rEnd = parseInt(rangeMatch[2], 10);
+                    var expectedInGroup = Math.max(1, rEnd - rStart + 1);
+                    if (qBoxesInCard.length !== expectedInGroup) {
+                        setHasError = true;
+                        dynamicSetErrs.push('Cụm Questions ' + rStart + '–' + rEnd + ' yêu cầu ' + expectedInGroup + ' câu nhưng đang nhận diện ' + qBoxesInCard.length + ' câu.');
+                    }
+                }
+            }
 
             var isProductive = PRODUCTIVE_PARTS_JS.indexOf(partCode) !== -1;
             var expectedLetters = partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
 
-            card.querySelectorAll('.srev-q-box').forEach(function (box) {
+            qBoxesInCard.forEach(function (box) {
                 totalQuestions++;
+                partCounts[partCode] = (partCounts[partCode] || 0) + 1;
+                var seqEl = box.querySelector('input[name$="[seq]"]');
+                var qSeq = seqEl ? seqEl.value : totalQuestions;
                 var qMediaEl = box.querySelector('input[name$="[media_url]"]');
                 var qMedia = qMediaEl ? qMediaEl.value.trim() : '';
                 if (qMedia !== '') uniqueMediaUrls[qMedia] = true;
@@ -763,27 +923,70 @@
                 var contentEl = box.querySelector('textarea[name$="[content]"]');
                 var qContent = contentEl ? contentEl.value.trim() : '';
                 var qHasError = false;
+                var qDynamicErrs = [];
 
                 if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1') {
                     qHasError = true;
+                    qDynamicErrs.push('Thiếu nội dung câu hỏi.');
                 }
 
+                var optValues = [];
                 if (!isProductive) {
                     var filled = 0;
                     expectedLetters.forEach(function (letter) {
                         var optEl = box.querySelector('input[name$="[options][' + letter + ']"]');
-                        if (optEl && optEl.value.trim() !== '') filled++;
+                        var val = optEl ? optEl.value.trim() : '';
+                        optValues.push(val.toLowerCase().replace(/\s+/g, ' '));
+                        if (val !== '') filled++;
                     });
-                    if (filled < expectedLetters.length) qHasError = true;
+                    if (filled < expectedLetters.length) {
+                        qHasError = true;
+                        qDynamicErrs.push('Thiếu phương án trả lời.');
+                    }
 
                     var checkedOpt = box.querySelector('input[name$="[correct]"]:checked');
                     var correctVal = checkedOpt ? String(checkedOpt.value).toUpperCase() : '';
-                    if (!correctVal || expectedLetters.indexOf(correctVal) === -1) qHasError = true;
+                    if (!correctVal || expectedLetters.indexOf(correctVal) === -1) {
+                        qHasError = true;
+                        qDynamicErrs.push('Chưa xác định đáp án đúng.');
+                    }
                 } else {
                     if ((partCode === 'SPK_T2' || partCode === 'WRITING_T1') && qMedia === '' && setMedia === '') {
                         qHasError = true;
+                        qDynamicErrs.push(partCode + ' thiếu hình ảnh mô tả.');
                     }
                 }
+
+                var contentNorm = qContent.toLowerCase().replace(/\s+/g, ' ');
+                var optsNorm = optValues.join('|');
+                if (contentNorm !== '' || optsNorm !== '') {
+                    var fp = [
+                        partCode,
+                        contentNorm,
+                        qMedia || setMedia,
+                        setAudio,
+                        setStim.toLowerCase().replace(/\s+/g, ' '),
+                        setTrans.toLowerCase().replace(/\s+/g, ' '),
+                        optsNorm
+                    ].join('||');
+                    if (seenFingerprints[fp]) {
+                        qHasError = true;
+                        qDynamicErrs.push('Câu hỏi bị trùng lặp nội dung & ngữ liệu với câu #' + seenFingerprints[fp] + '.');
+                    } else {
+                        seenFingerprints[fp] = qSeq;
+                    }
+                }
+
+                var qDynBadge = box.querySelector('.srev-q-dyn-err');
+                if (!qDynBadge) {
+                    qDynBadge = document.createElement('div');
+                    qDynBadge.className = 'srev-q-dyn-err';
+                    qDynBadge.style.cssText = 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;';
+                    box.appendChild(qDynBadge);
+                }
+                qDynBadge.innerHTML = qDynamicErrs.map(function (msg) {
+                    return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
+                }).join('');
 
                 if (qHasError) {
                     errorQuestions++;
@@ -795,6 +998,20 @@
                 }
             });
 
+            var setHead = card.querySelector('.srev-set-head');
+            var setDynWrap = card.querySelector('.srev-set-dyn-err');
+            if (!setDynWrap && setHead) {
+                setDynWrap = document.createElement('div');
+                setDynWrap.className = 'srev-set-dyn-err';
+                setDynWrap.style.cssText = 'width:100%;display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;';
+                setHead.appendChild(setDynWrap);
+            }
+            if (setDynWrap) {
+                setDynWrap.innerHTML = dynamicSetErrs.map(function (msg) {
+                    return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
+                }).join('');
+            }
+
             card.setAttribute('data-has-error', setHasError ? '1' : '0');
             if (setHasError) {
                 card.classList.add('has-error');
@@ -802,6 +1019,22 @@
                 card.classList.remove('has-error');
             }
         });
+
+        var quotaPillsEl = document.getElementById('srev-part-quota-pills');
+        if (quotaPillsEl) {
+            var quotaHtml = '';
+            Object.keys(ETS_TARGETS).forEach(function (p) {
+                var cnt = partCounts[p] || 0;
+                var target = ETS_TARGETS[p];
+                if (cnt === 0) return;
+                var isMatch = cnt === target;
+                var bg = isMatch ? '#ecfdf5' : '#fffbeb';
+                var fg = isMatch ? '#047857' : '#b45309';
+                var bd = isMatch ? '#a7f3d0' : '#fcd34d';
+                quotaHtml += '<span style="padding:2px 8px;border-radius:999px;font-weight:700;background:' + bg + ';color:' + fg + ';border:1px solid ' + bd + ';">' + p + ': ' + cnt + '/' + target + '</span>';
+            });
+            quotaPillsEl.innerHTML = quotaHtml || '<span style="color:#64748b;">Chưa có dữ liệu Part</span>';
+        }
 
         var elTotal = document.getElementById('srev-stat-total');
         var elValid = document.getElementById('srev-stat-valid');
@@ -832,8 +1065,14 @@
             previewImg.src = blobUrl;
             previewImg.setAttribute('data-blob-url', blobUrl);
         }
-        if (previewWrap) previewWrap.style.display = 'block';
-        if (emptyWrap) emptyWrap.style.display = 'none';
+        if (previewWrap) {
+            previewWrap.classList.remove('srev-is-hidden');
+            previewWrap.style.display = 'block';
+        }
+        if (emptyWrap) {
+            emptyWrap.classList.add('srev-is-hidden');
+            emptyWrap.style.display = 'none';
+        }
         if (mediaHidden) mediaHidden.value = '__PENDING_UPLOAD__:' + file.name;
 
         var setCard = document.getElementById('srev-set-' + sIdx);
@@ -880,8 +1119,14 @@
             previewImg.src = '';
             previewImg.setAttribute('data-blob-url', '');
         }
-        if (previewWrap) previewWrap.style.display = 'none';
-        if (emptyWrap) emptyWrap.style.display = 'flex';
+        if (previewWrap) {
+            previewWrap.classList.add('srev-is-hidden');
+            previewWrap.style.display = 'none';
+        }
+        if (emptyWrap) {
+            emptyWrap.classList.remove('srev-is-hidden');
+            emptyWrap.style.display = 'flex';
+        }
         if (mediaHidden) mediaHidden.value = '';
 
         var setCard = document.getElementById('srev-set-' + sIdx);
@@ -967,10 +1212,35 @@
         var payloadInput = document.getElementById('commit-payload-json');
         if (!commitForm || !payloadInput) return;
 
-        commitForm.addEventListener('input', recalculateReviewStats);
+        var recalcTimer = null;
+        commitForm.addEventListener('input', function () {
+            if (recalcTimer) clearTimeout(recalcTimer);
+            recalcTimer = setTimeout(recalculateReviewStats, 180);
+        });
         commitForm.addEventListener('change', recalculateReviewStats);
+        updateToggleAllButtonLabel();
 
-        commitForm.addEventListener('submit', function () {
+        commitForm.addEventListener('submit', function (e) {
+            recalculateReviewStats();
+            var blockingCards = commitForm.querySelectorAll('.review-set-card[data-has-error="1"]');
+            var criticalBadges = [];
+            blockingCards.forEach(function (c) {
+                c.querySelectorAll('.srev-set-dyn-err .srev-err-badge, .srev-q-dyn-err .srev-err-badge').forEach(function (b) {
+                    var txt = b.textContent.trim();
+                    if (txt.indexOf('Cụm Questions') !== -1 || txt.indexOf('trùng lặp') !== -1 || txt.indexOf('đáp án đúng') !== -1 || txt.indexOf('Thiếu phương án') !== -1) {
+                        criticalBadges.push(txt);
+                    }
+                });
+            });
+            if (criticalBadges.length > 0) {
+                e.preventDefault();
+                alert('Không thể lưu vào Ngân hàng đề vì còn lỗi kiểm định:\n\n- ' + criticalBadges.slice(0, 5).join('\n- '));
+                if (blockingCards[0]) {
+                    blockingCards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                return;
+            }
+
             var setsPayload = [];
             var formPanes = commitForm.querySelectorAll('[id^="srev-form-pane-"]');
 
@@ -1006,7 +1276,7 @@
                         media_url: qMediaEl ? qMediaEl.value : '',
                         content: contentEl ? contentEl.value : '',
                         explanation: expEl ? expEl.value : '',
-                        correct: checkedOpt ? checkedOpt.value : 'A',
+                        correct: checkedOpt ? checkedOpt.value : null,
                         options: optionsMap
                     });
                 });
