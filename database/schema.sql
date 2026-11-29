@@ -620,3 +620,30 @@ CREATE TABLE IF NOT EXISTS cache_locks (
 -- Bổ sung cột audio_url cho bảng vocabularies (từ migration 2026_11_29_072033)
 ALTER TABLE vocabularies
     ADD COLUMN audio_url VARCHAR(500) NULL AFTER image_url;
+
+-- Bổ sung thông tin kỳ thi cho bảng goals (từ migration 2026_11_21_142730)
+ALTER TABLE goals
+    ADD COLUMN exam_type VARCHAR(10) NULL AFTER certificate,
+    ADD COLUMN target_date_lr DATE NULL AFTER target_date,
+    ADD COLUMN target_date_sw DATE NULL AFTER target_date_lr;
+
+-- Bảng study_settings: Lưu tùy chọn học tập theo từng người dùng (từ migration 2026_11_22_053721)
+CREATE TABLE IF NOT EXISTS study_settings (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id BIGINT UNSIGNED NOT NULL,
+    preferences JSON NOT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY study_settings_user_id_unique (user_id)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+-- Bổ sung thông tin cá nhân cho bảng users (từ migration 2026_11_22_102530)
+ALTER TABLE users
+    ADD COLUMN birthday DATE NULL,
+    ADD COLUMN phone VARCHAR(25) NULL,
+    ADD COLUMN gender VARCHAR(30) NULL,
+    ADD COLUMN city VARCHAR(100) NULL,
+    ADD COLUMN password_changed_at TIMESTAMP NULL DEFAULT NULL;
