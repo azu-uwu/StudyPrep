@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Goal;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Validation\Rule;
@@ -17,8 +18,8 @@ class GoalController extends Controller
             'user_id',
             $request->user()->getKey()
         )
-        ->orderByDesc('goal_id')
-        ->first();
+            ->orderByDesc('goal_id')
+            ->first();
 
         return view(
             'pages.muc-tieu-thiet-lap',
@@ -29,22 +30,13 @@ class GoalController extends Controller
     // Lưu hoặc cập nhật mục tiêu
     public function store(Request $request): RedirectResponse
     {
-        // 1. Xác định loại bài thi
+        // 1. Xác định nhóm kỹ năng đang cập nhật
         $examType = $request->input('examType');
 
-        $hasLR = in_array(
-            $examType,
-            ['lr', 'all'],
-            true
-        );
+        $hasLR = in_array($examType, ['lr', 'all'], true);
+        $hasSW = in_array($examType, ['sw', 'all'], true);
 
-        $hasSW = in_array(
-            $examType,
-            ['sw', 'all'],
-            true
-        );
-
-        // 2. Kiểm tra dữ liệu
+        // 2. Validate dữ liệu
         $rules = [
             'examType' => [
                 'required',
@@ -97,15 +89,26 @@ class GoalController extends Controller
         }
 
         $validated = $request->validate($rules, [
-            'required' => 'Vui lòng nhập đầy đủ thông tin.',
-            'integer' => 'Điểm phải là số nguyên.',
-            'between' => 'Điểm nằm ngoài phạm vi cho phép.',
-            'multiple_of' => 'Điểm không hợp lệ theo thang TOEIC.',
-            'date_format' => 'Định dạng ngày thi không hợp lệ.',
-            'after_or_equal' => 'Ngày thi không được trong quá khứ.',
+            'required' =>
+                'Vui lòng nhập đầy đủ thông tin.',
+
+            'integer' =>
+                'Điểm phải là số nguyên.',
+
+            'between' =>
+                'Điểm nằm ngoài phạm vi cho phép.',
+
+            'multiple_of' =>
+                'Điểm không hợp lệ theo thang TOEIC.',
+
+            'date_format' =>
+                'Định dạng ngày thi không hợp lệ.',
+
+            'after_or_equal' =>
+                'Ngày thi không được trong quá khứ.',
         ]);
 
-        // 3. Tìm mục tiêu thuộc tài khoản đăng nhập
+        // 3. Lấy mục tiêu hiện tại của người dùng
         $userId = $request->user()->getKey();
 
         $goal = Goal::where('user_id', $userId)
@@ -117,10 +120,7 @@ class GoalController extends Controller
             $goal->user_id = $userId;
         }
 
-        // 4. Lưu loại bài thi
-        $goal->exam_type = $validated['examType'];
-
-        // 5. Điểm Listening & Reading
+        // 4. Cập nhật Listening & Reading nếu được chọn
         if ($hasLR) {
             $goal->target_listening =
                 (int) $validated['listening'];
@@ -130,13 +130,9 @@ class GoalController extends Controller
 
             $goal->target_date_lr =
                 $validated['examDateLR'];
-        } else {
-            $goal->target_listening = null;
-            $goal->target_reading = null;
-            $goal->target_date_lr = null;
         }
 
-        // 6. Điểm Speaking & Writing
+        // 5. Cập nhật Speaking & Writing nếu được chọn
         if ($hasSW) {
             $goal->target_speaking =
                 (int) $validated['speaking'];
@@ -146,15 +142,30 @@ class GoalController extends Controller
 
             $goal->target_date_sw =
                 $validated['examDateSW'];
-        } else {
-            $goal->target_speaking = null;
-            $goal->target_writing = null;
-            $goal->target_date_sw = null;
         }
 
-        // 7. Đồng bộ cột ngày thi cũ
+        // Không đặt các kỹ năng không được chọn thành NULL.
+        // Như vậy khi sửa L&R sẽ không làm mất S&W và ngược lại.
 
-        // 8. Lưu MySQL
+        // 6. Kiểm tra dữ liệu thực sự đã lưu
+        $savedLR =
+            $goal->target_listening !== null &&
+            $goal->target_reading !== null;
+
+        $savedSW =
+            $goal->target_speaking !== null &&
+            $goal->target_writing !== null;
+
+        // 7. Đồng bộ loại mục tiêu với dữ liệu thực tế
+        if ($savedLR && $savedSW) {
+            $goal->exam_type = 'all';
+        } elseif ($savedLR) {
+            $goal->exam_type = 'lr';
+        } else {
+            $goal->exam_type = 'sw';
+        }
+
+        // 8. Lưu vào MySQL
         $goal->save();
 
         return redirect()
@@ -165,57 +176,47 @@ class GoalController extends Controller
             );
     }
 
-    public function index(\Illuminate\Http\Request $request)
+    // Hiển thị trang tổng quan mục tiêu
+    public function index(Request $request): View
     {
-        // Lấy mục tiêu mới nhất của tài khoản đang đăng nhập
-        $goal = \App\Models\Goal::where(
+        // 1. Lấy mục tiêu mới nhất của người dùng
+        $goal = Goal::where(
             'user_id',
             $request->user()->getKey()
         )
-        ->orderByDesc('goal_id')
-        ->first();
+            ->orderByDesc('goal_id')
+            ->first();
 
-        // Xác định loại bài thi
-        $examType = $goal?->exam_type;
+        // 2. Kiểm tra dữ liệu từng nhóm kỹ năng
+        // Không phụ thuộc hoàn toàn vào exam_type
+        $showLR = $goal !== null
+            && $goal->target_listening !== null
+            && $goal->target_reading !== null;
 
-        $showLR = in_array($examType, ['lr', 'all'], true);
-        $showSW = in_array($examType, ['sw', 'all'], true);
+        $showSW = $goal !== null
+            && $goal->target_speaking !== null
+            && $goal->target_writing !== null;
 
-        // Tổng mục tiêu Listening & Reading
-        $totalLR = null;
+        // 3. Tính tổng điểm mục tiêu
+        $totalLR = $showLR
+            ? (int) $goal->target_listening
+                + (int) $goal->target_reading
+            : null;
 
-        if (
-            $showLR &&
-            $goal->target_listening !== null &&
-            $goal->target_reading !== null
-        ) {
-            $totalLR =
-                $goal->target_listening +
-                $goal->target_reading;
-        }
+        $totalSW = $showSW
+            ? (int) $goal->target_speaking
+                + (int) $goal->target_writing
+            : null;
 
-        // Tổng mục tiêu Speaking & Writing
-        $totalSW = null;
-
-        if (
-            $showSW &&
-            $goal->target_speaking !== null &&
-            $goal->target_writing !== null
-        ) {
-            $totalSW =
-                $goal->target_speaking +
-                $goal->target_writing;
-        }
-
-        // Hàm tính số ngày còn lại
-        $calculateDays = function ($date) {
+        // 4. Tính số ngày đến kỳ thi
+        $calculateDays = function ($date): ?int {
             if (!$date) {
                 return null;
             }
 
             return (int) round(
-                \Carbon\Carbon::today()->diffInDays(
-                    \Carbon\Carbon::parse($date)->startOfDay(),
+                Carbon::today()->diffInDays(
+                    Carbon::parse($date)->startOfDay(),
                     false
                 )
             );
@@ -229,7 +230,7 @@ class GoalController extends Controller
             ? $calculateDays($goal->target_date_sw)
             : null;
 
-        // Dữ liệu tổng quan mục tiêu
+        // 5. Dữ liệu tổng quan mục tiêu
         $overview = [];
 
         if ($showLR) {
@@ -252,20 +253,20 @@ class GoalController extends Controller
             ];
         }
 
-        // Dữ liệu mục tiêu từng kỹ năng
+        // 6. Dữ liệu mục tiêu theo từng kỹ năng
         $skills = [];
 
         if ($showLR) {
             $skills[] = [
                 'name' => 'Listening',
-                'score' => $goal->target_listening,
+                'score' => (int) $goal->target_listening,
                 'max' => 495,
                 'class' => 'listening',
             ];
 
             $skills[] = [
                 'name' => 'Reading',
-                'score' => $goal->target_reading,
+                'score' => (int) $goal->target_reading,
                 'max' => 495,
                 'class' => 'reading',
             ];
@@ -274,26 +275,29 @@ class GoalController extends Controller
         if ($showSW) {
             $skills[] = [
                 'name' => 'Speaking',
-                'score' => $goal->target_speaking,
+                'score' => (int) $goal->target_speaking,
                 'max' => 200,
                 'class' => 'speaking',
             ];
 
             $skills[] = [
                 'name' => 'Writing',
-                'score' => $goal->target_writing,
+                'score' => (int) $goal->target_writing,
                 'max' => 200,
                 'class' => 'writing',
             ];
         }
 
-        return view('pages.muc-tieu-trang-chu', compact(
-            'goal',
-            'overview',
-            'skills',
-            'showLR',
-            'showSW'
-        ));
+        // 7. Truyền dữ liệu sang giao diện Blade
+        return view(
+            'pages.muc-tieu-trang-chu',
+            compact(
+                'goal',
+                'overview',
+                'skills',
+                'showLR',
+                'showSW'
+            )
+        );
     }
-
 }
