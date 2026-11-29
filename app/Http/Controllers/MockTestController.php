@@ -238,15 +238,20 @@ class MockTestController extends Controller
                 $scoreDisplay = (int) $attempt->scoreResult->total_score.' điểm';
             }
 
-            $durationMinutes = $attempt->ended_at && $attempt->started_at
-                ? max(1, $attempt->started_at->diffInMinutes($attempt->ended_at)).' phút'
-                : 'Đang làm';
+            if ($attempt->ended_at && $attempt->started_at) {
+                $totalSec = max(0, $attempt->started_at->diffInSeconds($attempt->ended_at));
+                $h = (int) floor($totalSec / 3600);
+                $m = (int) floor(($totalSec % 3600) / 60);
+                $durationDisplay = sprintf('%02d:%02d', $h, $m);
+            } else {
+                $durationDisplay = 'Đang làm';
+            }
 
             $examHistory[] = [
                 'id' => $attempt->attempt_id,
                 'date' => $attempt->started_at?->format('d/m/Y H:i') ?? '-',
                 'mode' => $attempt->session_type === 'FULL_TEST' ? 'Full Test' : 'Luyện từng phần',
-                'duration' => $durationMinutes,
+                'duration' => $durationDisplay,
                 'score' => $scoreDisplay,
                 'status' => $attempt->status === 'COMPLETED' ? 'Đã hoàn thành' : 'Đang làm',
             ];
@@ -699,8 +704,6 @@ class MockTestController extends Controller
                         'attempt_id' => $attempt->attempt_id,
                         'question_id' => (int) $qId,
                         'sequence_no' => $seq++,
-                        'created_at' => now(),
-                        'updated_at' => now(),
                     ];
                 }
                 DB::table('attempt_response')->insert($insertRows);
@@ -871,9 +874,15 @@ class MockTestController extends Controller
         $incorrectCount = max(0, $answeredCount - $correctCount);
         $unansweredCount = max(0, $totalQuestions - $answeredCount);
 
-        $durationMinutes = $attempt->ended_at && $attempt->started_at
-            ? max(1, $attempt->started_at->diffInMinutes($attempt->ended_at))
-            : 0;
+        $durationFormatted = '00:00';
+        $durationMinutes = 0;
+        if ($attempt->ended_at && $attempt->started_at) {
+            $totalSec = max(0, $attempt->started_at->diffInSeconds($attempt->ended_at));
+            $h = (int) floor($totalSec / 3600);
+            $m = (int) floor(($totalSec % 3600) / 60);
+            $durationFormatted = sprintf('%02d:%02d', $h, $m);
+            $durationMinutes = (int) max(1, round($totalSec / 60));
+        }
 
         return view('pages.thi-thu-ket-qua', [
             'attempt' => $attempt,
@@ -884,6 +893,7 @@ class MockTestController extends Controller
             'incorrectCount' => $incorrectCount,
             'unansweredCount' => $unansweredCount,
             'accuracy' => $accuracy,
+            'durationFormatted' => $durationFormatted,
             'durationMinutes' => $durationMinutes,
             'partStats' => $partStats,
             'scoreResult' => $attempt->scoreResult,

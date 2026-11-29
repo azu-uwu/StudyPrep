@@ -775,7 +775,7 @@
   <strong style="font-size: 11px; color: #171a35;">{{ $examTestForm->title }}</strong>
   <span class="top-sep"></span>
   <span class="question-count" id="questionCount">Q 1/{{ count($examQuestions ?? []) }}</span>
-  <span class="timer" id="timer">◷ 01:58:53</span>
+  <span class="timer" id="timer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
 </header>
 <main class="workspace">
   <section class="panel left-panel">
@@ -837,7 +837,7 @@
         </a>
         <button type="button" class="topbar-btn-close" id="btnExit" title="Thoát bài thi" aria-label="Thoát">×</button>
         <span class="topbar-question-badge" id="topbarQuestionBadge">Q 1/{{ $totalQuestions }}</span>
-        <span class="topbar-timer-badge" id="topbarTimer">◷ 00:00:00</span>
+        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
     </div>
 
     <div class="topbar-center">
@@ -1129,16 +1129,11 @@
     const exitConfirmModal = document.getElementById('exitConfirmModal');
     const btnCancelExit = document.getElementById('btnCancelExit');
 
-    // 1. Đồng hồ đếm ngược
+    // 1. Đồng hồ đếm ngược (định dạng 2 chữ số giờ và 2 chữ số phút HH:mm)
     function formatTime(sec) {
         const h = Math.floor(sec / 3600);
         const m = Math.floor((sec % 3600) / 60);
-        const s = sec % 60;
-        return [
-            h > 0 ? String(h).padStart(2, '0') : null,
-            String(m).padStart(2, '0'),
-            String(s).padStart(2, '0')
-        ].filter(Boolean).join(':');
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
     }
 
     const timerInterval = setInterval(function () {

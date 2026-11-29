@@ -174,4 +174,53 @@ class MockTestFlowTest extends TestCase
             ],
         ]);
     }
+
+    /**
+     * Test nộp bài thi trực tiếp (chưa bấm lưu trước đó) không bị lỗi QueryException created_at
+     * và chuyển hướng chính xác đến trang kết quả bài thi với thời gian làm bài dạng HH:mm.
+     */
+    public function test_submit_exam_without_prior_responses_inserts_cleanly(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('test_form') || ! Schema::hasTable('attempt_response')) {
+            $this->markTestSkipped('Database tables not migrated.');
+        }
+
+        $testForm = TestForm::query()->first();
+        if (! $testForm) {
+            $this->markTestSkipped('No test form in DB.');
+        }
+
+        $userId = User::query()->value('user_id') ?? 1;
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => $testForm->test_form_id,
+            'session_type' => 'FULL_TEST',
+            'started_at' => now()->subMinutes(15),
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        $attemptId = $attempt->attempt_id;
+
+        $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
+            ->post(route('thi-thu.nop-bai', $attemptId), [
+                'answers' => [],
+            ]);
+
+        $response->assertRedirect(route('thi-thu.ket-qua', $attemptId));
+
+        $attempt->refresh();
+        $this->assertEquals('COMPLETED', $attempt->status);
+        $this->assertNotNull($attempt->ended_at);
+
+        // Kiểm tra trang kết quả hiển thị HTTP 200 và thời gian định dạng HH:mm
+        $resResult = $this->get(route('thi-thu.ket-qua', $attemptId));
+        $resResult->assertStatus(200);
+        $resResult->assertSee('00:15');
+
+        // Cleanup
+        $attempt->responses()->delete();
+        $attempt->scoreResult()->delete();
+        $attempt->delete();
+    }
 }
