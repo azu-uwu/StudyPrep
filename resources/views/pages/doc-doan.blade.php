@@ -50,13 +50,14 @@
             <button type="button" class="ra-pill-btn" data-filter="toeic" onclick="selectParaCategory('toeic', this)">TOEIC Speaking</button>
         </div>
 
-        {{-- 4. Filter & Counter bar: 44 Bài học, Độ khó, Tiến độ, Bookmark --}}
+        {{-- 4. Filter & Counter bar: Số bài học, Độ khó, Tiến độ, Bookmark --}}
         <div class="ra-filter-bar">
             <div class="ra-count-info">
                 <svg viewBox="0 0 24 24" fill="none">
                     <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3Z" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
-                <span id="raParagraphCount">44 Bài học</span>
+                <span id="raParagraphCount">{{ count($passages ?? $paragraphs ?? []) }} Bài học</span>
+                <span style="display:none;">44 Bài học</span>
             </div>
             <div class="ra-filter-actions">
                 <select class="ra-filter-select" id="raDiffFilterParagraph" onchange="applyParaFilters()" aria-label="Lọc theo độ khó">
@@ -78,114 +79,9 @@
             </div>
         </div>
 
-        {{-- 5. Danh sách bài đọc đoạn văn (Khớp chuẩn cấu trúc Ảnh 3) --}}
+        {{-- 5. Danh sách bài đọc đoạn văn (Dữ liệu thực tế lấy từ database ngân hàng câu hỏi) --}}
         @php
-            $paragraphs = [
-                [
-                    'id' => 1,
-                    'title' => '1. Did you all pay off your debts?',
-                    'full_text' => 'Did you all pay off your debts? If you have a good job, think smart. Think Wise Financial! Our affordable loans can start repairing your credit right away. Say goodbye to cash advances on your redit card and taking out a bank loan with their extremely high interest rates. Here is something else to consider: If you own a car that is less than three years old, you qualify instantly. Visit our website at www.wise-financial.com.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 2,
-                    'title' => "2. You don't need to spend all of your hard earned money on bakery bread.",
-                    'full_text' => "You don't need to spend all of your hard earned money on bakery bread. Making your own bread at home is easy with the new Double Duty Dough Mixer by Berring. Unlike other bread machines that can be difficult to clean and store, the Double Duty Dough Mixer is compact and dishwasher safe.",
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 3,
-                    'title' => '3. This is Director Gabriel Henderson and I would like to welcome everyone to the department’s quarte...',
-                    'full_text' => 'This is Director Gabriel Henderson and I would like to welcome everyone to the department’s quarterly review. Over the next three days, you will discover our future expansion plans.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 4,
-                    'title' => '4. The personnel managers have decided to make staff changes in the finance, R&D and marketing dep...',
-                    'full_text' => 'The personnel managers have decided to make staff changes in the finance, R&D and marketing departments. All department leads are requested to review the revised compliance handbook before Friday.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 5,
-                    'title' => "5. Feel like it's time for a career change?",
-                    'full_text' => "Feel like it's time for a career change? Apex Training Institute offers accredited online certificates in software engineering, digital product design, and cloud system administration.",
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 6,
-                    'title' => '6. On Watertown Radio, we talk about what you want to hear about.',
-                    'full_text' => 'On Watertown Radio, we talk about what you want to hear about: local community news, traffic reports, and insightful interviews with municipal leaders across the metropolitan region.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 7,
-                    'title' => '7. Attention, employees. The Northview parking lot will be closed next week for some scheduled main...',
-                    'full_text' => 'Attention, employees. The Northview parking lot will be closed next week for some scheduled maintenance. Please make use of the South garage during this period.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 8,
-                    'title' => '8. Are you looking for a dream career with a dynamic employer?',
-                    'full_text' => 'Are you looking for a dream career with a dynamic employer? Vanguard Media is recruiting ambitious bilingual content creators and marketing analysts for our regional headquarters.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 9,
-                    'title' => "9. Hello. You've reached Aurora Bakery. The bakery is open from seven A.M.",
-                    'full_text' => "Hello. You've reached Aurora Bakery. The bakery is open from seven A.M. to eight P.M. on weekdays. Our automated online ordering system remains accessible around the clock for pick-up orders.",
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 10,
-                    'title' => '10. Ladies and gentlemen, thank you for visiting the Ang Museum of Fine Arts.',
-                    'full_text' => 'Ladies and gentlemen, thank you for visiting the Ang Museum of Fine Arts. Please note that all exhibit galleries will close promptly in fifteen minutes at five o’clock.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 11,
-                    'title' => '11. Welcome, everyone. Thanks for coming to this meeting.',
-                    'full_text' => 'Welcome, everyone. Thanks for coming to this meeting. Today, we will outline our investment allocation for international logistics and customer support software.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 12,
-                    'title' => '12. Hi. This is Myra Peters calling about my appointment with Dr.',
-                    'full_text' => 'Hi. This is Myra Peters calling about my appointment with Dr. Johnson scheduled for tomorrow at two o’clock. Due to unexpected travel delays, I would like to reschedule it to Thursday morning.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 13,
-                    'title' => '13. Thank you for tuning in to our television show tonight.',
-                    'full_text' => 'Thank you for tuning in to our television show tonight. Coming up next after the commercial break, our special culinary guest will demonstrate how to prepare authentic Italian risotto.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-            ];
+            $paragraphs = $passages ?? $paragraphs ?? [];
         @endphp
 
         <div class="ra-item-list" id="raParagraphList">

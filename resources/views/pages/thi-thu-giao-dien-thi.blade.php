@@ -1018,13 +1018,27 @@
 <div class="exam-modal-backdrop" id="exitConfirmModal" hidden>
     <div class="exam-modal-dialog" role="dialog" aria-modal="true">
         <h2 class="exam-modal-title">Rời khỏi bài thi?</h2>
-        <p class="exam-modal-body">Tiến trình làm bài của bạn sẽ được lưu lại. Bạn có thể quay lại tiếp tục làm sau.</p>
-        <div class="exam-modal-actions">
-            <button type="button" class="topbar-nav-btn" id="btnCancelExit">Ở lại</button>
-            <a href="{{ url('/thi-thu') }}" class="topbar-explain-btn" style="background:#ef4444; border-color:#ef4444; text-decoration:none;">Rời khỏi</a>
+        <p class="exam-modal-body">
+            Bạn có thể chọn <strong>Lưu & Thoát</strong> để lưu lại các câu đã làm và tiếp tục sau, hoặc <strong>Thoát không lưu</strong> để hủy bài thi này mà không làm rác hệ thống.
+        </p>
+        <div class="exam-modal-actions" style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+            <button type="button" class="topbar-nav-btn" id="btnCancelExit">Ở lại làm tiếp</button>
+            <button type="button" class="topbar-nav-btn" id="btnDiscardExit" style="background: #fef2f2; color: #dc2626; border-color: #fca5a5;">Thoát không lưu</button>
+            <button type="button" class="topbar-explain-btn" id="btnSaveExit" style="background: #0284c7; border-color: #0284c7; color: #ffffff;">Lưu & Thoát</button>
         </div>
     </div>
 </div>
+
+<!-- FORM THOÁT KHÔNG LƯU -->
+<form id="discardForm" method="POST" action="{{ route('thi-thu.thoat-khong-luu', $attempt->attempt_id) }}" style="display: none;">
+    @csrf
+</form>
+
+<!-- FORM LƯU VÀ THOÁT -->
+<form id="saveAndExitForm" method="POST" action="{{ route('thi-thu.luu-va-thoat', $attempt->attempt_id) }}" style="display: none;">
+    @csrf
+    <div id="saveExitHiddenInputs"></div>
+</form>
 
 <!-- FORM NỘP BÀI GỬI LÊN SERVER -->
 <form id="realSubmitForm" method="POST" action="{{ route('thi-thu.nop-bai', $attempt->attempt_id) }}" style="display: none;">
@@ -1727,6 +1741,34 @@
     btnCancelExit.addEventListener('click', function () {
         exitConfirmModal.hidden = true;
     });
+
+    const btnDiscardExit = document.getElementById('btnDiscardExit');
+    if (btnDiscardExit) {
+        btnDiscardExit.addEventListener('click', function () {
+            if (confirm('Bạn có chắc chắn muốn thoát không lưu? Lượt thi này sẽ được hủy và không làm rác CSDL.')) {
+                document.getElementById('discardForm').submit();
+            }
+        });
+    }
+
+    const btnSaveExit = document.getElementById('btnSaveExit');
+    if (btnSaveExit) {
+        btnSaveExit.addEventListener('click', function () {
+            const form = document.getElementById('saveAndExitForm');
+            const container = document.getElementById('saveExitHiddenInputs');
+            container.innerHTML = '';
+
+            Object.keys(userAnswers).forEach(function (qId) {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'answers[' + qId + ']';
+                input.value = userAnswers[qId];
+                container.appendChild(input);
+            });
+
+            form.submit();
+        });
+    }
 
     // Khởi động
     renderCurrentCluster();
