@@ -20,21 +20,39 @@ class SpeakingPracticeController extends Controller
 {
     /**
      * Màn hình danh sách luyện Đọc Câu (Read Aloud - Sentences)
-     * Dữ liệu lấy trực tiếp từ bảng questions (section SPK_T1 / section_id = 26)
+     * Dữ liệu lấy trực tiếp từ các câu trong bài đọc Part 1 do admin thiết lập
      */
     public function indexSentences(Request $request): View
     {
         $dbQuestions = collect();
         if (Schema::hasTable('questions')) {
-            $dbQuestions = Question::query()
+            $rawQuestions = Question::query()
                 ->where('status', Question::STATUS_ACTIVE)
                 ->where(function ($q) {
                     $q->where('section_id', 26)
-                        ->orWhereHas('section', fn ($s) => $s->where('code', 'like', 'SPK%'));
+                        ->orWhereHas('section', fn ($s) => $s->where('code', 'SPK_T1')->orWhere('name', 'like', '%Read a Text Aloud%'));
                 })
                 ->with(['section'])
                 ->orderBy('question_id')
                 ->get();
+
+            $dbQuestions = $rawQuestions->filter(function ($q) {
+                $content = trim((string) $q->content);
+                if ($content === '') {
+                    return false;
+                }
+                if (str_starts_with($content, 'Dạng câu hỏi') ||
+                    str_starts_with($content, 'Đề thi TOEIC Speaking câu') ||
+                    str_starts_with($content, 'In this part of the test') ||
+                    str_starts_with($content, 'Describe the picture') ||
+                    str_starts_with($content, 'How much') ||
+                    str_starts_with($content, 'What') ||
+                    str_starts_with($content, 'Many people argue')) {
+                    return false;
+                }
+
+                return true;
+            })->values();
         }
 
         $sentences = [];
@@ -43,39 +61,43 @@ class SpeakingPracticeController extends Controller
         if ($dbQuestions->isNotEmpty()) {
             foreach ($dbQuestions as $q) {
                 $content = trim((string) $q->content);
-                if ($content === '') {
-                    continue;
+                $rawSentences = preg_split('/(?<=[.?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY);
+
+                foreach ($rawSentences as $sentenceText) {
+                    $sentenceText = trim($sentenceText);
+                    if ($sentenceText === '') {
+                        continue;
+                    }
+
+                    $wordCount = str_word_count($sentenceText);
+                    if ($wordCount <= 10) {
+                        $diff = 'easy';
+                        $diffLabel = 'Dễ';
+                    } elseif ($wordCount <= 22) {
+                        $diff = 'medium';
+                        $diffLabel = 'Trung bình';
+                    } else {
+                        $diff = 'hard';
+                        $diffLabel = 'Khó';
+                    }
+
+                    $category = ($wordCount <= 12) ? 'basic' : 'toeic';
+
+                    $sentences[] = [
+                        'id' => $index,
+                        'db_id' => $q->question_id,
+                        'index' => $index,
+                        'title' => $index.'. '.$sentenceText,
+                        'full_text' => $sentenceText,
+                        'diff' => $diff,
+                        'diff_label' => $diffLabel,
+                        'category' => $category,
+                        'word_count' => $wordCount,
+                        'section_code' => $q->section?->code ?? 'SPK_T1',
+                    ];
+
+                    $index++;
                 }
-
-                $sentencesList = preg_split('/(?<=[.?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY);
-                $primarySentence = $sentencesList[0] ?? $content;
-
-                $wordCount = str_word_count($primarySentence);
-                if ($wordCount <= 10) {
-                    $diff = 'easy';
-                    $diffLabel = 'Dễ';
-                } elseif ($wordCount <= 22) {
-                    $diff = 'medium';
-                    $diffLabel = 'Trung bình';
-                } else {
-                    $diff = 'hard';
-                    $diffLabel = 'Khó';
-                }
-
-                $category = ($wordCount <= 12) ? 'basic' : 'toeic';
-
-                $sentences[] = [
-                    'id' => $q->question_id,
-                    'db_id' => $q->question_id,
-                    'index' => $index++,
-                    'title' => $primarySentence,
-                    'full_text' => $primarySentence,
-                    'diff' => $diff,
-                    'diff_label' => $diffLabel,
-                    'category' => $category,
-                    'word_count' => $wordCount,
-                    'section_code' => $q->section?->code ?? 'SPK_T1',
-                ];
             }
         } else {
             $sentences = $this->getDefaultSentences();
@@ -89,21 +111,39 @@ class SpeakingPracticeController extends Controller
 
     /**
      * Màn hình danh sách luyện Đọc Đoạn (Read Aloud - Passages)
-     * Dữ liệu lấy từ các đoạn văn hoàn chỉnh trong bảng questions
+     * Dữ liệu lấy từ các đoạn văn hoàn chỉnh Part 1 trong bảng questions
      */
     public function indexPassages(Request $request): View
     {
         $dbQuestions = collect();
         if (Schema::hasTable('questions')) {
-            $dbQuestions = Question::query()
+            $rawQuestions = Question::query()
                 ->where('status', Question::STATUS_ACTIVE)
                 ->where(function ($q) {
                     $q->where('section_id', 26)
-                        ->orWhereHas('section', fn ($s) => $s->where('code', 'like', 'SPK%'));
+                        ->orWhereHas('section', fn ($s) => $s->where('code', 'SPK_T1')->orWhere('name', 'like', '%Read a Text Aloud%'));
                 })
                 ->with(['section'])
                 ->orderBy('question_id')
                 ->get();
+
+            $dbQuestions = $rawQuestions->filter(function ($q) {
+                $content = trim((string) $q->content);
+                if ($content === '') {
+                    return false;
+                }
+                if (str_starts_with($content, 'Dạng câu hỏi') ||
+                    str_starts_with($content, 'Đề thi TOEIC Speaking câu') ||
+                    str_starts_with($content, 'In this part of the test') ||
+                    str_starts_with($content, 'Describe the picture') ||
+                    str_starts_with($content, 'How much') ||
+                    str_starts_with($content, 'What') ||
+                    str_starts_with($content, 'Many people argue')) {
+                    return false;
+                }
+
+                return true;
+            })->values();
         }
 
         $passages = [];
@@ -112,9 +152,6 @@ class SpeakingPracticeController extends Controller
         if ($dbQuestions->isNotEmpty()) {
             foreach ($dbQuestions as $q) {
                 $content = trim((string) $q->content);
-                if ($content === '') {
-                    continue;
-                }
 
                 $wordCount = str_word_count($content);
                 if ($wordCount <= 20) {
@@ -134,8 +171,8 @@ class SpeakingPracticeController extends Controller
                 $passages[] = [
                     'id' => $q->question_id,
                     'db_id' => $q->question_id,
-                    'index' => $index++,
-                    'title' => $firstSentence,
+                    'index' => $index,
+                    'title' => 'Part 1 - Đoạn '.$index.': '.(mb_strlen($firstSentence) > 60 ? mb_substr($firstSentence, 0, 58).'...' : $firstSentence),
                     'full_text' => $content,
                     'diff' => $diff,
                     'diff_label' => $diffLabel,
@@ -143,6 +180,8 @@ class SpeakingPracticeController extends Controller
                     'word_count' => $wordCount,
                     'section_code' => $q->section?->code ?? 'SPK_T1',
                 ];
+
+                $index++;
             }
         } else {
             $passages = $this->getDefaultPassages();
@@ -155,84 +194,314 @@ class SpeakingPracticeController extends Controller
     }
 
     /**
-     * Màn hình chi tiết phòng luyện nói (Luyện phát âm & Shadowing)
+     * Màn hình chi tiết phòng luyện nói theo Part (Part 1 -> Part 5)
+     * Dữ liệu lấy trực tiếp từ các câu hỏi tương ứng trong CSDL của admin
      */
     public function practice(Request $request): View
     {
-        $type = $request->query('type', 'sentence'); // 'sentence' hoặc 'passage'
+        $part = (int) $request->query('part', 0);
+        $type = $request->query('type', 'passage'); // 'sentence' hoặc 'passage'
         $reqId = (int) $request->query('id', 0);
 
-        $dbQuestions = collect();
-        if (Schema::hasTable('questions')) {
-            $dbQuestions = Question::query()
-                ->where('status', Question::STATUS_ACTIVE)
-                ->where(function ($q) {
-                    $q->where('section_id', 26)
-                        ->orWhereHas('section', fn ($s) => $s->where('code', 'like', 'SPK%'));
-                })
-                ->with(['section', 'questionSet'])
-                ->orderBy('question_id')
-                ->get();
-
-            if ($dbQuestions->isEmpty()) {
-                $dbQuestions = Question::query()
-                    ->where('section_id', 26)
-                    ->with(['section', 'questionSet'])
-                    ->orderBy('question_id')
-                    ->get();
-            }
+        if ($part === 0) {
+            $part = ($type === 'sentence') ? 1 : 1;
         }
 
         $dataset = [];
+        $partTitle = 'Part '.$part;
         $colorPalette = ['blue', 'green', 'orange', 'red', 'emerald', 'brown'];
 
-        if ($dbQuestions->isNotEmpty()) {
-            foreach ($dbQuestions as $idx => $q) {
-                $content = trim((string) $q->content);
-                if ($content === '') {
-                    continue;
+        if ($part === 1) {
+            $partTitle = 'Part 1: Read a Text Aloud – Đọc đoạn văn (Câu 1–2)';
+            $part1Questions = collect();
+
+            if (Schema::hasTable('questions')) {
+                $rawQuestions = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where(function ($q) {
+                        $q->where('section_id', 26)
+                            ->orWhereHas('section', fn ($s) => $s->where('code', 'SPK_T1')->orWhere('name', 'like', '%Read a Text Aloud%'));
+                    })
+                    ->with(['section', 'questionSet'])
+                    ->orderBy('question_id')
+                    ->get();
+
+                if ($rawQuestions->isEmpty()) {
+                    $rawQuestions = Question::query()
+                        ->where('section_id', 26)
+                        ->with(['section', 'questionSet'])
+                        ->orderBy('question_id')
+                        ->get();
                 }
 
-                if ($type === 'sentence') {
-                    $sentencesList = preg_split('/(?<=[.?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY);
-                    $textToUse = $sentencesList[0] ?? $content;
+                $part1Questions = $rawQuestions->filter(function ($q) {
+                    $content = trim((string) $q->content);
+                    if ($content === '') {
+                        return false;
+                    }
+                    if (str_starts_with($content, 'Dạng câu hỏi') ||
+                        str_starts_with($content, 'Đề thi TOEIC Speaking câu') ||
+                        str_starts_with($content, 'In this part of the test') ||
+                        str_starts_with($content, 'Describe the picture') ||
+                        str_starts_with($content, 'How much') ||
+                        str_starts_with($content, 'What') ||
+                        str_starts_with($content, 'Many people argue')) {
+                        return false;
+                    }
+
+                    return true;
+                })->values();
+            }
+
+            if ($part1Questions->isNotEmpty()) {
+                if ($type === 'passage') {
+                    foreach ($part1Questions as $pIdx => $q) {
+                        $content = trim((string) $q->content);
+                        $parts = preg_split('/(?<=[,.;:?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY);
+                        $chunks = [];
+                        foreach ($parts as $cIdx => $chunkText) {
+                            $chunks[] = [
+                                'text' => trim($chunkText),
+                                'color' => $colorPalette[$cIdx % count($colorPalette)],
+                            ];
+                        }
+
+                        $title = 'Part 1 - Câu '.($pIdx + 1).': '.(mb_strlen($content) > 55 ? mb_substr($content, 0, 52).'...' : $content);
+                        $translation = $this->getPassageTranslation($q->question_id, $content);
+
+                        $dataset[] = [
+                            'id' => $q->question_id,
+                            'db_id' => $q->question_id,
+                            'index' => $pIdx + 1,
+                            'part' => 1,
+                            'part_name' => 'Part 1: Read a Text Aloud',
+                            'question_label' => 'Câu '.($pIdx + 1).'/2',
+                            'prep_time' => 45,
+                            'response_time' => 45,
+                            'title' => $title,
+                            'fullText' => $content,
+                            'chunks' => $chunks,
+                            'translation' => $translation,
+                        ];
+                    }
                 } else {
-                    $textToUse = $content;
-                }
+                    $sentenceIndex = 1;
+                    foreach ($part1Questions as $pIdx => $q) {
+                        $content = trim((string) $q->content);
+                        $rawSentences = preg_split('/(?<=[.?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY);
 
-                // Tách các cụm (chunks) để hiển thị màu sắc nhấn giọng
-                $parts = preg_split('/(?<=[,.;:?!])\s+/', $textToUse, -1, PREG_SPLIT_NO_EMPTY);
-                $chunks = [];
-                foreach ($parts as $pIdx => $partText) {
-                    $chunks[] = [
-                        'text' => trim($partText),
-                        'color' => $colorPalette[$pIdx % count($colorPalette)],
+                        foreach ($rawSentences as $sentenceText) {
+                            $sentenceText = trim($sentenceText);
+                            if ($sentenceText === '') {
+                                continue;
+                            }
+
+                            $parts = preg_split('/(?<=[,.;:?!])\s+/', $sentenceText, -1, PREG_SPLIT_NO_EMPTY);
+                            $chunks = [];
+                            foreach ($parts as $cIdx => $chunkText) {
+                                $chunks[] = [
+                                    'text' => trim($chunkText),
+                                    'color' => $colorPalette[$cIdx % count($colorPalette)],
+                                ];
+                            }
+
+                            $translation = $this->getSentenceTranslation($sentenceText, $q->question_id);
+
+                            $dataset[] = [
+                                'id' => $sentenceIndex,
+                                'db_id' => $q->question_id,
+                                'index' => $sentenceIndex,
+                                'part' => 1,
+                                'part_name' => 'Part 1: Read a Text Aloud',
+                                'question_label' => 'Câu '.$sentenceIndex,
+                                'prep_time' => 45,
+                                'response_time' => 45,
+                                'title' => $sentenceIndex.'. '.$sentenceText,
+                                'fullText' => $sentenceText,
+                                'chunks' => $chunks,
+                                'translation' => $translation,
+                            ];
+
+                            $sentenceIndex++;
+                        }
+                    }
+                }
+            } else {
+                $dataset = $this->getDefaultPracticeDataset($type);
+            }
+        } elseif ($part === 2) {
+            $partTitle = 'Part 2: Describe a Picture – Mô tả tranh (Câu 3–4)';
+            $qList = collect();
+
+            if (Schema::hasTable('questions')) {
+                $qList = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where(function ($q) {
+                        $q->whereIn('question_id', [287, 288])
+                            ->orWhere('section_id', 27)
+                            ->orWhere('content', 'like', '%Describe the picture%');
+                    })
+                    ->with(['questionSet'])
+                    ->orderBy('question_id')
+                    ->get();
+            }
+
+            if ($qList->isNotEmpty()) {
+                foreach ($qList as $pIdx => $q) {
+                    $imgUrl = null;
+                    if ($q->questionSet) {
+                        $media = $q->questionSet->media_url ?? null;
+                        if ($media) {
+                            $imgUrl = str_starts_with($media, 'http') ? $media : asset($media);
+                        }
+                    }
+
+                    $dataset[] = [
+                        'id' => $q->question_id,
+                        'db_id' => $q->question_id,
+                        'index' => $pIdx + 1,
+                        'part' => 2,
+                        'part_name' => 'Part 2: Describe a Picture',
+                        'question_label' => 'Câu '.($pIdx + 3).'/4',
+                        'prep_time' => 45,
+                        'response_time' => 30,
+                        'title' => 'Part 2 - Câu '.($pIdx + 3).': Describe a Picture',
+                        'fullText' => $q->content,
+                        'image_url' => $imgUrl,
+                        'chunks' => [
+                            ['text' => 'Describe the picture on your screen', 'color' => 'blue'],
+                            ['text' => 'in as much detail as you can.', 'color' => 'green'],
+                        ],
+                        'translation' => 'Hãy quan sát bức tranh và miêu tả chi tiết trong thời gian quy định (người, trang phục, hành động, vị trí và không gian xung quanh).',
                     ];
                 }
-
-                $title = ($idx + 1).'. '.(mb_strlen($textToUse) > 65 ? mb_substr($textToUse, 0, 62).'...' : $textToUse);
-                $translation = $q->explanation ?? 'Luyện tập phát âm chuẩn từng từ và ngữ điệu câu.';
-
-                $dataset[] = [
-                    'id' => $q->question_id,
-                    'db_id' => $q->question_id,
-                    'index' => $idx + 1,
-                    'title' => $title,
-                    'fullText' => $textToUse,
-                    'chunks' => $chunks,
-                    'ipa' => $this->generatePhoneticHints($textToUse),
-                    'translation' => $translation,
-                ];
+            } else {
+                $dataset = $this->getDefaultPart2Dataset();
             }
-        } else {
-            $dataset = $this->getDefaultPracticeDataset($type);
+        } elseif ($part === 3) {
+            $partTitle = 'Part 3: Respond to Questions – Trả lời câu hỏi (Câu 5–7)';
+            $qList = collect();
+
+            if (Schema::hasTable('questions')) {
+                $qList = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where(function ($q) {
+                        $q->whereIn('question_id', [289, 290, 291])
+                            ->orWhere('section_id', 28);
+                    })
+                    ->orderBy('question_id')
+                    ->get();
+            }
+
+            if ($qList->isNotEmpty()) {
+                foreach ($qList as $pIdx => $q) {
+                    $qNum = $pIdx + 5;
+                    $respTime = ($qNum === 7) ? 30 : 15;
+                    $trans = $this->getPart3Translation($q->question_id, (string) $q->content);
+
+                    $dataset[] = [
+                        'id' => $q->question_id,
+                        'db_id' => $q->question_id,
+                        'index' => $pIdx + 1,
+                        'part' => 3,
+                        'part_name' => 'Part 3: Respond to Questions',
+                        'question_label' => 'Câu '.$qNum.'/7',
+                        'prep_time' => 3,
+                        'response_time' => $respTime,
+                        'title' => 'Part 3 - Câu '.$qNum.': '.(mb_strlen($q->content) > 55 ? mb_substr($q->content, 0, 52).'...' : $q->content),
+                        'fullText' => $q->content,
+                        'chunks' => [
+                            ['text' => $q->content, 'color' => $colorPalette[$pIdx % count($colorPalette)]],
+                        ],
+                        'translation' => $trans,
+                    ];
+                }
+            } else {
+                $dataset = $this->getDefaultPart3Dataset();
+            }
+        } elseif ($part === 4) {
+            $partTitle = 'Part 4: Respond to Questions Using Information Provided (Câu 8–10)';
+            $qList = collect();
+
+            if (Schema::hasTable('questions')) {
+                $qList = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where('section_id', 29)
+                    ->with(['questionSet'])
+                    ->orderBy('question_id')
+                    ->get();
+            }
+
+            if ($qList->isNotEmpty()) {
+                foreach ($qList as $pIdx => $q) {
+                    $qNum = $pIdx + 8;
+                    $dataset[] = [
+                        'id' => $q->question_id,
+                        'db_id' => $q->question_id,
+                        'index' => $pIdx + 1,
+                        'part' => 4,
+                        'part_name' => 'Part 4: Respond Using Information Provided',
+                        'question_label' => 'Câu '.$qNum.'/10',
+                        'prep_time' => 45,
+                        'response_time' => ($qNum === 10) ? 30 : 15,
+                        'stimulus_text' => $q->questionSet?->stimulus_text ?? null,
+                        'title' => 'Part 4 - Câu '.$qNum.': '.(mb_strlen($q->content) > 55 ? mb_substr($q->content, 0, 52).'...' : $q->content),
+                        'fullText' => $q->content,
+                        'chunks' => [
+                            ['text' => $q->content, 'color' => 'blue'],
+                        ],
+                        'translation' => $q->explanation ?? 'Đọc thông tin đã cho và trả lời câu hỏi.',
+                    ];
+                }
+            } else {
+                $dataset = $this->getDefaultPart4Dataset();
+            }
+        } elseif ($part === 5) {
+            $partTitle = 'Part 5: Express an Opinion – Trình bày quan điểm (Câu 11)';
+            $qList = collect();
+
+            if (Schema::hasTable('questions')) {
+                $qList = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where(function ($q) {
+                        $q->where('question_id', 292)
+                            ->orWhere('section_id', 30);
+                    })
+                    ->orderBy('question_id')
+                    ->get();
+            }
+
+            if ($qList->isNotEmpty()) {
+                foreach ($qList as $pIdx => $q) {
+                    $dataset[] = [
+                        'id' => $q->question_id,
+                        'db_id' => $q->question_id,
+                        'index' => 1,
+                        'part' => 5,
+                        'part_name' => 'Part 5: Express an Opinion',
+                        'question_label' => 'Câu 11/11',
+                        'prep_time' => 45,
+                        'response_time' => 60,
+                        'title' => 'Part 5 - Câu 11: Express an Opinion',
+                        'fullText' => $q->content,
+                        'chunks' => [
+                            ['text' => 'Many people argue that students should have to participate in physical activities at school', 'color' => 'blue'],
+                            ['text' => 'while others feel this is unnecessary for students.', 'color' => 'brown'],
+                            ['text' => 'Which point of view do you agree with and why?', 'color' => 'green'],
+                        ],
+                        'translation' => 'Nhiều người cho rằng học sinh nên tham gia các hoạt động thể chất ở trường trong khi những người khác cảm thấy điều này là không cần thiết. Bạn đồng ý với quan điểm nào và tại sao?',
+                    ];
+                }
+            } else {
+                $dataset = $this->getDefaultPart5Dataset();
+            }
         }
 
-        // Tìm item hiện tại theo ID
+        // Tìm item hiện tại theo ID hoặc db_id
         $selectedItem = null;
         if ($reqId > 0) {
             foreach ($dataset as $item) {
-                if ($item['id'] === $reqId) {
+                if ($item['id'] === $reqId || (isset($item['db_id']) && $item['db_id'] === $reqId)) {
                     $selectedItem = $item;
                     break;
                 }
@@ -245,6 +514,8 @@ class SpeakingPracticeController extends Controller
         }
 
         return view('pages.luyen-noi', [
+            'part' => $part,
+            'partTitle' => $partTitle,
             'type' => $type,
             'reqId' => $reqId,
             'selectedItem' => $selectedItem,
@@ -263,6 +534,7 @@ class SpeakingPracticeController extends Controller
             'audio' => 'nullable|file|max:20480', // tối đa 20MB, chấp nhận các định dạng audio từ MediaRecorder (webm, wav, ogg, mp3, v.v.)
             'transcription' => 'nullable|string|max:2000',
             'type' => 'nullable|string|in:sentence,passage',
+            'target_text' => 'nullable|string|max:3000',
         ]);
 
         $questionId = (int) $request->input('question_id');
@@ -276,6 +548,9 @@ class SpeakingPracticeController extends Controller
         }
 
         $targetText = trim((string) $question->content);
+        if ($request->filled('target_text')) {
+            $targetText = trim((string) $request->input('target_text'));
+        }
         $clientTranscript = trim((string) $request->input('transcription', ''));
 
         // 1. Lưu file âm thanh vào public storage nếu có
@@ -450,121 +725,6 @@ class SpeakingPracticeController extends Controller
     }
 
     /**
-     * Sinh phiên âm IPA cơ bản để hỗ trợ người học
-     */
-    private function generatePhoneticHints(string $text): string
-    {
-        $words = preg_split('/\s+/', trim($text));
-        $hints = [];
-        $commonIpa = [
-            'the' => 'ðə',
-            'to' => 'tuː',
-            'and' => 'ænd',
-            'a' => 'ə',
-            'of' => 'ɒv',
-            'in' => 'ɪn',
-            'is' => 'ɪz',
-            'you' => 'juː',
-            'that' => 'ðæt',
-            'it' => 'ɪt',
-            'he' => 'hiː',
-            'was' => 'wɒz',
-            'for' => 'fɔː',
-            'on' => 'ɒn',
-            'are' => 'ɑː',
-            'as' => 'æz',
-            'with' => 'wɪð',
-            'his' => 'hɪz',
-            'they' => 'ðeɪ',
-            'at' => 'æt',
-            'be' => 'biː',
-            'this' => 'ðɪs',
-            'have' => 'hæv',
-            'from' => 'frɒm',
-            'or' => 'ɔː',
-            'one' => 'wʌn',
-            'had' => 'hæd',
-            'by' => 'baɪ',
-            'word' => 'wɜːd',
-            'but' => 'bʌt',
-            'not' => 'nɒt',
-            'what' => 'wɒt',
-            'all' => 'ɔːl',
-            'were' => 'wɜː',
-            'we' => 'wiː',
-            'when' => 'wɛn',
-            'your' => 'jɔː',
-            'can' => 'kæn',
-            'said' => 'sɛd',
-            'there' => 'ðeə',
-            'use' => 'juːz',
-            'an' => 'æn',
-            'each' => 'iːtʃ',
-            'which' => 'wɪtʃ',
-            'she' => 'ʃiː',
-            'do' => 'duː',
-            'how' => 'haʊ',
-            'their' => 'ðeə',
-            'if' => 'ɪf',
-            'will' => 'wɪl',
-            'up' => 'ʌp',
-            'other' => 'ˈʌðə',
-            'about' => 'əˈbaʊt',
-            'out' => 'aʊt',
-            'many' => 'ˈmɛni',
-            'then' => 'ðɛn',
-            'them' => 'ðɛm',
-            'these' => 'ðiːz',
-            'so' => 'səʊ',
-            'some' => 'sʌm',
-            'her' => 'hɜː',
-            'would' => 'wʊd',
-            'make' => 'meɪk',
-            'like' => 'laɪk',
-            'him' => 'hɪm',
-            'into' => 'ˈɪntuː',
-            'time' => 'taɪm',
-            'has' => 'hæz',
-            'look' => 'lʊk',
-            'two' => 'tuː',
-            'more' => 'mɔː',
-            'write' => 'raɪt',
-            'go' => 'gəʊ',
-            'see' => 'siː',
-            'number' => 'ˈnʌmbə',
-            'no' => 'nəʊ',
-            'way' => 'weɪ',
-            'could' => 'kʊd',
-            'people' => 'ˈpiːpl',
-            'my' => 'maɪ',
-            'than' => 'ðæn',
-            'first' => 'fɜːst',
-            'water' => 'ˈwɔːtə',
-            'been' => 'biːn',
-            'call' => 'kɔːl',
-            'who' => 'huː',
-            'oil' => 'ɔɪl',
-            'its' => 'ɪts',
-            'now' => 'naʊ',
-            'find' => 'faɪnd',
-            'welcome' => 'ˈwɛlkəm',
-            'everyone' => 'ˈɛvrɪwʌn',
-            'thanks' => 'θæŋks',
-            'meeting' => 'ˈmiːtɪŋ',
-            'product' => 'ˈprɒdʌkt',
-            'office' => 'ˈɒfɪs',
-            'contact' => 'ˈkɒntækt',
-        ];
-
-        foreach (array_slice($words, 0, 15) as $w) {
-            $clean = strtolower(preg_replace('/[^a-zA-Z]/', '', $w));
-            $hints[] = $commonIpa[$clean] ?? $clean;
-        }
-
-        return implode('  ', $hints);
-    }
-
-    /**
      * Danh sách câu chuẩn TOEIC Speaking dự phòng (khi DB rỗng)
      */
     private function getDefaultSentences(): array
@@ -661,7 +821,6 @@ class SpeakingPracticeController extends Controller
                         ['text' => 'think smart.', 'color' => 'blue'],
                         ['text' => 'Think Wise Financial!', 'color' => 'brown'],
                     ],
-                    'ipa' => 'dɪd ju: ɔːl peɪ ɒf jɔː dɛts? ɪf ju: hæv ə gʊd dʒɒb, θɪŋk smɑ:t. θɪŋk waɪz faɪˈnænʃəl!',
                     'translation' => 'Tất cả các bạn đã trả hết các khoản nợ của mình chưa? Nếu bạn có một công việc tốt, hãy suy nghĩ thông minh.',
                 ],
             ];
@@ -678,8 +837,226 @@ class SpeakingPracticeController extends Controller
                     ['text' => 'If you have a good job,', 'color' => 'red'],
                     ['text' => 'think smart.', 'color' => 'green'],
                 ],
-                'ipa' => 'ɪf  ju:  hæv  ə  gʊd  dʒɒb,  θɪŋk  smɑ:t.',
                 'translation' => 'Nếu bạn có một công việc tốt, hãy suy nghĩ thông minh.',
+            ],
+        ];
+    }
+
+    /**
+     * Lấy bản dịch tiếng Việt chuẩn cho từng câu trong Part 1 từ CSDL
+     */
+    private function getSentenceTranslation(string $sentenceText, int $questionId): string
+    {
+        $clean = trim($sentenceText);
+        $translations = [
+            'Welcome, everyone.' => 'Chào mừng tất cả mọi người.',
+            'Thanks for coming to this meeting.' => 'Cảm ơn mọi người đã đến tham dự cuộc họp này.',
+            'I’m happy to announce the launch of a new company-wide problem-solving workshop.' => 'Tôi rất vui mừng thông báo về việc triển khai buổi hội thảo giải quyết vấn đề trên toàn công ty.',
+            "I'm happy to announce the launch of a new company-wide problem-solving workshop." => 'Tôi rất vui mừng thông báo về việc triển khai buổi hội thảo giải quyết vấn đề trên toàn công ty.',
+            'All employees will participate in this program.' => 'Tất cả nhân viên sẽ tham gia vào chương trình này.',
+            'Now, please allow me to introduce the workshop leaders: Lynn Ashcroft from Accounting, Kellie-Ann Lewis in Sales, and Daniel May from Marketing.' => 'Bây giờ, xin phép cho tôi giới thiệu các trưởng nhóm hội thảo: Lynn Ashcroft từ phòng Kế toán, Kellie-Ann Lewis từ phòng Bán hàng, và Daniel May từ phòng Tiếp thị.',
+            'I’ll let them tell you a little about what to expect from the problem-solving workshop.' => 'Tôi sẽ để họ chia sẻ đôi nét về những điều kỳ vọng từ buổi hội thảo giải quyết vấn đề này.',
+            "I'll let them tell you a little about what to expect from the problem-solving workshop." => 'Tôi sẽ để họ chia sẻ đôi nét về những điều kỳ vọng từ buổi hội thảo giải quyết vấn đề này.',
+            'Members of the press, Dawson Technologies is announcing a product demonstration to take place on Friday, December 3rd.' => 'Kính gửi các phóng viên báo chí, Công ty Công nghệ Dawson xin thông báo về buổi giới thiệu sản phẩm diễn ra vào thứ Sáu, ngày 3 tháng 12.',
+            'The purpose of this event will be to introduce Dawson’s latest innovation.' => 'Mục đích của sự kiện này là giới thiệu sáng kiến mới nhất của Dawson.',
+            "The purpose of this event will be to introduce Dawson's latest innovation." => 'Mục đích của sự kiện này là giới thiệu sáng kiến mới nhất của Dawson.',
+            'It’s a phone, a daily planner, an email system, and a music player all in one.' => 'Đây là thiết bị tích hợp tất cả trong một gồm điện thoại, sổ tay kế hoạch hàng ngày, hệ thống email và máy nghe nhạc.',
+            "It's a phone, a daily planner, an email system, and a music player all in one." => 'Đây là thiết bị tích hợp tất cả trong một gồm điện thoại, sổ tay kế hoạch hàng ngày, hệ thống email và máy nghe nhạc.',
+            'Those who attend the demonstration will have the chance to operate our new product.' => 'Những người tham dự buổi giới thiệu sẽ có cơ hội trực tiếp trải nghiệm sản phẩm mới của chúng tôi.',
+            'If you would like to attend, please contact Karl Johnson in our Public Relations office at 2014-0019.' => 'Nếu quý vị muốn tham dự, vui lòng liên hệ Karl Johnson tại văn phòng Quan hệ Công chúng theo số 2014-0019.',
+        ];
+
+        return $translations[$clean] ?? 'Luyện tập phát âm chuẩn từng từ và ngữ điệu câu.';
+    }
+
+    /**
+     * Lấy bản dịch tiếng Việt chuẩn cho từng đoạn văn trong Part 1 từ CSDL
+     */
+    private function getPassageTranslation(int $questionId, string $content): string
+    {
+        if ($questionId === 285) {
+            return 'Chào mừng mọi người. Cảm ơn mọi người đã đến tham dự cuộc họp này. Tôi rất vui mừng thông báo về việc triển khai buổi hội thảo giải quyết vấn đề trên toàn công ty. Tất cả nhân viên sẽ tham gia vào chương trình này. Bây giờ, xin phép cho tôi giới thiệu các trưởng nhóm hội thảo: Lynn Ashcroft từ phòng Kế toán, Kellie-Ann Lewis từ phòng Bán hàng, và Daniel May từ phòng Tiếp thị. Tôi sẽ để họ chia sẻ đôi nét về những điều kỳ vọng từ buổi hội thảo giải quyết vấn đề này.';
+        }
+        if ($questionId === 286) {
+            return 'Kính gửi các phóng viên báo chí, Công ty Công nghệ Dawson xin thông báo về buổi giới thiệu sản phẩm diễn ra vào thứ Sáu, ngày 3 tháng 12. Mục đích của sự kiện này là giới thiệu sáng kiến mới nhất của Dawson. Đây là thiết bị tích hợp tất cả trong một gồm điện thoại, sổ tay kế hoạch hàng ngày, hệ thống email và máy nghe nhạc. Những người tham dự buổi giới thiệu sẽ có cơ hội trực tiếp trải nghiệm sản phẩm mới của chúng tôi. Nếu quý vị muốn tham dự, vui lòng liên hệ Karl Johnson tại văn phòng Quan hệ Công chúng theo số 2014-0019.';
+        }
+
+        return 'Luyện tập phát âm trôi chảy toàn bộ đoạn văn, ngắt nghỉ đúng cụm nghĩa và nhấn trọng âm rõ ràng.';
+    }
+
+    /**
+     * Bản dịch cho Part 3 (Respond to Questions)
+     */
+    private function getPart3Translation(int $questionId, string $content): string
+    {
+        if ($questionId === 289 || str_contains($content, 'pay for your cell phone')) {
+            return 'Bạn trả bao nhiêu tiền cho điện thoại của mình và nó đã được sử dụng bao lâu rồi? (Trả lời trong 15 giây)';
+        }
+        if ($questionId === 290 || str_contains($content, 'most important feature')) {
+            return 'Tính năng quan trọng nhất mà bạn xem xét khi chọn mua một chiếc điện thoại mới là gì? (Trả lời trong 15 giây)';
+        }
+        if ($questionId === 291 || str_contains($content, 'like or dislike')) {
+            return 'Bạn thích hoặc không thích điều gì khi sử dụng điện thoại và tại sao? (Trả lời trong 30 giây)';
+        }
+
+        return 'Lắng nghe câu hỏi tình huống và trả lời rõ ràng, đúng trọng tâm.';
+    }
+
+    /**
+     * Dataset dự phòng Part 2 (Describe a Picture)
+     */
+    private function getDefaultPart2Dataset(): array
+    {
+        return [
+            [
+                'id' => 287,
+                'db_id' => 287,
+                'index' => 1,
+                'part' => 2,
+                'part_name' => 'Part 2: Describe a Picture',
+                'question_label' => 'Câu 3/4',
+                'prep_time' => 45,
+                'response_time' => 30,
+                'title' => 'Part 2 - Câu 3: Describe a Picture',
+                'fullText' => 'Describe the picture on your screen in as much detail as you can.',
+                'image_url' => asset('storage/questions/imported/20261123_014814_qix4zm/image1.png'),
+                'chunks' => [
+                    ['text' => 'Describe the picture on your screen', 'color' => 'blue'],
+                    ['text' => 'in as much detail as you can.', 'color' => 'green'],
+                ],
+                'translation' => 'Quan sát hình ảnh và miêu tả chi tiết trong thời gian quy định (người, trang phục, hành động, vị trí và không gian xung quanh).',
+            ],
+            [
+                'id' => 288,
+                'db_id' => 288,
+                'index' => 2,
+                'part' => 2,
+                'part_name' => 'Part 2: Describe a Picture',
+                'question_label' => 'Câu 4/4',
+                'prep_time' => 45,
+                'response_time' => 30,
+                'title' => 'Part 2 - Câu 4: Describe a Picture',
+                'fullText' => 'Describe the picture on your screen in as much detail as you can.',
+                'image_url' => asset('storage/questions/imported/20261123_014814_qix4zm/image2.png'),
+                'chunks' => [
+                    ['text' => 'Describe the picture on your screen', 'color' => 'blue'],
+                    ['text' => 'in as much detail as you can.', 'color' => 'green'],
+                ],
+                'translation' => 'Quan sát hình ảnh và miêu tả chi tiết trong thời gian quy định (người, trang phục, hành động, vị trí và không gian xung quanh).',
+            ],
+        ];
+    }
+
+    /**
+     * Dataset dự phòng Part 3 (Respond to Questions)
+     */
+    private function getDefaultPart3Dataset(): array
+    {
+        return [
+            [
+                'id' => 289,
+                'db_id' => 289,
+                'index' => 1,
+                'part' => 3,
+                'part_name' => 'Part 3: Respond to Questions',
+                'question_label' => 'Câu 5/7',
+                'prep_time' => 3,
+                'response_time' => 15,
+                'title' => 'Part 3 - Câu 5: How much do you pay for your cell phone?',
+                'fullText' => 'How much do you pay for your cell phone, and how old is it?',
+                'chunks' => [
+                    ['text' => 'How much do you pay for your cell phone,', 'color' => 'blue'],
+                    ['text' => 'and how old is it?', 'color' => 'green'],
+                ],
+                'translation' => 'Bạn trả bao nhiêu tiền cho điện thoại của mình và nó đã được sử dụng bao lâu rồi? (Trả lời trong 15 giây)',
+            ],
+            [
+                'id' => 290,
+                'db_id' => 290,
+                'index' => 2,
+                'part' => 3,
+                'part_name' => 'Part 3: Respond to Questions',
+                'question_label' => 'Câu 6/7',
+                'prep_time' => 3,
+                'response_time' => 15,
+                'title' => "Part 3 - Câu 6: What's the most important feature?",
+                'fullText' => 'What’s the most important feature you look at when you choose a new cell phone?',
+                'chunks' => [
+                    ['text' => 'What’s the most important feature you look at', 'color' => 'amber'],
+                    ['text' => 'when you choose a new cell phone?', 'color' => 'purple'],
+                ],
+                'translation' => 'Tính năng quan trọng nhất mà bạn xem xét khi chọn mua điện thoại mới là gì? (Trả lời trong 15 giây)',
+            ],
+            [
+                'id' => 291,
+                'db_id' => 291,
+                'index' => 3,
+                'part' => 3,
+                'part_name' => 'Part 3: Respond to Questions',
+                'question_label' => 'Câu 7/7',
+                'prep_time' => 3,
+                'response_time' => 30,
+                'title' => 'Part 3 - Câu 7: What do you like or dislike?',
+                'fullText' => 'What do you like or dislike about using your cell phone and why?',
+                'chunks' => [
+                    ['text' => 'What do you like or dislike about using your cell phone', 'color' => 'rose'],
+                    ['text' => 'and why?', 'color' => 'brown'],
+                ],
+                'translation' => 'Bạn thích hoặc không thích điều gì khi sử dụng điện thoại và tại sao? (Trả lời trong 30 giây)',
+            ],
+        ];
+    }
+
+    /**
+     * Dataset dự phòng Part 4 (Respond Using Information Provided)
+     */
+    private function getDefaultPart4Dataset(): array
+    {
+        return [
+            [
+                'id' => 301,
+                'db_id' => 301,
+                'index' => 1,
+                'part' => 4,
+                'part_name' => 'Part 4: Respond Using Information Provided',
+                'question_label' => 'Câu 8/10',
+                'prep_time' => 45,
+                'response_time' => 15,
+                'title' => 'Part 4 - Câu 8: Conference Keynote Schedule',
+                'fullText' => 'Could you tell me what time the keynote speech begins and who the speaker is?',
+                'stimulus_text' => "Annual Technology Conference 2026\nDate: October 15th | Location: Grand Hall A\n• 09:00 AM: Keynote Speech by Dr. John Watson (AI Innovation)\n• 10:30 AM: Panel Discussion: Future of Cloud Computing\n• 12:00 PM: Networking Lunch & Product Demos\n• 02:00 PM: Hands-on Workshop: Cybersecurity Essentials",
+                'chunks' => [
+                    ['text' => 'Could you tell me what time the keynote speech begins', 'color' => 'blue'],
+                    ['text' => 'and who the speaker is?', 'color' => 'green'],
+                ],
+                'translation' => 'Bạn có thể cho tôi biết bài phát biểu khai mạc bắt đầu lúc mấy giờ và ai là diễn giả không? (Dựa trên lịch trình đã cung cấp)',
+            ],
+        ];
+    }
+
+    /**
+     * Dataset dự phòng Part 5 (Express an Opinion)
+     */
+    private function getDefaultPart5Dataset(): array
+    {
+        return [
+            [
+                'id' => 292,
+                'db_id' => 292,
+                'index' => 1,
+                'part' => 5,
+                'part_name' => 'Part 5: Express an Opinion',
+                'question_label' => 'Câu 11/11',
+                'prep_time' => 45,
+                'response_time' => 60,
+                'title' => 'Part 5 - Câu 11: Express an Opinion',
+                'fullText' => 'Many people argue that students should have to participate in physical activities at school while others feel this is unnecessary for students. Which point of view do you agree with and why?',
+                'chunks' => [
+                    ['text' => 'Many people argue that students should have to participate in physical activities at school', 'color' => 'blue'],
+                    ['text' => 'while others feel this is unnecessary for students.', 'color' => 'amber'],
+                    ['text' => 'Which point of view do you agree with and why?', 'color' => 'green'],
+                ],
+                'translation' => 'Nhiều người cho rằng học sinh nên tham gia các hoạt động thể chất ở trường trong khi những người khác cảm thấy điều này là không cần thiết. Bạn đồng ý với quan điểm nào và tại sao? (Chuẩn bị 45s, trả lời 60s)',
             ],
         ];
     }

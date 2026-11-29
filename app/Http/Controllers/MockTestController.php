@@ -261,13 +261,45 @@ class MockTestController extends Controller
             ->whereHas('attempt', fn ($q) => $q->where('test_form_id', $id)->where('user_id', $userId))
             ->max('total_score');
 
-        // Lấy lượt thi đang làm dở (nếu có) để hỗ trợ nút "Tiếp tục làm bài"
-        $inProgressAttempt = TestAttempt::query()
+        // Lấy lượt thi gần nhất của user đối với đề này
+        $latestAttempt = TestAttempt::query()
+            ->where('test_form_id', $id)
+            ->where('user_id', $userId)
+            ->latest('started_at')
+            ->first();
+
+        // Tự động đóng các lượt thi cũ bị bỏ quên (nếu lượt gần nhất đã COMPLETED hoặc lượt thi đã quá hạn thời gian làm bài)
+        TestAttempt::query()
             ->where('test_form_id', $id)
             ->where('user_id', $userId)
             ->where('status', 'IN_PROGRESS')
-            ->latest('started_at')
-            ->first();
+            ->where(function ($q) use ($latestAttempt, $definition): void {
+                $totalMinutes = (int) ($definition['total_time'] ?? 120);
+                if ($latestAttempt && $latestAttempt->status === 'COMPLETED') {
+                    $q->where('started_at', '<=', $latestAttempt->started_at);
+                } else {
+                    $q->where('started_at', '<', now()->subMinutes($totalMinutes + 30));
+                }
+            })
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
+            ]);
+
+        // Chỉ hiển thị "Tiếp tục làm bài" nếu lượt thi mới nhất của user ĐANG LÀM DỞ và CHƯA hết hạn
+        $inProgressAttempt = null;
+        if ($latestAttempt && $latestAttempt->status === 'IN_PROGRESS') {
+            $totalMinutes = (int) ($definition['total_time'] ?? 120);
+            $isExpired = $latestAttempt->started_at && now()->diffInMinutes($latestAttempt->started_at) > ($totalMinutes + 30);
+            if (! $isExpired) {
+                $inProgressAttempt = $latestAttempt;
+            } else {
+                $latestAttempt->update([
+                    'status' => 'COMPLETED',
+                    'ended_at' => now(),
+                ]);
+            }
+        }
 
         return view('pages.thi-thu-gioi-thieu-de', [
             'test' => $test,
@@ -390,6 +422,16 @@ class MockTestController extends Controller
         } else {
             $userId = User::query()->value('user_id') ?? 1;
         }
+
+        // Đóng các lượt thi cũ còn đang dở của user với đề này trước khi bắt đầu lượt mới
+        TestAttempt::query()
+            ->where('user_id', $userId)
+            ->where('test_form_id', $test->test_form_id)
+            ->where('status', 'IN_PROGRESS')
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
+            ]);
 
         // Khởi tạo bản ghi Attempt ở trạng thái IN_PROGRESS (không chèn sẵn các dòng NULL vào attempt_response để tránh rác CSDL)
         $attempt = TestAttempt::query()->create([
@@ -1029,6 +1071,16 @@ class MockTestController extends Controller
 
         $userId = auth()->id() ?? User::query()->value('user_id') ?? 1;
         $durationMinutes = in_array($examType, ['TOEIC Speaking & Writing'], true) ? 80 : 120;
+
+        // Đóng các lượt thi tự sinh cũ còn dở của user
+        TestAttempt::query()
+            ->where('user_id', $userId)
+            ->whereNull('test_form_id')
+            ->where('status', 'IN_PROGRESS')
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
+            ]);
 
         // test_form_id để trống (null) theo yêu cầu cho đề thi tự sinh ngẫu nhiên
         $attempt = TestAttempt::query()->create([
