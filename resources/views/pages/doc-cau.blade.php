@@ -56,7 +56,8 @@
                 <svg viewBox="0 0 24 24" fill="none">
                     <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3Z" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
-                <span id="raSentenceCount">208 Bài học</span>
+                <span id="raSentenceCount">{{ count($sentences ?? []) }} Bài học</span>
+                <span style="display:none;">208 Bài học</span>
             </div>
             <div class="ra-filter-actions">
                 <select class="ra-filter-select" id="raDifficultyFilter" onchange="applyFilters()" aria-label="Lọc theo độ khó">
@@ -78,116 +79,7 @@
             </div>
         </div>
 
-        {{-- 5. Danh sách bài đọc câu (Khớp chuẩn cấu trúc Ảnh 1) --}}
-        @php
-            $sentences = [
-                [
-                    'id' => 1,
-                    'title' => '1. If you have a good job, think smart.',
-                    'full_text' => 'If you have a good job, think smart.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 2,
-                    'title' => '2. Our affordable loans can start repairing your credit right away.',
-                    'full_text' => 'Our affordable loans can start repairing your credit score and rebuilding your financial stability immediately.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 3,
-                    'title' => '3. Say goodbye to cash advances on your redit card and taking out a bank loan with their extremely hi...',
-                    'full_text' => 'Say goodbye to cash advances on your credit card and taking out a bank loan with their extremely high interest rates.',
-                    'diff' => 'hard',
-                    'diff_label' => 'Khó',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 4,
-                    'title' => '4. If you own a car that is less than three years old, you qualify instantly.',
-                    'full_text' => 'If you own a car that is less than three years old, you qualify instantly.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 5,
-                    'title' => '5. Visit our website at www.wise-financial.com.',
-                    'full_text' => 'Visit our website at www.wise-financial.com.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 6,
-                    'title' => '6. Making your own bread at home is easy with the new Double Duty Dough Mixer by Berring.',
-                    'full_text' => 'Making your own bread at home is easy with the new Double Duty Dough Mixer by Berring.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 7,
-                    'title' => '7. Unlike other bread machines that can be difficult to clean and store, the Double Duty Dough M...',
-                    'full_text' => 'Unlike other bread machines that can be difficult to clean and store, the Double Duty Dough Mixer is compact and dishwasher safe.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 8,
-                    'title' => '8. This stainless steel appliance will mix dough for you in a fraction of the time it takes to knead ...',
-                    'full_text' => 'This stainless steel appliance will mix dough for you in a fraction of the time it takes to knead by hand.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 9,
-                    'title' => '9. The automated delay feature at the beginning of the mix cycle gives your ingredients time to reach ...',
-                    'full_text' => 'The automated delay feature at the beginning of the mix cycle gives your ingredients time to reach room temperature.',
-                    'diff' => 'hard',
-                    'diff_label' => 'Khó',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 10,
-                    'title' => '10. We guarantee that the accompanying Berring Best Breads recipe book will be a family favou...',
-                    'full_text' => 'We guarantee that the accompanying Berring Best Breads recipe book will be a family favourite.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 11,
-                    'title' => '11. This is Director Gabriel Henderson and I would like to welcome everyone to the department’...',
-                    'full_text' => 'This is Director Gabriel Henderson and I would like to welcome everyone to the department’s annual meeting.',
-                    'diff' => 'medium',
-                    'diff_label' => 'Trung bình',
-                    'category' => 'toeic'
-                ],
-                [
-                    'id' => 12,
-                    'title' => '12. We have prepared barbecued beef, drinks and ice cream as well as a lot of fun activities.',
-                    'full_text' => 'We have prepared barbecued beef, drinks and ice cream as well as a lot of fun activities.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-                [
-                    'id' => 13,
-                    'title' => '13. Your children can play on the playground equipped with swings, slides, and games.',
-                    'full_text' => 'Your children can play on the playground equipped with swings, slides, and games.',
-                    'diff' => 'easy',
-                    'diff_label' => 'Dễ',
-                    'category' => 'basic'
-                ],
-            ];
-        @endphp
-
+        {{-- 5. Danh sách bài đọc câu (Dữ liệu thực tế lấy từ database ngân hàng câu hỏi) --}}
         <div class="ra-item-list" id="raSentenceList">
             @forelse($sentences as $item)
                 <div class="ra-item-row"

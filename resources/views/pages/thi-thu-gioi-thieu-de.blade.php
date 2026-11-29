@@ -567,6 +567,24 @@
             </div>
 
             <aside class="content-column">
+                @if (! empty($inProgressAttempt))
+                    <div style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 1.5px solid #f59e0b; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 4px 6px -1px rgba(245, 158, 11, 0.1);">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                            <div>
+                                <strong style="color: #92400e; font-size: 13.5px; display: flex; align-items: center; gap: 6px;">
+                                    <span>⏳</span> Bạn có bài thi đang làm dở
+                                </strong>
+                                <p style="color: #b45309; font-size: 11.5px; margin: 4px 0 0 0;">
+                                    Bắt đầu lúc: {{ $inProgressAttempt->started_at?->format('H:i d/m/Y') }}
+                                </p>
+                            </div>
+                            <a href="{{ route('thi-thu.giao-dien-thi', $inProgressAttempt->attempt_id) }}" class="primary-action" style="padding: 9px 18px; font-size: 12.5px; font-weight: 800; background: #f59e0b; border-color: #f59e0b; text-decoration: none; border-radius: 8px; box-shadow: 0 2px 4px rgba(245, 158, 11, 0.3);">
+                                Tiếp tục làm bài →
+                            </a>
+                        </div>
+                    </div>
+                @endif
+
                 <section class="detail-card">
                     <h2 class="section-heading">Bắt đầu thi mới</h2>
                     <p class="section-subtitle">Chọn thi toàn bộ đề hoặc từng Part cụ thể.</p>
