@@ -230,7 +230,7 @@
         </div>
 
         <div class="bi-card-body">
-            <form action="{{ route('admin.questions.import.unified-preview') }}" method="POST" enctype="multipart/form-data">
+            <form id="bulkImportForm" action="{{ route('admin.questions.import.unified-preview') }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 <div class="bi-split-grid">
                     {{-- Cột trái (60%): 2 vùng tải tệp thống nhất --}}
@@ -323,10 +323,24 @@
                         </div>
                     </div>
                 </div>
-            </form>
+                    </form>
         </div>
     </div>
 </div>
+
+{{-- Loading Overlay với bộ đếm giây trực quan --}}
+<div id="biLoadingOverlay" style="display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #ffffff; border-radius: 16px; padding: 28px 32px; max-width: 440px; width: 100%; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25); text-align: center; border: 1px solid #dbeafe;">
+        <div style="width: 48px; height: 48px; margin: 0 auto 14px; border: 4px solid #dbeafe; border-top-color: #0F62FE; border-radius: 50%; animation: biSpin 0.8s linear infinite;"></div>
+        <div style="font-size: 16px; font-weight: 800; color: #1B365D; margin-bottom: 6px;">Đang tải tệp lên và bóc tách dữ liệu đề thi...</div>
+        <div style="font-size: 13px; color: #475569; line-height: 1.5; margin-bottom: 14px;">Vui lòng chờ trong giây lát </div>
+        <div style="height: 8px; background: #eff6ff; border-radius: 999px; overflow: hidden; margin-bottom: 10px;">
+            <div id="biLoadingBar" style="height: 100%; width: 35%; background: linear-gradient(90deg, #0F62FE, #3b82f6); border-radius: 999px; transition: width 0.4s ease;"></div>
+        </div>
+        <div style="font-size: 12.5px; font-weight: 700; color: #0F62FE;">Thời gian xử lý: <span id="biLoadingTimer">0s</span></div>
+    </div>
+</div>
+<style>@keyframes biSpin { to { transform: rotate(360deg); } }</style>
 
 @push('scripts')
 <script>
@@ -385,6 +399,22 @@
         var menu = document.getElementById('biSampleMenu');
         if (menu) menu.style.display = 'none';
     });
+
+    var biForm = document.getElementById('bulkImportForm');
+    if (biForm) {
+        biForm.addEventListener('submit', function () {
+            var overlay = document.getElementById('biLoadingOverlay');
+            var timerEl = document.getElementById('biLoadingTimer');
+            var barEl = document.getElementById('biLoadingBar');
+            if (overlay) overlay.style.display = 'flex';
+            var sec = 0;
+            setInterval(function () {
+                sec++;
+                if (timerEl) timerEl.textContent = sec + 's';
+                if (barEl) barEl.style.width = Math.min(94, 35 + sec * 5) + '%';
+            }, 1000);
+        });
+    }
 </script>
 @endpush
 @endsection

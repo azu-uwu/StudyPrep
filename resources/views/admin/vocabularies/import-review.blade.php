@@ -49,10 +49,10 @@
             </div>
 
             <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
-                <a href="{{ route('admin.vocabularies.import-view') }}" class="btn-admin-action" style="text-decoration: none; padding: 9px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 700; font-size: 13.5px;">
-                    &larr; Tải file khác
+                <a href="{{ route('admin.vocabularies.import-view') }}" class="btn-admin-action" style="text-decoration: none; padding: 9px 14px; border-radius: 10px; border: 1px solid #CBD5E1; background: #FFFFFF; color: #1E293B; font-weight: 700; font-size: 13.5px;">
+                    &larr; Quay lại
                 </a>
-                <button type="submit" id="btnSubmitStagingReview" style="padding: 10px 20px; border-radius: 10px; border: none; background: #4f46e5; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);">
+                <button type="submit" id="btnSubmitStagingReview" style="padding: 10px 20px; border-radius: 10px; border: none; background: #0F62FE; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(15, 98, 254, 0.25);">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>

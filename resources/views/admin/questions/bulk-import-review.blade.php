@@ -1,6 +1,6 @@
 @extends('layouts.admin', ['active' => 'ngan-hang-cau-hoi'])
 
-@section('title', 'Đối chiếu & Chuẩn hóa XML Import | StudyPrep')
+@section('title', 'Đối chiếu & Kiểm duyệt Đề thi | StudyPrep')
 
 @section('top_breadcrumb')
     <span>Hệ thống</span>
@@ -67,7 +67,7 @@
 </style>
 
 <div class="qbank-page">
-    <form method="POST" action="{{ route('admin.questions.import.commit', ['batchId' => $batchId]) }}" id="stagingCommitForm" enctype="multipart/form-data" data-asset-base="{{ rtrim(asset(''), '/') }}" data-tts-url="{{ url('/api/admin/questions/generate-tts') }}">
+    <form method="POST" action="{{ route('admin.questions.import.commit', ['batchId' => $batchId]) }}" id="stagingCommitForm" enctype="multipart/form-data" data-asset-base="{{ rtrim(asset(''), '/') }}" data-tts-url="{{ url('/api/admin/questions/generate-tts') }}" data-upload-image-url="{{ route('admin.questions.import.upload-image', ['batchId' => $batchId]) }}">
         @csrf
         <input type="hidden" name="payload_json" id="commit-payload-json" value="">
 
@@ -95,10 +95,13 @@
                             <option value="{{ $pCode }}">{{ $pCode }}</option>
                         @endforeach
                     </select>
-                    <a href="{{ route('admin.questions.import.xml', ['batchId' => $batchId]) }}" class="btn-admin-action" style="text-decoration: none; padding: 6px 12px; font-size: 12.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;">
-                        Tải XML
+                    <a href="{{ route('admin.questions.bulk-import') }}" class="btn-admin-action" style="text-decoration: none; padding: 6px 12px; font-size: 12.5px; color: #1E293B; border-color: #CBD5E1; background: #FFFFFF; font-weight: 700;">
+                        &larr; Quay lại
                     </a>
-                    <button type="submit" class="btn-admin-primary" style="background: #059669; border-color: #059669; font-size: 13px; padding: 7px 14px;">
+                    <a href="{{ route('admin.questions.import.xml', ['batchId' => $batchId]) }}" class="btn-admin-action" style="text-decoration: none; padding: 6px 12px; font-size: 12.5px; color: #0F62FE; border-color: #93C5FD; background: #EFF6FF; font-weight: 700;">
+                        Tải gói dữ liệu
+                    </a>
+                    <button type="submit" class="btn-admin-primary" style="background: #0F62FE; border-color: #0F62FE; font-size: 13px; padding: 7px 14px;">
                         Duyệt &amp; Lưu vào Ngân hàng đề
                     </button>
                 </div>
@@ -228,7 +231,7 @@
                             <span>Xem trước</span>
                         </button>
                         <button type="button" class="srev-filter-btn active" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'form', this)">Form</button>
-                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'xml', this)">Xem mã XML</button>
+                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'xml', this)">Xem cấu trúc</button>
                         <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" onclick="removeStagingSet(Number(this.dataset.sidx))" title="Xóa toàn bộ cụm câu hỏi này">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"></polyline>
@@ -307,11 +310,13 @@
                                            onchange="handleStagingImageSelected(Number(this.dataset.sidx), this)">
 
                                     <div id="set-image-dropzone-{{ $sIdx }}"
-                                         ondragover="event.preventDefault(); this.style.borderColor='#4338ca'; this.style.background='#eef2ff';"
+                                         tabindex="0"
+                                         ondragover="event.preventDefault(); this.style.borderColor='#0F62FE'; this.style.background='#EFF6FF';"
                                          ondragleave="this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc';"
                                          data-sidx="{{ $sIdx }}"
+                                         onpaste="handleStagingImagePaste(event, Number(this.dataset.sidx))"
                                          ondrop="handleStagingImageDrop(event, Number(this.dataset.sidx), this)"
-                                         style="border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 8px; background: #f8fafc; transition: all 0.15s ease;">
+                                         style="border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 8px; background: #f8fafc; transition: all 0.15s ease; outline: none;">
 
                                         <div id="set-image-preview-wrap-{{ $sIdx }}" class="{{ $hasSetMedia ? '' : 'srev-is-hidden' }}">
                                             <img id="set-image-preview-{{ $sIdx }}"
@@ -349,6 +354,7 @@
                                                     onclick="document.getElementById('set-image-file-' + this.dataset.sidx).click()">
                                                 Tải ảnh lên / Thay ảnh
                                             </button>
+                                            <span style="font-size: 11px; color: #64748b;">Hoặc bấm vào khung này &amp; nhấn <strong>Ctrl + V</strong> để dán ảnh (Win + Shift + S)</span>
                                         </div>
                                     </div>
                                 </div>
@@ -491,9 +497,9 @@
                             @endforeach
                         </div>
 
-                        {{-- Tab xem mã XML gọn nhẹ --}}
+                        {{-- Tab xem cấu trúc chuẩn hóa gọn nhẹ --}}
                         <div id="srev-xml-pane-{{ $sIdx }}" style="display: none;">
-                            <div class="srev-field-label" style="margin-bottom: 6px;">Mã XML chuẩn StudyPrep của cụm #{{ $sIdx + 1 }}</div>
+                            <div class="srev-field-label" style="margin-bottom: 6px;">Cấu trúc chuẩn hóa StudyPrep của cụm #{{ $sIdx + 1 }}</div>
                             <pre class="srev-xml-pre">{{ app(\App\Services\DocxToStandardXmlService::class)->toStandardXml([$set]) }}</pre>
                         </div>
                     </div>
@@ -502,6 +508,20 @@
         @endforeach
     </form>
 </div>
+
+{{-- Loading Overlay khi Duyệt & Lưu --}}
+<div id="srevLoadingOverlay" style="display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #ffffff; border-radius: 16px; padding: 28px 32px; max-width: 440px; width: 100%; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25); text-align: center; border: 1px solid #dbeafe;">
+        <div style="width: 48px; height: 48px; margin: 0 auto 14px; border: 4px solid #dbeafe; border-top-color: #0F62FE; border-radius: 50%; animation: srevSpin 0.8s linear infinite;"></div>
+        <div style="font-size: 16px; font-weight: 800; color: #1B365D; margin-bottom: 6px;">Đang lưu đề thi và đồng bộ hình ảnh...</div>
+        <div style="font-size: 13px; color: #475569; line-height: 1.5; margin-bottom: 14px;">Vui lòng chờ trong giây lát (thường mất 3–10 giây). Không đóng trình duyệt trong lúc lưu.</div>
+        <div style="height: 8px; background: #eff6ff; border-radius: 999px; overflow: hidden; margin-bottom: 10px;">
+            <div id="srevLoadingBar" style="height: 100%; width: 40%; background: linear-gradient(90deg, #0F62FE, #3b82f6); border-radius: 999px; transition: width 0.4s ease;"></div>
+        </div>
+        <div style="font-size: 12.5px; font-weight: 700; color: #0F62FE;">Thời gian xử lý: <span id="srevLoadingTimer">0s</span></div>
+    </div>
+</div>
+<style>@keyframes srevSpin { to { transform: rotate(360deg); } }</style>
 
 @include('admin.questions.partials.question-preview-modal')
 
@@ -1096,12 +1116,73 @@
         var file = files[0];
         if (!/^image\//i.test(file.type || '')) return;
 
+        uploadClipboardOrFileToStaging(sIdx, file);
+    }
+
+    function handleStagingImagePaste(event, sIdx) {
+        var items = (event.clipboardData || (event.originalEvent && event.originalEvent.clipboardData) || {}).items;
+        if (!items) return;
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].type && items[i].type.indexOf('image/') === 0) {
+                var file = items[i].getAsFile();
+                if (file) {
+                    event.preventDefault();
+                    uploadClipboardOrFileToStaging(sIdx, file);
+                    return;
+                }
+            }
+        }
+    }
+
+    function uploadClipboardOrFileToStaging(sIdx, file) {
+        var commitForm = document.getElementById('stagingCommitForm');
+        var uploadUrl = commitForm ? commitForm.getAttribute('data-upload-image-url') : '';
+        var csrfToken = commitForm ? (commitForm.querySelector('input[name="_token"]') || {}).value : '';
+        var blobUrl = URL.createObjectURL(file);
+        var previewImg = document.getElementById('set-image-preview-' + sIdx);
+        var previewWrap = document.getElementById('set-image-preview-wrap-' + sIdx);
+        var emptyWrap = document.getElementById('set-image-empty-' + sIdx);
+        var mediaHidden = document.getElementById('set-media-' + sIdx);
         var fileInput = document.getElementById('set-image-file-' + sIdx);
-        if (fileInput) {
-            var dt = new DataTransfer();
-            dt.items.add(file);
-            fileInput.files = dt.files;
-            handleStagingImageSelected(sIdx, fileInput);
+
+        if (previewImg) {
+            var oldBlob = previewImg.getAttribute('data-blob-url');
+            if (oldBlob) URL.revokeObjectURL(oldBlob);
+            previewImg.src = blobUrl;
+            previewImg.setAttribute('data-blob-url', blobUrl);
+        }
+        if (previewWrap) {
+            previewWrap.classList.remove('srev-is-hidden');
+            previewWrap.style.display = 'block';
+        }
+        if (emptyWrap) {
+            emptyWrap.classList.add('srev-is-hidden');
+            emptyWrap.style.display = 'none';
+        }
+
+        if (uploadUrl && csrfToken && window.fetch) {
+            var fd = new FormData();
+            fd.append('image', file, file.name || ('clipboard_' + sIdx + '.png'));
+            fetch(uploadUrl, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                body: fd
+            }).then(function (res) {
+                return res.ok ? res.json() : null;
+            }).then(function (data) {
+                if (data && data.ok && data.media_url) {
+                    if (mediaHidden) mediaHidden.value = data.media_url;
+                    if (previewImg && data.url) previewImg.src = data.url;
+                    if (fileInput) fileInput.value = '';
+                    var setCard = document.getElementById('srev-set-' + sIdx);
+                    if (setCard) {
+                        setCard.querySelectorAll('.srev-q-box input[name$="[media_url]"]').forEach(function (qMediaInput) {
+                            qMediaInput.value = data.media_url;
+                        });
+                    }
+                    recalculateReviewStats();
+                }
+            }).catch(function () {});
         }
     }
 
@@ -1242,6 +1323,18 @@
             }
 
             var setsPayload = [];
+            var srevOverlay = document.getElementById('srevLoadingOverlay');
+            var srevTimerEl = document.getElementById('srevLoadingTimer');
+            var srevBarEl = document.getElementById('srevLoadingBar');
+            if (srevOverlay) {
+                srevOverlay.style.display = 'flex';
+                var sec = 0;
+                setInterval(function () {
+                    sec++;
+                    if (srevTimerEl) srevTimerEl.textContent = sec + 's';
+                    if (srevBarEl) srevBarEl.style.width = Math.min(95, 40 + sec * 6) + '%';
+                }, 1000);
+            }
             var formPanes = commitForm.querySelectorAll('[id^="srev-form-pane-"]');
 
             formPanes.forEach(function (formPane) {

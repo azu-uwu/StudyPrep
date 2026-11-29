@@ -904,7 +904,7 @@ def extract_reading_context_images(
 
         try:
             clip_rect = fitz.Rect(pad_x0, pad_y0, pad_x1, pad_y1)
-            pix = f_page.get_pixmap(clip=clip_rect, dpi=180)
+            pix = f_page.get_pixmap(clip=clip_rect, dpi=130)
             if pix.width < 100 or pix.height < 40:
                 continue
             ctx_idx += 1
@@ -1100,17 +1100,6 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                     if hasattr(f_page, "find_tables"):
                         tf = f_page.find_tables(strategy="lines", snap_tolerance=4, join_tolerance=4)
                         raw_tables = list(getattr(tf, "tables", []) or [])
-                    else:
-                        if plumber_doc is None:
-                            plumber_doc = pdfplumber.open(pdf_path)
-                        p_page = plumber_doc.pages[page_index] if page_index < len(plumber_doc.pages) else None
-                        table_settings = {
-                            "vertical_strategy": "lines",
-                            "horizontal_strategy": "lines",
-                            "snap_tolerance": 4,
-                            "join_tolerance": 4,
-                        }
-                        raw_tables = p_page.find_tables(table_settings=table_settings) if p_page is not None else []
 
                     for t_idx, tbl in enumerate(raw_tables):
                         bbox = tbl.bbox or (0, 0, page_width, page_height)
@@ -1168,7 +1157,7 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                                 rx1 = min(page_width, bx1 + 6.0)
                                 ry1 = min(page_height, by1 + 6.0)
                                 clip_rect = fitz.Rect(rx0, ry0, rx1, ry1)
-                                pix = f_page.get_pixmap(clip=clip_rect, dpi=200)
+                                pix = f_page.get_pixmap(clip=clip_rect, dpi=130)
                                 if pix.width >= 100 and pix.height >= 40:
                                     prefix = "graphic" if is_listening_graphic_page else "table"
                                     file_name = f"page_{page_no}_{prefix}_{t_idx + 1}.png"
@@ -1205,6 +1194,40 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
 
             # Vector boxes ONLY for Part 3-4 "Look at the graphic" pages (120x80 pt to <75% page),
             # NEVER for Part 7 text-frame borders.
+            # Unified scan table/graphic detector for scan PDFs (0 text layer, page >= 6: Part 3-4 graphics & Part 6-7 forms/tables)
+            if scope_upper != "ANSWER" and len(sorted_blocks) == 0 and page_no >= 6:
+                scan_boxes = detect_scan_table_boxes(f_page, dpi=100)
+                scan_crop_dpi = 180 if page_no >= max(6, int(len(fitz_doc) * 0.42)) else 150
+                for s_idx, (bx0, by0, bx1, by1) in enumerate(scan_boxes):
+                    rx0 = max(0.0, float(bx0) - 6.0)
+                    ry0 = max(0.0, float(by0) - 6.0)
+                    rx1 = min(page_width, float(bx1) + 6.0)
+                    ry1 = min(page_height, float(by1) + 6.0)
+                    bw, bh = rx1 - rx0, ry1 - ry0
+                    if bw < 80 or bh < 80 or ((bw * bh) / page_area) > 0.90:
+                        continue
+                    try:
+                        clip_rect = fitz.Rect(rx0, ry0, rx1, ry1)
+                        pix = f_page.get_pixmap(clip=clip_rect, dpi=scan_crop_dpi)
+                        if pix.width >= 100 and pix.height >= 40:
+                            file_name = f"scan_page_{page_no}_table_{s_idx + 1}.png"
+                            out_path = os.path.join(image_output_dir, file_name)
+                            pix.save(out_path)
+                            scan_table_regions_out.append(
+                                {
+                                    "type": "scan_table_region",
+                                    "file_name": file_name,
+                                    "path": out_path,
+                                    "page": page_no,
+                                    "x0": round(rx0, 2),
+                                    "y0": round(ry0, 2),
+                                    "x1": round(rx1, 2),
+                                    "y1": round(ry1, 2),
+                                }
+                            )
+                    except Exception:
+                        continue
+
             if is_listening_graphic_page:
                 vector_boxes = detect_vector_boxes(f_page, sorted_blocks, tables_out, page_width, page_height)
                 for v_idx, vbox in enumerate(vector_boxes):
@@ -1219,7 +1242,7 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                         rx1 = min(page_width, vx1 + 6.0)
                         ry1 = min(page_height, vy1 + 6.0)
                         clip_rect = fitz.Rect(rx0, ry0, rx1, ry1)
-                        pix = f_page.get_pixmap(clip=clip_rect, dpi=200)
+                        pix = f_page.get_pixmap(clip=clip_rect, dpi=130)
                         if pix.width >= 100 and pix.height >= 40:
                             file_name = f"page_{page_no}_graphic_v{v_idx + 1}.png"
                             out_path = os.path.join(image_output_dir, file_name)
@@ -1247,7 +1270,8 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
             images_out: List[Dict[str, Any]] = []
             allow_scan_crops = (not skip_all_images) and page_index < 8 and part1_photo_count < 6
             should_extract_images = (not skip_all_images) and (not is_directions_or_example) and (
-                not (scope_upper == "LISTENING" and page_index >= 8 and part1_photo_count >= 6)
+                is_listening_graphic_page
+                or not (scope_upper == "LISTENING" and page_index >= 8 and part1_photo_count >= 6)
             )
             if should_extract_images:
                 img_list = f_page.get_images(full=True)
@@ -1269,7 +1293,7 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                         rect = rects[0] if rects else fitz.Rect(0, 0, img_w, img_h)
                         rect_w = float(rect.width)
                         rect_h = float(rect.height)
-                        if rect_w < 80 or rect_h < 80 or ((rect_w * rect_h) / page_area) > 0.75:
+                        if rect_w < 80 or rect_h < 80 or ((rect_w * rect_h) / page_area) > 0.90:
                             continue
 
                         file_name = f"p{page_no}_img{img_idx + 1}.{img_ext}"
@@ -1295,57 +1319,58 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
 
                 images_out.sort(key=lambda im: (round(im["y0"], 1), round(im["x0"], 1)))
 
-                # Detect full-width horizontal scan strips (e.g. scanner splits 1 page into 3 strips)
-                # Render and crop cleanly into top/bottom question regions instead of keeping cut strips.
+                # Detect full-width horizontal scan strips (e.g. scanner splits 1 page into 3-6 strips)
                 is_scan_strips = (
                     len(text_blocks) == 0
                     and len(images_out) >= 2
-                    and sum(1 for im in images_out if (im["x1"] - im["x0"]) >= page_width * 0.85) >= 2
+                    and sum(1 for im in images_out if (im["x1"] - im["x0"]) >= page_width * 0.80) >= 2
                 )
-                if is_scan_strips and allow_scan_crops:
+                if is_scan_strips:
                     images_out = []
-                    crop_boxes = [
-                        fitz.Rect(page_width * 0.05, page_height * 0.04, page_width * 0.95, page_height * 0.48),
-                        fitz.Rect(page_width * 0.05, page_height * 0.49, page_width * 0.95, page_height * 0.91),
-                    ]
-                    cropped_pairs = []
-                    for c_idx, clip_rect in enumerate(crop_boxes):
-                        try:
-                            pix = f_page.get_pixmap(clip=clip_rect, dpi=140)
-                            pil_raw = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                            is_photo = has_photograph_region(pil_raw)
-                            cropped_pairs.append((c_idx, pil_raw, is_photo))
-                        except Exception:
-                            continue
-
-                    # Part 1 Directions/Example page: top half is Directions text (no photo), bottom half is 1 Example photo -> skip entire page
-                    if len(cropped_pairs) == 2 and (not cropped_pairs[0][2]) and cropped_pairs[1][2]:
-                        is_directions_or_example = True
+                    if allow_scan_crops and page_no >= 2:
+                        crop_boxes = [
+                            fitz.Rect(page_width * 0.05, page_height * 0.04, page_width * 0.95, page_height * 0.48),
+                            fitz.Rect(page_width * 0.05, page_height * 0.49, page_width * 0.95, page_height * 0.91),
+                        ]
                         cropped_pairs = []
+                        for c_idx, clip_rect in enumerate(crop_boxes):
+                            try:
+                                pix = f_page.get_pixmap(clip=clip_rect, dpi=150)
+                                pil_raw = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                                is_photo = has_photograph_region(pil_raw)
+                                cropped_pairs.append((c_idx, pil_raw, is_photo))
+                            except Exception:
+                                continue
 
-                    for c_idx, pil_raw, _is_photo in cropped_pairs:
-                        try:
-                            tight_img = auto_crop_photo_box(pil_raw)
-                            crop_name = f"p{page_no}_crop{c_idx + 1}.png"
-                            crop_path = os.path.join(image_output_dir, crop_name)
-                            tight_img.save(crop_path, format="PNG")
-                            tw, th = tight_img.size
-                            part1_photo_count += 1
-                            images_out.append(
-                                {
-                                    "file_name": crop_name,
-                                    "path": crop_path,
-                                    "page_no": page_no,
-                                    "width": int(tw),
-                                    "height": int(th),
-                                    "x0": round(float(crop_boxes[c_idx].x0), 2),
-                                    "y0": round(float(crop_boxes[c_idx].y0), 2),
-                                    "x1": round(float(crop_boxes[c_idx].x1), 2),
-                                    "y1": round(float(crop_boxes[c_idx].y1), 2),
-                                }
-                            )
-                        except Exception:
-                            continue
+                        # Skip cover pages (0 photos) and Part 1 Directions/Example pages (only bottom half has 1 Example photo)
+                        photo_count_on_page = sum(1 for _, _, isp in cropped_pairs if isp)
+                        if photo_count_on_page < 2:
+                            is_directions_or_example = True
+                            cropped_pairs = []
+
+                        for c_idx, pil_raw, _is_photo in cropped_pairs:
+                            try:
+                                tight_img = auto_crop_photo_box(pil_raw)
+                                crop_name = f"p{page_no}_crop{c_idx + 1}.png"
+                                crop_path = os.path.join(image_output_dir, crop_name)
+                                tight_img.save(crop_path, format="PNG")
+                                tw, th = tight_img.size
+                                part1_photo_count += 1
+                                images_out.append(
+                                    {
+                                        "file_name": crop_name,
+                                        "path": crop_path,
+                                        "page_no": page_no,
+                                        "width": int(tw),
+                                        "height": int(th),
+                                        "x0": round(float(crop_boxes[c_idx].x0), 2),
+                                        "y0": round(float(crop_boxes[c_idx].y0), 2),
+                                        "x1": round(float(crop_boxes[c_idx].x1), 2),
+                                        "y1": round(float(crop_boxes[c_idx].y1), 2),
+                                    }
+                                )
+                            except Exception:
+                                continue
 
             pages_out.append(
                 {

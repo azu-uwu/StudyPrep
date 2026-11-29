@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'example_en',
     'example_vi',
     'image_url',
+    'audio_url',
 ])]
 class Vocabulary extends Model
 {

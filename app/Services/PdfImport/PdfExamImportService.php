@@ -130,10 +130,13 @@ class PdfExamImportService
 
             // Kịch bản B (Scan PDF không có text layer hoặc không đọc được câu hỏi): fallback 0-token sang bảng Script/Key từ File 2
             if ((! $hasTextLayer || empty($parsedQuestions)) && ! empty($answerData['fallback_questions'])) {
+                $parsedQuestions = $this->ensurePart1Slots($answerData['fallback_questions'], $answerData, $scope, $extractedQuestionDoc);
                 $parsedQuestions = $this->attachScanImagesToFallbackQuestions(
-                    $answerData['fallback_questions'],
+                    $parsedQuestions,
                     $extractedQuestionDoc
                 );
+            } else {
+                $parsedQuestions = $this->ensurePart1Slots($parsedQuestions, $answerData, $scope, $extractedQuestionDoc);
             }
 
             // Nếu Admin để mặc định FULL_LR nhưng file PDF chỉ chứa toàn bộ câu Reading (101..200), tự chuyển scope sang READING
@@ -158,6 +161,7 @@ class PdfExamImportService
 
             $parsedQuestions = $this->mergeFragmentedQuestionsBySeq($parsedQuestions);
             $parsedQuestions = $this->repairMissingOptionsFromTranscript($parsedQuestions, $answerData['transcripts'] ?? []);
+            $parsedQuestions = $this->recoverMissingOptionsFromExplanation($parsedQuestions, $answerData['explanations'] ?? []);
             $parsedQuestions = $this->normalizeReadingGroupsAndCrossCheckAnswers($parsedQuestions, $answerData);
 
             // Khóa chặt phạm vi kỹ năng theo lựa chọn của Admin (không đoán bừa sang kỹ năng khác)
@@ -176,6 +180,17 @@ class PdfExamImportService
 
             // 4 & 5. Merge theo question_number & Validate (thuần thuật toán, < 3s)
             $mapped = $this->mapper->mapAndValidate($parsedQuestions, $answerData, $scope, $aPdfPath !== null);
+
+            // Khử lặp đôi & tách bạch transcript tiếng Anh (TTS) với dịch hội thoại tiếng Việt (đầu explanation câu 1 cụm)
+            $mapped['sets'] = $this->sanitizeTranscriptAndExplanationSets($mapped['sets']);
+            foreach ($mapped['questions'] as $mqIdx => $mqRow) {
+                if (! empty($mqRow['transcript'])) {
+                    $mapped['questions'][$mqIdx]['transcript'] = $this->deduplicateBlockText((string) $mqRow['transcript']);
+                }
+                if (! empty($mqRow['explanation'])) {
+                    $mapped['questions'][$mqIdx]['explanation'] = $this->deduplicateBlockText((string) $mqRow['explanation']);
+                }
+            }
 
             if ($smartGuardSwapped) {
                 array_unshift($mapped['validation_errors'], 'Smart Guard: Phát hiện File Đáp án được tải vào ô Đề thi và File Đề ở ô Đáp án -> Hệ thống đã tự động hoán đổi đúng chiều.');
@@ -333,10 +348,14 @@ class PdfExamImportService
                 $pageText .= ' '.(string) ($b['text'] ?? '');
             }
             $lowerText = mb_strtolower($pageText);
+            $hasPart1Question = preg_match('/(?:question\s+[1-6]\b|\b[1-6]\s*[\.\)])/iu', $pageText) === 1;
             if (
-                str_contains($lowerText, 'directions')
-                || str_contains($lowerText, 'example')
-                || str_contains($lowerText, 'statement (c)')
+                ! $hasPart1Question
+                && (
+                    str_contains($lowerText, 'directions')
+                    || str_contains($lowerText, 'example')
+                    || str_contains($lowerText, 'statement (c)')
+                )
             ) {
                 continue;
             }
@@ -345,7 +364,7 @@ class PdfExamImportService
                 $w = (int) ($img['width'] ?? 0);
                 $h = (int) ($img['height'] ?? 0);
                 $relPath = (string) ($img['relative_path'] ?? '');
-                if ($relPath !== '' && $w >= 120 && $h >= 120) {
+                if ($relPath !== '' && $w >= 80 && $h >= 80) {
                     $candidates[] = [
                         'page_no' => $pageNo,
                         'y0' => (float) ($img['y0'] ?? 0),
@@ -369,23 +388,39 @@ class PdfExamImportService
             ? array_slice($part1Paths, -6)
             : $part1Paths;
 
-        $part1Idx = 0;
+        $byPart1Seq = [];
         foreach ($fallbackQuestions as $idx => $q) {
             $qNum = (int) ($q['question_number'] ?? 0);
-            if ($qNum >= 1 && $qNum <= 6 && empty($q['media_url']) && isset($contentImages[$part1Idx])) {
-                $fallbackQuestions[$idx]['media_url'] = $contentImages[$part1Idx];
-                $part1Idx++;
+            if ($qNum >= 1 && $qNum <= 6) {
+                $byPart1Seq[$qNum] = $idx;
+            }
+        }
+        for ($p1Seq = 1; $p1Seq <= 6; $p1Seq++) {
+            if (isset($byPart1Seq[$p1Seq], $contentImages[$p1Seq - 1]) && empty($fallbackQuestions[$byPart1Seq[$p1Seq]]['media_url'])) {
+                $fallbackQuestions[$byPart1Seq[$p1Seq]]['media_url'] = $contentImages[$p1Seq - 1];
             }
         }
 
-        // Gắn ảnh bảng biểu cắt từ PDF scan (scan_table_regions) vào cuối <stimulus> các cụm câu Part 7 (147..200)
-        $part7StartPage = $pageCount >= 10 ? max(2, (int) floor($pageCount * 0.42)) : 1;
+        // Gắn ảnh đồ họa Listening Part 3-4 (trang 6 .. trước Part 5/7) vào các cụm câu "Look at the graphic"
+        $hasListening = ! empty($byPart1Seq);
+        $hasReading = false;
+        foreach ($fallbackQuestions as $q) {
+            $qn = (int) ($q['question_number'] ?? 0);
+            if ($qn >= 101) {
+                $hasReading = true;
+            } elseif ($qn >= 1 && $qn <= 100) {
+                $hasListening = true;
+            }
+        }
+
+        $part7StartPage = $hasListening && $hasReading
+            ? max(2, (int) floor($pageCount * 0.48))
+            : ($hasReading ? max(2, (int) floor($pageCount * 0.35)) : ($pageCount + 1));
+
+        $listeningGraphicRegions = [];
         $scanTableRegions = [];
         foreach ($pages as $page) {
             $pNo = (int) ($page['page_no'] ?? 1);
-            if ($pNo < $part7StartPage) {
-                continue;
-            }
             foreach ($page['scan_table_regions'] ?? [] as $reg) {
                 $url = (string) ($reg['url'] ?? '');
                 if ($url === '' && ! empty($reg['relative_path'])) {
@@ -394,11 +429,53 @@ class PdfExamImportService
                 if ($url === '') {
                     continue;
                 }
-                $scanTableRegions[] = [
-                    'page_no' => $pNo,
-                    'y0' => (float) ($reg['y0'] ?? 0),
-                    'url' => $url,
-                ];
+                if ($pNo >= 6 && $pNo < $part7StartPage) {
+                    $listeningGraphicRegions[] = [
+                        'page_no' => $pNo,
+                        'y0' => (float) ($reg['y0'] ?? 0),
+                        'url' => $url,
+                    ];
+                } elseif ($pNo >= $part7StartPage) {
+                    $scanTableRegions[] = [
+                        'page_no' => $pNo,
+                        'y0' => (float) ($reg['y0'] ?? 0),
+                        'url' => $url,
+                    ];
+                }
+            }
+        }
+
+        if (! empty($listeningGraphicRegions)) {
+            $graphicGroups = [];
+            foreach ($fallbackQuestions as $idx => $q) {
+                $qNum = (int) ($q['question_number'] ?? 0);
+                if ($qNum < 32 || $qNum > 100) {
+                    continue;
+                }
+                $gKey = (string) ($q['group_key'] ?? ('L_'.$qNum));
+                if (! isset($graphicGroups[$gKey])) {
+                    $graphicGroups[$gKey] = [
+                        'min_seq' => $qNum,
+                        'has_cue' => false,
+                        'indices' => [],
+                    ];
+                }
+                if (preg_match('/look\s+at\s+the\s+(?:graphic|chart|map|table|schedule|diagram)/iu', (string) ($q['content'] ?? '')) === 1) {
+                    $graphicGroups[$gKey]['has_cue'] = true;
+                }
+                $graphicGroups[$gKey]['indices'][] = $idx;
+            }
+            $cueGroups = array_values(array_filter($graphicGroups, static fn (array $g): bool => $g['has_cue']));
+            $targetGroups = ! empty($cueGroups) ? $cueGroups : array_values($graphicGroups);
+            foreach ($listeningGraphicRegions as $gIdx => $reg) {
+                if (! isset($targetGroups[$gIdx])) {
+                    break;
+                }
+                foreach ($targetGroups[$gIdx]['indices'] as $qIdx) {
+                    if (empty($fallbackQuestions[$qIdx]['media_url'])) {
+                        $fallbackQuestions[$qIdx]['media_url'] = ltrim($reg['url'], '/');
+                    }
+                }
             }
         }
 
@@ -406,7 +483,7 @@ class PdfExamImportService
             $part7Groups = [];
             foreach ($fallbackQuestions as $idx => $q) {
                 $qNum = (int) ($q['question_number'] ?? 0);
-                if ($qNum < 147 || $qNum > 200) {
+                if ($qNum < 131 || $qNum > 200) {
                     continue;
                 }
                 $gKey = (string) ($q['group_key'] ?? ('PART7_Q'.$qNum));
@@ -446,7 +523,7 @@ class PdfExamImportService
                     }
 
                     if ($bestGroup !== null) {
-                        $imgTag = '<img src="'.e($reg['url']).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
+                        $imgTag = '<div class="toeic-context-image my-2"><img src="'.e($reg['url']).'" class="img-fluid rounded border" alt="Reading context"></div>';
                         foreach ($bestGroup['indices'] as $qIdx) {
                             $existingStim = trim((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
                             if (str_contains($existingStim, $reg['url'])) {
@@ -462,6 +539,79 @@ class PdfExamImportService
         }
 
         return $fallbackQuestions;
+    }
+
+    /**
+     * Đảm bảo luôn có đủ 6 slot Part 1 (seq = 1..6) khi đề có phạm vi Listening, kể cả khi content rỗng.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @param  array<string, mixed>  $answerData
+     * @param  array<string, mixed>  $extractedQuestionDoc
+     * @return list<array<string, mixed>>
+     */
+    private function ensurePart1Slots(array $parsedQuestions, array $answerData, string $scope, array $extractedQuestionDoc): array
+    {
+        $normalizedScope = strtoupper(trim($scope));
+        if (! in_array($normalizedScope, ['FULL_LR', 'LISTENING', 'AUTO'], true)) {
+            return $parsedQuestions;
+        }
+
+        $hasListeningSignal = false;
+        $existingBySeq = [];
+        foreach ($parsedQuestions as $q) {
+            $qn = (int) ($q['question_number'] ?? 0);
+            if ($qn > 0) {
+                $existingBySeq[$qn] = $q;
+            }
+            if ($qn >= 1 && $qn <= 100) {
+                $hasListeningSignal = true;
+            }
+        }
+        if (! $hasListeningSignal) {
+            for ($i = 1; $i <= 6; $i++) {
+                if (isset($answerData['answers'][$i]) || isset($answerData['transcripts'][$i])) {
+                    $hasListeningSignal = true;
+                    break;
+                }
+            }
+        }
+        if (! $hasListeningSignal) {
+            return $parsedQuestions;
+        }
+
+        for ($seq = 1; $seq <= 6; $seq++) {
+            if (! isset($existingBySeq[$seq])) {
+                $tr = (string) ($answerData['transcripts'][$seq] ?? '');
+                $opts = [];
+                if ($tr !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $tr, $om, PREG_SET_ORDER)) {
+                    foreach ($om as $m) {
+                        $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
+                        $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
+                        if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && $val !== '') {
+                            $opts[$lbl] = $val;
+                        }
+                    }
+                }
+                ksort($opts);
+                $existingBySeq[$seq] = [
+                    'question_number' => $seq,
+                    'part_code' => 'PART1',
+                    'group_key' => null,
+                    'group_title' => null,
+                    'stimulus_text' => null,
+                    'content' => '',
+                    'options' => $opts,
+                    'correct_answer' => $answerData['answers'][$seq] ?? null,
+                    'transcript' => $tr !== '' ? $tr : null,
+                    'explanation' => $answerData['explanations'][$seq] ?? null,
+                    'media_url' => null,
+                ];
+            }
+        }
+
+        ksort($existingBySeq);
+
+        return array_values($existingBySeq);
     }
 
     /**
@@ -883,6 +1033,163 @@ class PdfExamImportService
         }
 
         return $parsedQuestions;
+    }
+
+    /**
+     * Hậu kiểm khôi phục option tiếng Anh bị rớt nếu vẫn còn nằm trong explanation của chính câu đó.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @param  array<int, string>  $answerExplanations
+     * @return list<array<string, mixed>>
+     */
+    private function recoverMissingOptionsFromExplanation(array $parsedQuestions, array $answerExplanations): array
+    {
+        foreach ($parsedQuestions as $idx => $q) {
+            $qNum = (int) ($q['question_number'] ?? 0);
+            $partCode = strtoupper((string) ($q['part_code'] ?? ''));
+            $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
+
+            if (count($opts) >= count($allowed)) {
+                continue;
+            }
+
+            $explanation = trim((string) ($q['explanation'] ?? $answerExplanations[$qNum] ?? ''));
+            if ($explanation === '') {
+                continue;
+            }
+
+            if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $explanation, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $m) {
+                    $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
+                    $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
+                    if (in_array($lbl, $allowed, true) && trim((string) ($opts[$lbl] ?? '')) === '' && $val !== '') {
+                        $opts[$lbl] = $val;
+                    }
+                }
+                ksort($opts);
+                $parsedQuestions[$idx]['options'] = $opts;
+            }
+        }
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Khử lặp đôi các dòng/khối văn bản trùng lặp y hệt trong transcript và explanation.
+     */
+    private function deduplicateBlockText(string $text): string
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $lines = preg_split('/\R+/u', $trimmed) ?: [];
+        $uniqueLines = [];
+        $seen = [];
+        foreach ($lines as $ln) {
+            $t = trim($ln);
+            if ($t === '') {
+                continue;
+            }
+            $norm = mb_strtolower((string) preg_replace('/\s+/u', ' ', $t));
+            if (isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+            $uniqueLines[] = $t;
+        }
+
+        return implode("\n", $uniqueLines);
+    }
+
+    /**
+     * Giữ nguyên văn tiếng Anh trong transcript để chạy TTS; chuyển dịch hội thoại tiếng Việt (Nam:/Nữ:)
+     * xuống đầu explanation của câu đầu tiên trong cụm và xóa các đoạn trùng transcript / hội thoại lẫn.
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @return list<array<string, mixed>>
+     */
+    private function sanitizeTranscriptAndExplanationSets(array $sets): array
+    {
+        foreach ($sets as $sIdx => $mSet) {
+            $rawTranscript = $this->deduplicateBlockText((string) ($mSet['transcript'] ?? ''));
+            $enLines = [];
+            $vnDialogueLines = [];
+
+            if ($rawTranscript !== '') {
+                $inVnSpeaker = false;
+                foreach (preg_split('/\R+/u', $rawTranscript) ?: [] as $ln) {
+                    $t = trim($ln);
+                    if ($t === '') {
+                        continue;
+                    }
+                    if (preg_match('/^(?:Nam|Nữ)\s*\d*\s*:/iu', $t) === 1) {
+                        $inVnSpeaker = true;
+                        $vnDialogueLines[] = $t;
+
+                        continue;
+                    }
+                    if ($inVnSpeaker) {
+                        if (preg_match('/^(?:M|W|M1|M2|W1|W2|M\-Au|M\-Cn|W\-Am|W\-Br)\s*\d*\s*:/u', $t) === 1) {
+                            $inVnSpeaker = false;
+                            $enLines[] = $t;
+                        } elseif (preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $t) === 1) {
+                            $vnDialogueLines[] = $t;
+                        } else {
+                            $inVnSpeaker = false;
+                            $enLines[] = $t;
+                        }
+
+                        continue;
+                    }
+                    $enLines[] = $t;
+                }
+            }
+
+            $cleanTranscript = $this->deduplicateBlockText(implode("\n", $enLines));
+            $sets[$sIdx]['transcript'] = $cleanTranscript !== '' ? $cleanTranscript : null;
+            $transcriptLineSet = array_flip(array_map(
+                static fn (string $v): string => mb_strtolower((string) preg_replace('/\s+/u', ' ', trim($v))),
+                $enLines
+            ));
+
+            $vnDialogueBlock = $this->deduplicateBlockText(implode("\n", $vnDialogueLines));
+            $questions = $mSet['questions'] ?? [];
+            foreach ($questions as $qIdx => $mq) {
+                $exp = $this->deduplicateBlockText((string) ($mq['explanation'] ?? ''));
+                if ($exp !== '') {
+                    $filteredExp = [];
+                    foreach (preg_split('/\R+/u', $exp) ?: [] as $ln) {
+                        $t = trim($ln);
+                        if ($t === '') {
+                            continue;
+                        }
+                        $norm = mb_strtolower((string) preg_replace('/\s+/u', ' ', $t));
+                        if (isset($transcriptLineSet[$norm])) {
+                            continue;
+                        }
+                        if (preg_match('/^(?:M|W|M1|M2|W1|W2|M\-Au|M\-Cn|W\-Am|W\-Br)\s*\d*\s*:/u', $t) === 1 && preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $t) !== 1) {
+                            continue;
+                        }
+                        if ($qIdx > 0 && preg_match('/^(?:Nam|Nữ)\s*\d*\s*:/iu', $t) === 1) {
+                            continue;
+                        }
+                        $filteredExp[] = $t;
+                    }
+                    $exp = implode("\n", $filteredExp);
+                }
+
+                if ($qIdx === 0 && $vnDialogueBlock !== '' && ! str_contains($exp, $vnDialogueBlock)) {
+                    $exp = $exp === '' ? $vnDialogueBlock : ($vnDialogueBlock."\n".$exp);
+                }
+
+                $sets[$sIdx]['questions'][$qIdx]['explanation'] = $this->deduplicateBlockText($exp);
+            }
+        }
+
+        return $sets;
     }
 
     /**

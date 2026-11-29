@@ -3274,6 +3274,21 @@ TXT;
         $resp->assertSee('Thiếu ảnh đồ họa cho câu Look at the graphic', false);
         $resp->assertSee('WRITING_T1: Thiếu ảnh đề bài (media_url).', false);
         $resp->assertSee('Tải ảnh lên / Thay ảnh', false);
+        $resp->assertSee('Ctrl + V', false);
+        $resp->assertSee('Quay lại', false);
+        $resp->assertSee('srevLoadingOverlay', false);
         $resp->assertDontSee('Cần đủ 4 phương án A–D', false);
+
+        // Kiểm chứng endpoint upload ảnh tạm / dán Clipboard (Ctrl+V) vào thư mục staging của phiên
+        Storage::fake('public');
+        $clipPng = UploadedFile::fake()->image('clipboard_table.png', 320, 220);
+        $uploadResp = $this->actingAs($admin)->postJson(
+            route('admin.questions.import.upload-image', ['batchId' => $batchId]),
+            ['image' => $clipPng]
+        );
+        $uploadResp->assertOk()->assertJson(['ok' => true]);
+        $mediaUrl = (string) $uploadResp->json('media_url');
+        $this->assertStringStartsWith('storage/staging/import_'.$batchId.'/images/clip_', $mediaUrl);
+        Storage::disk('public')->assertExists(str_replace('storage/', '', $mediaUrl));
     }
 }

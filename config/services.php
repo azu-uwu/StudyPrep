@@ -51,4 +51,10 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI'),
     ],
 
+    'google_drive' => [
+        'credentials_path' => env('GOOGLE_DRIVE_CREDENTIALS_PATH'),
+        'folder_id' => env('GOOGLE_DRIVE_SHARED_FOLDER_ID', '1Ocn0ETqzFEs5mHPAqCn67qNRtG_cXWpa'),
+        'shared_folder_id' => env('GOOGLE_DRIVE_SHARED_FOLDER_ID', '1Ocn0ETqzFEs5mHPAqCn67qNRtG_cXWpa'),
+    ],
+
 ];

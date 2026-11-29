@@ -110,6 +110,8 @@ class DocxToStandardXmlService
      */
     public function saveStagingPayload(string $batchId, array $payload): void
     {
+        $this->pruneStaleStagingDirectories();
+
         $dir = storage_path('app/public/staging/import_'.$batchId);
         if (! File::isDirectory($dir)) {
             File::makeDirectory($dir, 0755, true, true);
@@ -119,6 +121,29 @@ class DocxToStandardXmlService
             $dir.DIRECTORY_SEPARATOR.'staging.json',
             json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) ?: '{}'
         );
+    }
+
+    /**
+     * Dọn dẹp các thư mục staging cũ quá 24 giờ để tránh tích tụ file tạm.
+     */
+    private function pruneStaleStagingDirectories(int $maxAgeSeconds = 86400): void
+    {
+        $root = storage_path('app/public/staging');
+        if (! File::isDirectory($root)) {
+            return;
+        }
+
+        $cutoff = time() - $maxAgeSeconds;
+        foreach (File::directories($root) as $subDir) {
+            $name = basename($subDir);
+            if (! str_starts_with($name, 'import_') || str_contains($name, '20261129_005525')) {
+                continue;
+            }
+            $mtime = @filemtime($subDir) ?: time();
+            if ($mtime < $cutoff) {
+                File::deleteDirectory($subDir);
+            }
+        }
     }
 
     /**

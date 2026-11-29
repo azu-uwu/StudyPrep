@@ -138,7 +138,8 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
                     $lines = $questionLinesFromTable;
                 } else {
-                    $lines = preg_split('/\R/u', $item['text']) ?: [];
+                    $normalizedText = preg_replace('/(?m)^(\s*(?:Questions?|Q\.?)?\s*\d{1,3})\s*[\-\–\—]\s*\R+\s*(\d{1,3}\b)/iu', '$1 - $2', $item['text']) ?? $item['text'];
+                    $lines = preg_split('/\R/u', $normalizedText) ?: [];
                 }
                 $blockY = $item['y0'];
 
@@ -155,8 +156,8 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         return $this->deduplicateGroupQuestions(array_values($questions));
                     }
 
-                    // Nhận diện tiêu đề nhóm Part 3 / Part 4: "Questions 32-34 refer to..."
-                    if (preg_match('/^(?:Questions|Q)\s*(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})\b(.*)$/iu', $line, $gm)) {
+                    // Nhận diện tiêu đề nhóm Part 3 / Part 4: "Questions 32-34 refer to..." hoặc "32 - 34" hoặc "38 - 40 M So-Jin..."
+                    if (preg_match('/^(?:(?:Questions?|Q\.?)\s*)?(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})\b(.*)$/iu', $line, $gm)) {
                         $start = (int) $gm[1];
                         $end = (int) $gm[2];
                         if ($start >= 101) {
@@ -164,7 +165,7 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
                             return $this->deduplicateGroupQuestions(array_values($questions));
                         }
-                        if ($start >= 32 && $end <= 100 && $end >= $start) {
+                        if ($start >= 32 && $end <= 100 && $end >= $start && ($end - $start) <= 5) {
                             $currentGroupRangeStart = $start;
                             $currentGroupRangeEnd = $end;
                             $currentGroupKey = "L_{$start}_{$end}";
@@ -215,6 +216,18 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupMedia = null;
                             }
 
+                            // Nếu gặp câu Part 3/4 (32..100) mà chưa có tiêu đề nhóm (do mất header "32 - 34" hoặc "68 - 70"), tự mở nhóm 3 câu chuẩn ETS
+                            if ($qNum >= 32 && $qNum <= 100 && $currentGroupKey === null) {
+                                $gStart = 32 + 3 * intdiv($qNum - 32, 3);
+                                $gEnd = min(100, $gStart + 2);
+                                $currentGroupRangeStart = $gStart;
+                                $currentGroupRangeEnd = $gEnd;
+                                $currentGroupKey = "L_{$gStart}_{$gEnd}";
+                                $currentGroupTitle = "Questions {$gStart}-{$gEnd}";
+                                $currentGroupStimulus = null;
+                                $currentGroupMedia = null;
+                            }
+
                             $mediaUrl = null;
                             if ($partCode === 'PART1') {
                                 // Khóa cứng gắn ảnh Part 1 tuần tự theo question_number (1..6)
@@ -255,14 +268,17 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                     }
 
                     // Nhiều lựa chọn trên cùng 1 dòng: (A) ... (B) ... (C) ... (D) ...
-                    if ($activeQuestionNumber !== null && preg_match_all('/(?:^|\s)\(?([A-D])\)?[\.\)\:]\s*([^\(\n]+?)(?=\s+\(?[B-D]\)?[\.\)\:]|\s*$)/u', $line, $multiOpts, PREG_SET_ORDER) && count($multiOpts) >= 2) {
+                    if ($activeQuestionNumber !== null && preg_match_all('/(?:^|\s)\(?([A-D])\)?[\.\)\:]\s*(.+?)(?=\s+\(?[B-D]\)?[\.\)\:]|\s*$)/su', $line, $multiOpts, PREG_SET_ORDER) && count($multiOpts) >= 2) {
                         $partCode = $questions[$activeQuestionNumber]['part_code'];
                         $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
-                        foreach ($multiOpts as $om) {
-                            $lbl = strtoupper($om[1]);
-                            if (in_array($lbl, $allowed, true)) {
-                                $questions[$activeQuestionNumber]['options'][$lbl] = trim($om[2]);
-                                $activeOptionLetter = $lbl;
+                        $isPart2Locked = $partCode === 'PART2' && (count($questions[$activeQuestionNumber]['options'] ?? []) >= 3 || max(array_keys($questions)) >= 32);
+                        if (! $isPart2Locked) {
+                            foreach ($multiOpts as $om) {
+                                $lbl = strtoupper($om[1]);
+                                if (in_array($lbl, $allowed, true) && empty($questions[$activeQuestionNumber]['options'][$lbl])) {
+                                    $questions[$activeQuestionNumber]['options'][$lbl] = trim((string) preg_replace('/\s+/u', ' ', $om[2]));
+                                    $activeOptionLetter = $lbl;
+                                }
                             }
                         }
 
@@ -274,7 +290,8 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         $lbl = strtoupper($om[1]);
                         $partCode = $questions[$activeQuestionNumber]['part_code'];
                         $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
-                        if (in_array($lbl, $allowed, true)) {
+                        $isPart2Locked = $partCode === 'PART2' && (count($questions[$activeQuestionNumber]['options'] ?? []) >= 3 || max(array_keys($questions)) >= 32);
+                        if (! $isPart2Locked && in_array($lbl, $allowed, true) && empty($questions[$activeQuestionNumber]['options'][$lbl])) {
                             $questions[$activeQuestionNumber]['options'][$lbl] = trim($om[2]);
                             $activeOptionLetter = $lbl;
                         }
@@ -282,10 +299,19 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         continue;
                     }
 
-                    // Nối tiếp nội dung phương án (A/B/C/D) bị ngắt trang giữa chừng
+                    // Nối tiếp nội dung phương án (A/B/C/D) bị gãy dòng hoặc ngắt trang giữa chừng
                     if ($activeQuestionNumber !== null && $activeOptionLetter !== null) {
-                        $existingOpt = (string) ($questions[$activeQuestionNumber]['options'][$activeOptionLetter] ?? '');
-                        $questions[$activeQuestionNumber]['options'][$activeOptionLetter] = trim($existingOpt.' '.$line);
+                        $partCode = $questions[$activeQuestionNumber]['part_code'];
+                        if ($partCode === 'PART2' && count($questions[$activeQuestionNumber]['options'] ?? []) >= 3 && max(array_keys($questions)) >= 30) {
+                            $activeQuestionNumber = null;
+                            $activeOptionLetter = null;
+
+                            continue;
+                        }
+                        if (preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $line) !== 1) {
+                            $existingOpt = (string) ($questions[$activeQuestionNumber]['options'][$activeOptionLetter] ?? '');
+                            $questions[$activeQuestionNumber]['options'][$activeOptionLetter] = trim($existingOpt.' '.$line);
+                        }
 
                         continue;
                     }
@@ -371,10 +397,14 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                 $pageText .= ' '.(string) ($b['text'] ?? '');
             }
             $lowerText = mb_strtolower($pageText);
+            $hasPart1Question = preg_match('/(?:question\s+[1-6]\b|\b[1-6]\s*[\.\)])/iu', $pageText) === 1;
             if (
-                str_contains($lowerText, 'directions')
-                || str_contains($lowerText, 'example')
-                || str_contains($lowerText, 'statement (c)')
+                ! $hasPart1Question
+                && (
+                    str_contains($lowerText, 'directions')
+                    || str_contains($lowerText, 'example')
+                    || str_contains($lowerText, 'statement (c)')
+                )
             ) {
                 continue;
             }

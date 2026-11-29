@@ -20,6 +20,7 @@ use App\Services\SpreadsheetQuestionParser;
 use App\Services\TestFormService;
 use App\Services\TextToSpeechService;
 use App\Services\WordQuestionImportService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -514,6 +515,29 @@ class QuestionBulkImportController extends Controller
     }
 
     /**
+     * Upload hoặc dán ảnh từ Clipboard (Ctrl+V) vào thư mục staging của phiên Review.
+     */
+    public function uploadStagingImage(Request $request, string $batchId): JsonResponse
+    {
+        $request->validate([
+            'image' => ['required', 'image', 'max:10240'],
+        ]);
+
+        $safeBatchId = preg_replace('/[^A-Za-z0-9_\-]/', '', $batchId) ?: 'temp';
+        $relativeDir = 'staging/import_'.$safeBatchId.'/images';
+        $file = $request->file('image');
+        $ext = strtolower($file->getClientOriginalExtension() ?: ($file->guessExtension() ?: 'png'));
+        $fileName = 'clip_'.uniqid('', true).'.'.$ext;
+        $storedRelativePath = $file->storeAs($relativeDir, $fileName, 'public');
+
+        return response()->json([
+            'ok' => true,
+            'media_url' => 'storage/'.ltrim((string) $storedRelativePath, '/'),
+            'url' => asset('storage/'.ltrim((string) $storedRelativePath, '/')),
+        ]);
+    }
+
+    /**
      * Xuất tải về file XML chuẩn StudyPrep từ phiên staging.
      */
     public function downloadStagingXml(string $batchId, DocxToStandardXmlService $docxService): Response|RedirectResponse
@@ -850,6 +874,14 @@ class QuestionBulkImportController extends Controller
 
                     return $m[1].$finalSrc.$m[3];
                 }, $rawSetStimulus);
+            }
+
+            if (in_array($partCode, ['PART6', 'PART7'], true) && $promotedSetMedia !== null) {
+                $currentStimulus = (string) ($setData['stimulus'] ?? '');
+                if (stripos($currentStimulus, $promotedSetMedia) === false) {
+                    $imgTag = '<div class="toeic-stimulus-image"><img src="'.e($promotedSetMedia).'" alt="Ảnh bảng biểu ngữ cảnh" style="max-width:100%;height:auto;" /></div>';
+                    $setData['stimulus'] = trim($currentStimulus) === '' ? $imgTag : ($imgTag."\n".$currentStimulus);
+                }
             }
 
             $setData['part'] = $partCode;

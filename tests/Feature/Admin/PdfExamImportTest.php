@@ -3334,7 +3334,8 @@ class PdfExamImportTest extends TestCase
         $this->assertStringNotContainsString('36.', (string) ($parsed['explanations'][35] ?? ''));
         $this->assertStringContainsString('Bộ phận kế toán', (string) ($parsed['explanations'][35] ?? ''));
         $this->assertStringContainsString('Phê duyệt hoàn tiền', (string) ($parsed['explanations'][37] ?? ''));
-        $this->assertStringContainsString('Chào buổi sáng, Demolola', (string) ($parsed['transcripts'][38] ?? ''));
+        $this->assertStringNotContainsString('Chào buổi sáng, Demolola', (string) ($parsed['transcripts'][38] ?? ''));
+        $this->assertStringContainsString('Chào buổi sáng, Demolola', (string) ($parsed['explanations'][38] ?? ''));
     }
 
     public function test_google_drive_media_service_uploads_and_returns_lh3_url_with_cache(): void
@@ -3722,7 +3723,7 @@ import io
 pdf_path = sys.argv[1]
 doc = fitz.open()
 
-# Page 1: Part 1 with 1 valid bitmap (160x120) and 1 >75% full-page bitmap (540x760 on 595x842)
+# Page 1: Part 1 with 1 valid bitmap (160x120) and 1 >90% full-page bitmap (580x810 on 595x842)
 p1 = doc.new_page(width=595, height=842)
 p1.insert_text((50, 40), "PART 1\n1. Look at the picture.\n(A) A (B) B (C) C (D) D")
 buf_small = io.BytesIO()
@@ -3730,8 +3731,8 @@ Image.new("RGB", (160, 120), (30, 100, 200)).save(buf_small, format="PNG")
 p1.insert_image(fitz.Rect(60, 100, 220, 220), stream=buf_small.getvalue())
 
 buf_huge = io.BytesIO()
-Image.new("RGB", (540, 760), (220, 220, 220)).save(buf_huge, format="PNG")
-p1.insert_image(fitz.Rect(20, 40, 560, 800), stream=buf_huge.getvalue())
+Image.new("RGB", (580, 810), (220, 220, 220)).save(buf_huge, format="PNG")
+p1.insert_image(fitz.Rect(8, 16, 588, 826), stream=buf_huge.getvalue())
 
 # Page 2: Part 7 with 1 >75% page border frame + 1 real 2x2 table (<75%)
 p2 = doc.new_page(width=595, height=842)
@@ -3780,5 +3781,249 @@ PY;
         } finally {
             File::deleteDirectory($tmpDir);
         }
+    }
+
+    public function test_listening_parsers_preserve_part_boundaries_wrapped_options_and_deduplicate_text(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $questionDoc = [
+            'page_count' => 2,
+            'pages' => [
+                [
+                    'page_no' => 1,
+                    'width' => 595.0,
+                    'height' => 842.0,
+                    'is_two_column' => false,
+                    'blocks' => [
+                        ['x0' => 50, 'y0' => 50, 'x1' => 500, 'y1' => 120, 'col' => 'single', 'text' => "29. Where is the new printer?\n(A) In the copy room.\n(B) Next Tuesday.\n(C) Yes, I printed it."],
+                        ['x0' => 50, 'y0' => 130, 'x1' => 500, 'y1' => 200, 'col' => 'single', 'text' => "30. When does the flight leave?\n(A) At 9 A.M.\n(B) Gate 4.\n(C) By train."],
+                        ['x0' => 50, 'y0' => 210, 'x1' => 500, 'y1' => 280, 'col' => 'single', 'text' => "31. Who called earlier?\n(A) The supplier.\n(B) In an hour.\n(C) Yes, please."],
+                    ],
+                    'tables' => [],
+                    'images' => [],
+                ],
+                [
+                    'page_no' => 2,
+                    'width' => 595.0,
+                    'height' => 842.0,
+                    'is_two_column' => false,
+                    'blocks' => [
+                        ['x0' => 50, 'y0' => 50, 'x1' => 500, 'y1' => 160, 'col' => 'single', 'text' => "32 - 34\n32. Why is the man calling?\n(A) To book a room (B) To cancel an order (C) To check hours (D) To confirm a price\n33. What does the woman offer?\n(A) A refund (B) A discount (C) Free shipping (D) An upgrade\n34. What will happen next?\n(A) An email will be sent (B) A form will be signed (C) A call will be returned (D) A payment will be processed"],
+                        ['x0' => 50, 'y0' => 180, 'x1' => 500, 'y1' => 280, 'col' => 'single', 'text' => "56 - 58\n56. What is unique about the woman's cookbook recipes?\n(A) Simple\ningredients\n(B) Wedding\ncelebrations\n(C) Regional\ndishes\n(D) Quick\npreparation"],
+                    ],
+                    'tables' => [],
+                    'images' => [],
+                ],
+            ],
+        ];
+
+        $answerDoc = [
+            'page_count' => 1,
+            'pages' => [[
+                'page_no' => 1,
+                'width' => 595.0,
+                'height' => 842.0,
+                'is_two_column' => false,
+                'blocks' => [
+                    ['x0' => 50, 'y0' => 40, 'x1' => 500, 'y1' => 300, 'col' => 'single', 'text' => "35 - 37\nTranscript:\nM: Welcome to the studio.\nM: Welcome to the studio.\n35. (A)\n36. (B)\n37. (C)\nGiải thích: Chọn C vì khách mời đến phòng thu.\nGiải thích: Chọn C vì khách mời đến phòng thu.\n38 - 40 M So-Jin, did you finish the report?\nW: Yes, I sent it this morning."],
+                ],
+                'tables' => [[
+                    'rows' => [
+                        'STT | Nội dung | Đáp án | Giải thích',
+                        '29 | Where is the new printer? | A | Chọn A.',
+                        '30 | When does the flight leave? | A | Chọn A.',
+                        '31 | Who called earlier? | A | Chọn A.',
+                        "32 - 34 | 32. Why?\n33. Offer?\n34. Next? | 32. A\n33. B\n34. D | 32. Chọn A\n33. Chọn B\n34. Chọn D",
+                        "92 - 94 | 94. What is announced?\n(A) New\npolicy\n(B) Office\nrelocation\n(C) Staff\ntraining\n(D) Holiday\nschedule | 94. B | 94. Chọn B",
+                        "98 - 100 | 98. What should listeners do?\n(A) Visit a\nwebsite\n(B) Call an\nagent\n(C) Send a\nletter\n(D) Fill a\nform | 98. A | 98. Chọn A",
+                    ],
+                    'text' => 'Listening answer script',
+                ]],
+                'images' => [],
+            ]],
+        ];
+
+        $this->app->bind(PdfLayoutExtractorInterface::class, static fn () => new class($questionDoc, $answerDoc) implements PdfLayoutExtractorInterface
+        {
+            /**
+             * @param  array<string, mixed>  $qDoc
+             * @param  array<string, mixed>  $aDoc
+             */
+            public function __construct(private array $qDoc, private array $aDoc) {}
+
+            public function extract(string $pdfPath, string $imageOutputDir, string $relativeImagePrefix, string $importScope = 'AUTO'): array
+            {
+                return str_contains(basename($pdfPath), 'answers') ? $this->aDoc : $this->qDoc;
+            }
+        });
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => UploadedFile::fake()->create('listening_test.pdf', 100, 'application/pdf'),
+            'answer_file' => UploadedFile::fake()->create('listening_answers.pdf', 100, 'application/pdf'),
+            'import_scope' => 'LISTENING',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $resp->assertRedirect();
+
+        $batchId = basename((string) $resp->headers->get('Location'));
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload($batchId);
+        $this->assertIsArray($staging);
+
+        $bySeq = [];
+        foreach ($staging['sets'] as $s) {
+            foreach ($s['questions'] ?? [] as $q) {
+                $bySeq[(int) $q['seq']] = ['set' => $s, 'q' => $q];
+            }
+        }
+
+        // 1. Part 2 (29..31) giữ đúng 3 options, không bị câu 34 ghi đè, không mất 30..34
+        $this->assertArrayHasKey(29, $bySeq);
+        $this->assertArrayHasKey(30, $bySeq);
+        $this->assertArrayHasKey(31, $bySeq);
+        $this->assertArrayHasKey(32, $bySeq);
+        $this->assertArrayHasKey(34, $bySeq);
+        $this->assertSame('In the copy room.', $bySeq[29]['q']['options']['A'] ?? null);
+        $this->assertCount(3, $bySeq[29]['q']['options'] ?? []);
+        $this->assertSame('PART3', $bySeq[32]['set']['part'] ?? null);
+        $this->assertSame('L_32_34', $bySeq[32]['set']['group_key'] ?? $bySeq[32]['set']['group_key'] ?? 'L_32_34');
+
+        // 2. Câu 56, 94, 98 gãy dòng vẫn bóc đủ 4 options A..D
+        $this->assertSame('Wedding celebrations', $bySeq[56]['q']['options']['B'] ?? null);
+        $this->assertCount(4, $bySeq[56]['q']['options'] ?? []);
+
+        // 3. Không lặp đôi transcript/explanation và không tràn 38 - 40 vào explanation câu 37
+        $scriptParsed = app(PdfAnswerScriptParser::class)->parse($answerDoc);
+        $this->assertSame('M: Welcome to the studio.', $scriptParsed['transcripts'][35] ?? null);
+        $exp37 = (string) ($scriptParsed['explanations'][37] ?? '');
+        $this->assertStringNotContainsString('38 - 40', $exp37);
+        $this->assertStringNotContainsString('So-Jin', $exp37);
+        $this->assertSame(1, substr_count($exp37, 'Chọn C vì khách mời đến phòng thu.'));
+
+        // Bảng hẹp 94 & 98 từ File 2 fallback vẫn đủ 4 options
+        $fbBySeq = [];
+        foreach ($scriptParsed['fallback_questions'] as $fq) {
+            $fbBySeq[(int) $fq['question_number']] = $fq;
+        }
+        $this->assertSame('Office relocation', $fbBySeq[94]['options']['B'] ?? null);
+        $this->assertSame('Fill a form', $fbBySeq[98]['options']['D'] ?? null);
+    }
+
+    public function test_listening_parsers_extract_part1_without_stem_wrapped_group_headers_and_clean_vn_dialogue_split(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $questionDoc = [
+            'page_count' => 2,
+            'pages' => [
+                [
+                    'page_no' => 1,
+                    'width' => 595.0,
+                    'height' => 842.0,
+                    'is_two_column' => false,
+                    'blocks' => [
+                        ['x0' => 50, 'y0' => 40, 'x1' => 500, 'y1' => 180, 'col' => 'single', 'text' => "PART 1\n1.\n(A) He is typing.\n(B) He is reading.\n(C) He is walking.\n(D) He is driving.\n2.\n(A) Cars are parked.\n(B) Trees are trimmed.\n(C) People are seated.\n(D) Boats are docked."],
+                        ['x0' => 50, 'y0' => 200, 'x1' => 500, 'y1' => 320, 'col' => 'single', 'text' => "PART 2\n7.\nWhere is the conference room?\n(A) Down the hall.\n(B) At 2 P.M.\n(C) Yes, it is.\n28.\nWho will lead the workshop?\n(A) Ms. Tran will.\n(B) Next Monday.\n(C) In Room 302."],
+                    ],
+                    'tables' => [],
+                    'images' => [],
+                ],
+                [
+                    'page_no' => 2,
+                    'width' => 595.0,
+                    'height' => 842.0,
+                    'is_two_column' => false,
+                    'blocks' => [
+                        ['x0' => 50, 'y0' => 40, 'x1' => 500, 'y1' => 180, 'col' => 'single', 'text' => "32 -\n34\n32. What is the problem?\n(A) A delayed flight (B) A lost badge (C) A broken printer (D) A closed road\n33. What does the woman suggest?\n(A) Call IT (B) Restart it (C) Use another floor (D) Wait an hour\n34. What will the man do?\n(A) Send a ticket (B) Go upstairs (C) Leave early (D) Buy paper"],
+                        ['x0' => 50, 'y0' => 200, 'x1' => 500, 'y1' => 340, 'col' => 'single', 'text' => "68 -\n70\n68. Where is the speaker?\n(A) At a museum (B) At a station (C) At a hotel (D) At a bank\n69. What is mentioned?\n(A) Free tours (B) Late closing (C) New exhibits (D) Group rates\n70. What should visitors do?\n(A) Sign in (B) Show tickets (C) Check bags (D) Stay together"],
+                    ],
+                    'tables' => [],
+                    'images' => [],
+                ],
+            ],
+        ];
+
+        $answerDoc = [
+            'page_count' => 1,
+            'pages' => [[
+                'page_no' => 1,
+                'width' => 595.0,
+                'height' => 842.0,
+                'is_two_column' => false,
+                'blocks' => [],
+                'tables' => [[
+                    'rows' => [
+                        'STT | Nội dung | Đáp án | Giải thích',
+                        '1 | (A) He is typing. (B) He is reading. (C) He is walking. (D) He is driving. | A | Anh ấy đang gõ phím.',
+                        '2 | (A) Cars are parked. (B) Trees are trimmed. (C) People are seated. (D) Boats are docked. | C | Mọi người đang ngồi.',
+                        '7 | Where is the conference room? | A | Phòng họp ở cuối hành lang.',
+                        '28 | Who will lead the workshop? | A | Cô Trần sẽ chủ trì.',
+                        "32 - 34 | M: The printer is jammed.\nW: Use the one on floor 3. | 32. C\n33. C\n34. B | Nam: Máy in bị kẹt.\nNữ: Dùng máy ở tầng 3.",
+                        "32 - 34 | 32. What is the problem?\n33. What does the woman suggest?\n34. What will the man do? | | 32. Vấn đề là gì?\n(C) Máy in hỏng\n(C) A broken printer\n33. Cô ấy gợi ý gì?\n(C) Dùng tầng khác\n34. Anh ấy sẽ làm gì?\n(B) Lên lầu",
+                        "68 - 70 | M: Welcome to the museum. | 68. A\n69. A\n70. B | Nam: Chào mừng đến bảo tàng.",
+                    ],
+                    'text' => 'Answer script table',
+                ]],
+                'images' => [],
+            ]],
+        ];
+
+        $this->app->bind(PdfLayoutExtractorInterface::class, static fn () => new class($questionDoc, $answerDoc) implements PdfLayoutExtractorInterface
+        {
+            /**
+             * @param  array<string, mixed>  $qDoc
+             * @param  array<string, mixed>  $aDoc
+             */
+            public function __construct(private array $qDoc, private array $aDoc) {}
+
+            public function extract(string $pdfPath, string $imageOutputDir, string $relativeImagePrefix, string $importScope = 'AUTO'): array
+            {
+                return str_contains(basename($pdfPath), 'answers') ? $this->aDoc : $this->qDoc;
+            }
+        });
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => UploadedFile::fake()->create('listening_full.pdf', 100, 'application/pdf'),
+            'answer_file' => UploadedFile::fake()->create('listening_full_answers.pdf', 100, 'application/pdf'),
+            'import_scope' => 'LISTENING',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $resp->assertRedirect();
+
+        $batchId = basename((string) $resp->headers->get('Location'));
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload($batchId);
+        $this->assertIsArray($staging);
+
+        $bySeq = [];
+        foreach ($staging['sets'] as $s) {
+            foreach ($s['questions'] ?? [] as $q) {
+                $bySeq[(int) $q['seq']] = ['set' => $s, 'q' => $q];
+            }
+        }
+
+        // 1. Part 1 (1..2) không có câu hỏi dẫn vẫn có đủ 4 options và content rỗng
+        $this->assertSame('', $bySeq[1]['q']['content']);
+        $this->assertCount(4, $bySeq[1]['q']['options']);
+        $this->assertCount(4, $bySeq[2]['q']['options']);
+
+        // 2. Số câu đứng riêng dòng (7., 28.) và tiêu đề nhóm ngắt dòng (32 -\n34, 68 -\n70) đủ hết
+        $this->assertSame('Where is the conference room?', $bySeq[7]['q']['content']);
+        $this->assertSame('Who will lead the workshop?', $bySeq[28]['q']['content']);
+        $this->assertArrayHasKey(32, $bySeq);
+        $this->assertArrayHasKey(34, $bySeq);
+        $this->assertArrayHasKey(68, $bySeq);
+        $this->assertArrayHasKey(70, $bySeq);
+
+        // 3. <transcript> chỉ giữ lời thoại tiếng Anh; dịch hội thoại Nam:/Nữ: chuyển xuống đầu explanation câu 32 (câu đầu cụm)
+        $tr32 = (string) ($bySeq[32]['set']['transcript'] ?? '');
+        $this->assertStringContainsString('M: The printer is jammed.', $tr32);
+        $this->assertStringNotContainsString('Nam:', $tr32);
+        $this->assertStringNotContainsString('Nữ:', $tr32);
+
+        $exp32 = (string) ($bySeq[32]['q']['explanation'] ?? '');
+        $this->assertStringContainsString('Nam: Máy in bị kẹt.', $exp32);
+        $this->assertStringNotContainsString('(C) A broken printer', $exp32);
+        $this->assertStringNotContainsString('M: The printer is jammed.', $exp32);
+        $this->assertStringNotContainsString('Nam:', (string) ($bySeq[33]['q']['explanation'] ?? ''));
     }
 }

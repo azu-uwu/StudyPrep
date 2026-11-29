@@ -73,6 +73,7 @@ class PdfAnswerScriptParser
 
             foreach ($blocks as $block) {
                 $cleanBlock = $this->stripWatermarks(str_replace("\f", "\n", (string) ($block['text'] ?? '')));
+                $cleanBlock = preg_replace('/(?m)^(\s*(?:Questions?|Q\.?|Câu|Đoạn)?\s*\d{1,3})\s*[\-\–\—]\s*\R+\s*(\d{1,3}\b)/iu', '$1 - $2', $cleanBlock) ?? $cleanBlock;
                 $lines = preg_split('/\R/u', $cleanBlock) ?: [];
 
                 foreach ($lines as $rawLine) {
@@ -109,9 +110,9 @@ class PdfAnswerScriptParser
                         continue;
                     }
 
-                    // 2. Dòng tiêu đề nhóm Transcript hoặc đoạn đọc Reading: "Questions 32-34...", hoặc mốc rút gọn "35-", "38-", "98-10"
+                    // 2. Dòng tiêu đề nhóm Transcript hoặc đoạn đọc Reading: "Questions 32-34...", "38 - 40 M So-Jin...", hoặc mốc rút gọn "35-"
                     if (
-                        preg_match('/^(?:Questions?|Q\.?|Câu|Đoạn)\s*(\d{1,3})\s*(?:[\-\–\—~]|to|through|and|&)\s*(\d{1,3})\b(.*)$/iu', $line, $gm)
+                        preg_match('/^(?:(?:Questions?|Q\.?|Câu|Đoạn)\s*)?(\d{1,3})\s*(?:[\-\–\—~]|to|through|and|&)\s*(\d{1,3})\b(.*)$/iu', $line, $gm)
                         || preg_match('/^(\d{1,3})\s*[\-\–\—]\s*(\d{0,3})\s*$/u', $line, $gm)
                     ) {
                         $start = (int) $gm[1];
@@ -119,7 +120,7 @@ class PdfAnswerScriptParser
                         if ($end < $start && $start <= 100) {
                             $end = min(100, $start + 2);
                         }
-                        if ($start >= 1 && $end <= 200 && $end >= $start) {
+                        if ($start >= 1 && $end <= 200 && $end >= $start && ($end - $start) <= 10) {
                             $activeRangeStart = $start;
                             $activeRangeEnd = $end;
                             $activeQuestionNumber = null;
@@ -128,6 +129,10 @@ class PdfAnswerScriptParser
                                 $captureMode = 'reading_passage';
                             } else {
                                 $captureMode = 'transcript';
+                                $tail = trim((string) ($gm[3] ?? ''));
+                                if ($tail !== '') {
+                                    $this->appendTargetText($tail, null, $activeRangeStart, $activeRangeEnd, $transcriptBuffers);
+                                }
                             }
 
                             continue;
@@ -214,6 +219,16 @@ class PdfAnswerScriptParser
                     if ($captureMode === 'transcript') {
                         $this->appendTargetText($line, $activeQuestionNumber, $activeRangeStart, $activeRangeEnd, $transcriptBuffers);
                     } elseif ($captureMode === 'explanation' && $activeQuestionNumber !== null) {
+                        // Dừng explanation ngay khi gặp mốc người nói hội thoại mới (tránh tràn transcript cụm sau vào explanation)
+                        if (preg_match('/^(?:M|W|M1|M2|W1|W2|M\-Au|M\-Cn|W\-Am|W\-Br)\s*:?\s+[A-Z]/u', $line) === 1) {
+                            $captureMode = 'transcript';
+                            $activeQuestionNumber = null;
+                            if ($activeRangeStart !== null && $activeRangeEnd !== null) {
+                                $this->appendTargetText($line, null, $activeRangeStart, $activeRangeEnd, $transcriptBuffers);
+                            }
+
+                            continue;
+                        }
                         $this->appendLineToBuffer($explanationBuffers, $activeQuestionNumber, $line);
                         if (
                             $activeQuestionNumber >= 101
@@ -238,7 +253,10 @@ class PdfAnswerScriptParser
 
         foreach ($transcriptBuffers as $qNum => $lines) {
             if (! empty($lines)) {
-                $transcripts[$qNum] = implode("\n", $lines);
+                $deduped = $this->deduplicateBlockText(implode("\n", $lines));
+                if ($deduped !== '') {
+                    $transcripts[$qNum] = $deduped;
+                }
             }
         }
         foreach ($explanationBuffers as $qNum => $lines) {
@@ -248,10 +266,55 @@ class PdfAnswerScriptParser
         }
         foreach ($explanations as $qNum => $expText) {
             $cleanedExp = $this->cleanExplanationText((string) $expText, $fallbackQuestions[$qNum] ?? null);
+            $cleanedExp = $this->deduplicateBlockText($cleanedExp);
             if ($cleanedExp !== '') {
                 $explanations[$qNum] = $cleanedExp;
             } else {
                 unset($explanations[$qNum]);
+            }
+        }
+        foreach ($transcripts as $qNum => $trText) {
+            $transcripts[$qNum] = $this->deduplicateBlockText((string) $trText);
+        }
+
+        // Bắt buộc giữ đủ 6 câu Part 1 (seq = 1..6) nếu file Script/Key có bất kỳ dữ liệu Part 1 nào
+        $hasPart1InScript = false;
+        for ($p1 = 1; $p1 <= 6; $p1++) {
+            if (isset($fallbackQuestions[$p1]) || isset($answers[$p1]) || isset($transcripts[$p1]) || isset($explanations[$p1])) {
+                $hasPart1InScript = true;
+                break;
+            }
+        }
+        if ($hasPart1InScript) {
+            for ($p1 = 1; $p1 <= 6; $p1++) {
+                $existingP1 = $fallbackQuestions[$p1] ?? null;
+                $optsP1 = is_array($existingP1['options'] ?? null) ? $existingP1['options'] : [];
+                $trP1 = (string) ($transcripts[$p1] ?? '');
+                if (count($optsP1) < 4 && $trP1 !== '') {
+                    if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $trP1, $om, PREG_SET_ORDER)) {
+                        foreach ($om as $m) {
+                            $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
+                            $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
+                            if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && empty($optsP1[$lbl]) && $val !== '' && ! $this->looksLikeExplanationOptionText($val)) {
+                                $optsP1[$lbl] = $val;
+                            }
+                        }
+                    }
+                }
+                ksort($optsP1);
+                $fallbackQuestions[$p1] = [
+                    'question_number' => $p1,
+                    'part_code' => 'PART1',
+                    'group_key' => null,
+                    'group_title' => null,
+                    'stimulus_text' => null,
+                    'content' => '',
+                    'options' => $optsP1,
+                    'correct_answer' => $answers[$p1] ?? ($existingP1['correct_answer'] ?? null),
+                    'transcript' => $trP1 !== '' ? $trP1 : ($existingP1['transcript'] ?? null),
+                    'explanation' => $explanations[$p1] ?? ($existingP1['explanation'] ?? null),
+                    'media_url' => $existingP1['media_url'] ?? null,
+                ];
             }
         }
 
@@ -655,11 +718,15 @@ class PdfAnswerScriptParser
                 $this->appendLineToBuffer($explanations, $lastQNum, $vnCell);
             }
         } else {
+            // Chỉ giữ nguyên văn lời thoại tiếng Anh trong transcript để chạy TTS;
+            // đoạn dịch hội thoại tiếng Việt (Nam: ... Nữ: ...) chuyển xuống đầu explanation của câu đầu cụm.
             for ($q = $rStart; $q <= $rEnd; $q++) {
                 $this->appendLineToBuffer($transcripts, $q, $mainCell);
-                if ($vnCell !== '') {
-                    $this->appendLineToBuffer($transcripts, $q, $vnCell);
-                }
+            }
+            if ($vnCell !== '') {
+                $existingFirstExp = $explanations[$rStart] ?? [];
+                array_unshift($existingFirstExp, trim($vnCell));
+                $explanations[$rStart] = $existingFirstExp;
             }
         }
     }
@@ -706,10 +773,10 @@ class PdfAnswerScriptParser
         $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
         $options = [];
 
-        if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)](?=\s))\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]\s))|$)/u', $cellText, $om, PREG_SET_ORDER)) {
+        if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)](?=\s))\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]\s))|$)/su', $cellText, $om, PREG_SET_ORDER)) {
             foreach ($om as $m) {
                 $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
-                $optVal = trim($m[3]);
+                $optVal = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
                 if (in_array($lbl, $allowed, true) && $optVal !== '' && ! $this->looksLikeExplanationOptionText($optVal)) {
                     $options[$lbl] = $optVal;
                 }
@@ -761,20 +828,15 @@ class PdfAnswerScriptParser
             default => 'PART7',
         };
 
-        // Nếu đầu ô có các options bị ngắt sang trang từ câu trước (VD: "(D) Near the overflow..." của câu 69)
+        // Nếu đầu ô có các options bị ngắt trang hoặc chữ bị rớt dòng từ câu trước (VD: "(D) Near..." hoặc "celebrations")
         if ($lastQNum !== null && isset($fallbackQuestions[$lastQNum])) {
             $firstQPos = null;
             if (preg_match('/(?:^|\s)('.implode('|', range($rStart, $rEnd)).')\s*\.\s+/u', $text, $fm, PREG_OFFSET_CAPTURE) === 1) {
                 $firstQPos = (int) $fm[0][1];
             }
             $prefix = $firstQPos !== null ? trim(substr($text, 0, $firstQPos)) : trim($text);
-            if ($prefix !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/u', $prefix, $leadOpts, PREG_SET_ORDER)) {
-                foreach ($leadOpts as $om) {
-                    $lbl = strtoupper($om[1] !== '' ? $om[1] : $om[2]);
-                    if (empty($fallbackQuestions[$lastQNum]['options'][$lbl])) {
-                        $fallbackQuestions[$lastQNum]['options'][$lbl] = trim($om[3]);
-                    }
-                }
+            if ($prefix !== '') {
+                $this->appendContinuationToFallbackQuestion($fallbackQuestions[$lastQNum], $prefix);
             }
         }
 
@@ -804,10 +866,10 @@ class PdfAnswerScriptParser
                 $stem = trim(substr($qBody, 0, (int) $posMatch[0][1]));
             }
             $options = [];
-            if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/u', $qBody, $om, PREG_SET_ORDER)) {
+            if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/su', $qBody, $om, PREG_SET_ORDER)) {
                 foreach ($om as $m) {
                     $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
-                    $options[$lbl] = trim($m[3]);
+                    $options[$lbl] = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
                 }
             }
 
@@ -927,14 +989,35 @@ class PdfAnswerScriptParser
             }
         }
 
-        // Loại bỏ các dòng option tiếng Anh thuần túy (không có dấu tiếng Việt, không có nhãn từ loại) bị dính từ đề vào giải thích
+        // Loại bỏ các dòng hội thoại tiếng Anh (M:/W:), option tiếng Anh lặp lại, và đuôi thừa sau khối phương án tiếng Việt
         $lines = preg_split('/\R/u', $cleaned) ?: [];
         $keptLines = [];
+        $inEnglishDialogue = false;
+        $seenOptions = [];
+        $expectedOptCount = (($fallbackQ['part_code'] ?? '') === 'PART2') ? 3 : 4;
+        $qNumSelf = (int) ($fallbackQ['question_number'] ?? 0);
+
         foreach ($lines as $ln) {
             $t = trim($ln);
             if ($t === '') {
                 continue;
             }
+
+            if (preg_match('/^(?:M|W|M1|M2|W1|W2|M\-Au|M\-Cn|W\-Am|W\-Br)\s*\d*\s*:\s*.+/u', $t) === 1 && ! $this->looksLikeExplanationOptionText($t)) {
+                $inEnglishDialogue = true;
+
+                continue;
+            }
+
+            if ($inEnglishDialogue) {
+                $isVnOrOptionStart = preg_match('/^(?:\([A-D]\)|Đáp\s*án|Chọn|Nam\s*\d*\s*:|Nữ\s*\d*\s*:|\d{1,3}\s*[\.\)])/iu', $t) === 1
+                    || $this->looksLikeExplanationOptionText($t);
+                if (! $isVnOrOptionStart) {
+                    continue;
+                }
+                $inEnglishDialogue = false;
+            }
+
             if (
                 preg_match('/^\([A-D]\)\s+[A-Za-z0-9\[\]\'\"\-\,\.\?\s]+$/u', $t) === 1
                 && ! $this->looksLikeExplanationOptionText($t)
@@ -942,6 +1025,18 @@ class PdfAnswerScriptParser
             ) {
                 continue;
             }
+
+            // Cắt đuôi thừa sau khi đã có đủ phương án tiếng Việt (VD: câu kế tiếp "33. ..." bị dính vào cuối)
+            if (count($seenOptions) >= $expectedOptCount && preg_match('/^(\d{1,3})\s*[\.\)]\s+/u', $t, $nextQm) === 1) {
+                if ((int) $nextQm[1] !== $qNumSelf) {
+                    break;
+                }
+            }
+
+            if (preg_match('/^\(?([A-D])\)?[\.\)\:]?\s+/u', $t, $optLabelM) === 1) {
+                $seenOptions[strtoupper($optLabelM[1])] = true;
+            }
+
             $keptLines[] = $t;
         }
 
@@ -991,11 +1086,11 @@ class PdfAnswerScriptParser
         $partCode = strtoupper((string) ($question['part_code'] ?? 'PART5'));
         $allowed = $partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
 
-        if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/u', $trimmed, $om, PREG_SET_ORDER)) {
+        if (preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|$)/su', $trimmed, $om, PREG_SET_ORDER)) {
             foreach ($om as $m) {
                 $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
-                if (in_array($lbl, $allowed, true)) {
-                    $question['options'][$lbl] = trim($m[3]);
+                if (in_array($lbl, $allowed, true) && empty($question['options'][$lbl])) {
+                    $question['options'][$lbl] = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
                 }
             }
 
@@ -1004,10 +1099,13 @@ class PdfAnswerScriptParser
 
         $opts = is_array($question['options'] ?? null) ? $question['options'] : [];
         if (! empty($opts)) {
+            if ($partCode === 'PART2' && count($opts) >= 3) {
+                return;
+            }
             $keys = array_keys($opts);
             $lastKey = end($keys);
-            if ($lastKey !== false) {
-                $question['options'][$lastKey] = trim((string) $opts[$lastKey].' '.$trimmed);
+            if ($lastKey !== false && preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $trimmed) !== 1) {
+                $question['options'][$lastKey] = trim((string) $opts[$lastKey].' '.preg_replace('/\s+/u', ' ', $trimmed));
             }
 
             return;
@@ -1096,7 +1194,45 @@ class PdfAnswerScriptParser
             return;
         }
 
+        $existing = $buffers[$qNum] ?? [];
+        if (! empty($existing)) {
+            $normNew = mb_strtolower((string) preg_replace('/\s+/u', ' ', $lineTrim));
+            $last = mb_strtolower((string) preg_replace('/\s+/u', ' ', (string) end($existing)));
+            if ($normNew === $last) {
+                return;
+            }
+        }
+
         $buffers[$qNum][] = $lineTrim;
+    }
+
+    /**
+     * Khử lặp đôi các dòng hoặc khối văn bản trùng lặp y hệt trong transcript / explanation.
+     */
+    private function deduplicateBlockText(string $text): string
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $lines = preg_split('/\R+/u', $trimmed) ?: [];
+        $uniqueLines = [];
+        $seen = [];
+        foreach ($lines as $ln) {
+            $t = trim($ln);
+            if ($t === '') {
+                continue;
+            }
+            $norm = mb_strtolower((string) preg_replace('/\s+/u', ' ', $t));
+            if (isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+            $uniqueLines[] = $t;
+        }
+
+        return implode("\n", $uniqueLines);
     }
 
     private function appendLine(string $existing, string $line): string
