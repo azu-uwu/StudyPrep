@@ -1165,4 +1165,182 @@ class GeminiAiServiceTest extends TestCase
         $this->assertArrayHasKey('sent_question_ids', $res);
         $this->assertEquals([501, 601], $res['sent_question_ids']);
     }
+
+    /**
+     * Test 28: analyzeCapability gọi beforeSendCallback với estimated_tokens và sent_question_ids chính xác trước khi gửi HTTP.
+     */
+    public function test_analyze_capability_calls_before_send_callback_with_estimated_tokens_and_sent_question_ids(): void
+    {
+        $input = $this->createSampleAnalysisInput();
+
+        Http::fake([
+            '*' => Http::response($this->createGeminiApiResponse($this->createValidAnalysisJson()), 200),
+        ]);
+
+        $callbackCalled = false;
+        $capturedTokens = 0;
+        $capturedContext = [];
+
+        $res = $this->service->analyzeCapability($input, function (int $tokens, array $context) use (&$callbackCalled, &$capturedTokens, &$capturedContext) {
+            $callbackCalled = true;
+            $capturedTokens = $tokens;
+            $capturedContext = $context;
+
+            return ['allowed' => true];
+        });
+
+        $this->assertTrue($res['success']);
+        $this->assertTrue($callbackCalled);
+        $this->assertGreaterThan(0, $capturedTokens);
+        $this->assertEquals([501, 601], $capturedContext['sent_question_ids']);
+        Http::assertSentCount(1);
+    }
+
+    /**
+     * Test 29: analyzeCapability huỷ yêu cầu và KHÔNG gửi HTTP nếu beforeSendCallback trả allowed = false.
+     */
+    public function test_analyze_capability_aborts_without_sending_http_if_before_send_callback_disallows(): void
+    {
+        $input = $this->createSampleAnalysisInput();
+
+        Http::fake();
+
+        $res = $this->service->analyzeCapability($input, function () {
+            return [
+                'allowed' => false,
+                'reason_code' => 'GLOBAL_RPM_LIMIT_EXCEEDED',
+                'message' => 'RPM limit exceeded.',
+            ];
+        });
+
+        $this->assertFalse($res['success']);
+        $this->assertEquals('GLOBAL_RPM_LIMIT_EXCEEDED', $res['error']['code']);
+        $this->assertEquals('RPM limit exceeded.', $res['error']['message']);
+        Http::assertSentCount(0); // Tuyệt đối không gửi HTTP
+    }
+
+    /**
+     * Test 30: analyzeCapability thất bại trước callback nếu thiếu API Key.
+     */
+    public function test_analyze_capability_fails_before_callback_if_missing_config(): void
+    {
+        config(['services.gemini.key' => '']);
+        $input = $this->createSampleAnalysisInput();
+
+        Http::fake();
+
+        $callbackCalled = false;
+        $res = $this->service->analyzeCapability($input, function () use (&$callbackCalled) {
+            $callbackCalled = true;
+
+            return ['allowed' => true];
+        });
+
+        $this->assertFalse($res['success']);
+        $this->assertEquals('MISSING_CONFIG', $res['error']['code']);
+        $this->assertFalse($callbackCalled); // Callback giữ quota không được gọi
+        Http::assertSentCount(0);
+    }
+
+    /**
+     * Test 31: analyzeCapability thất bại trước callback nếu payload vượt giới hạn sau khi đã giảm câu mẫu.
+     */
+    public function test_analyze_capability_fails_before_callback_if_payload_too_large(): void
+    {
+        config(['ai_analysis.gemini.max_input_tokens' => 5]); // Cực nhỏ để bắt buộc quá token
+        $input = $this->createSampleAnalysisInput();
+
+        Http::fake();
+
+        $callbackCalled = false;
+        $res = $this->service->analyzeCapability($input, function () use (&$callbackCalled) {
+            $callbackCalled = true;
+
+            return ['allowed' => true];
+        });
+
+        $this->assertFalse($res['success']);
+        $this->assertEquals('PAYLOAD_TOO_LARGE', $res['error']['code']);
+        $this->assertFalse($callbackCalled); // Callback giữ quota không được gọi
+        Http::assertSentCount(0);
+    }
+
+    /**
+     * Test 32: analyzeCapability từ chối gửi HTTP nếu callback trả về null, false, mảng rỗng, thiếu allowed hoặc allowed sai kiểu boolean.
+     */
+    public function test_analyze_capability_aborts_http_when_callback_returns_non_boolean_true(): void
+    {
+        $input = $this->createSampleAnalysisInput();
+        $invalidReturns = [
+            null,
+            false,
+            true,
+            [],
+            ['allowed' => false],
+            ['allowed' => 'true'],
+            ['allowed' => 'false'],
+            ['allowed' => 1],
+            ['allowed' => null],
+            ['reason_code' => 'CUSTOM_CODE'], // thiếu allowed
+        ];
+
+        foreach ($invalidReturns as $index => $returnVal) {
+            Http::fake();
+            $res = $this->service->analyzeCapability($input, function () use ($returnVal) {
+                return $returnVal;
+            });
+
+            $this->assertFalse($res['success'], "Failed for index {$index}");
+            $this->assertArrayHasKey('error', $res);
+            Http::assertNothingSent();
+        }
+    }
+
+    /**
+     * Test 33: analyzeCapability không gửi HTTP và trả QUOTA_UNAVAILABLE nếu callback phát sinh exception.
+     */
+    public function test_analyze_capability_aborts_http_when_callback_throws_exception(): void
+    {
+        $input = $this->createSampleAnalysisInput();
+        Http::fake();
+
+        $res = $this->service->analyzeCapability($input, function () {
+            throw new \RuntimeException('Database deadlock during quota reservation.');
+        });
+
+        $this->assertFalse($res['success']);
+        $this->assertEquals('QUOTA_UNAVAILABLE', $res['error']['code']);
+        Http::assertNothingSent();
+    }
+
+    /**
+     * Test 34: analyzeCapability không có callback vẫn gửi HTTP tương thích cách gọi BE-023.2.1.
+     */
+    public function test_analyze_capability_without_callback_remains_backward_compatible(): void
+    {
+        $input = $this->createSampleAnalysisInput();
+        $validAiResponseJson = json_encode([
+            'candidates' => [
+                [
+                    'finishReason' => 'STOP',
+                    'content' => [
+                        'parts' => [
+                            [
+                                'text' => json_encode($this->createValidAnalysisJson()),
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            '*' => Http::response($validAiResponseJson, 200),
+        ]);
+
+        $res = $this->service->analyzeCapability($input);
+
+        $this->assertTrue($res['success']);
+        Http::assertSentCount(1);
+    }
 }

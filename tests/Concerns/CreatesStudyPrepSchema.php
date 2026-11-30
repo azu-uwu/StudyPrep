@@ -176,5 +176,16 @@ trait CreatesStudyPrepSchema
             $table->text('description')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });
+
+        Schema::create('ai_analysis', function (Blueprint $table): void {
+            $table->id('analysis_id');
+            $table->unsignedBigInteger('attempt_id');
+            $table->unsignedTinyInteger('skill_id')->nullable();
+            $table->json('strengths')->nullable();
+            $table->json('weaknesses')->nullable();
+            $table->json('recommendations')->nullable();
+            $table->string('model_name', 100);
+            $table->timestamp('created_at')->useCurrent();
+        });
     }
 }

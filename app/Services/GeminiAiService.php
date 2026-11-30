@@ -291,8 +291,50 @@ class GeminiAiService
      *     metadata: array<string, mixed>
      * }
      */
-    public function analyzeCapability(array $analysisInput): array
+    /**
+     * @param  array<string, mixed>  $analysisInput  Dữ liệu tổng hợp từ AiAnalysisDataService
+     * @param  (callable(int, array<string, mixed>): (array<string, mixed>|bool))|null  $beforeSendCallback  Hook kiểm tra/giữ quota ngay trước khi gửi HTTP
+     */
+    public function analyzeCapability(array $analysisInput, ?callable $beforeSendCallback = null): array
     {
+        // 0. Kiểm tra cấu hình bắt buộc trước khi chuẩn bị payload (thiếu config không tính quota)
+        $apiKey = $this->getApiKey();
+        $targetModel = $this->getModel();
+
+        if ($apiKey === null || trim($apiKey) === '') {
+            return [
+                'success' => false,
+                'error' => [
+                    'code' => 'MISSING_CONFIG',
+                    'message' => 'Cấu hình Gemini API chưa đầy đủ: thiếu API Key (services.gemini.key).',
+                    'http_status' => null,
+                ],
+                'metadata' => [
+                    'model' => $targetModel,
+                    'http_status' => null,
+                    'error_code' => 'MISSING_CONFIG',
+                    'sent_question_ids' => [],
+                ],
+            ];
+        }
+
+        if ($targetModel === null || trim($targetModel) === '') {
+            return [
+                'success' => false,
+                'error' => [
+                    'code' => 'MISSING_CONFIG',
+                    'message' => 'Cấu hình Gemini API chưa đầy đủ: thiếu Model (services.gemini.model).',
+                    'http_status' => null,
+                ],
+                'metadata' => [
+                    'model' => null,
+                    'http_status' => null,
+                    'error_code' => 'MISSING_CONFIG',
+                    'sent_question_ids' => [],
+                ],
+            ];
+        }
+
         // 1. Chuẩn bị payload dữ liệu sạch (loại bỏ thông tin định danh/nội bộ không cần thiết, đồng bộ sample_summary ngay)
         $cleanPayload = $this->prepareAnalysisPayload($analysisInput);
 
@@ -301,9 +343,10 @@ class GeminiAiService
         $trimmedPayload = $this->trimPayloadToTokenBudget($cleanPayload, $maxTokens);
 
         // Nếu ngay cả khi loại bỏ toàn bộ câu mẫu mà payload tối thiểu vẫn vượt giới hạn -> trả lỗi an toàn
-        if ($this->estimatePayloadTokens($trimmedPayload) > $maxTokens) {
+        $finalEstimatedTokens = $this->estimatePayloadTokens($trimmedPayload);
+        if ($finalEstimatedTokens > $maxTokens) {
             $msg = 'Dữ liệu phân tích vượt quá giới hạn token đầu vào cho phép của hệ thống AI.';
-            $this->logSafeError('PAYLOAD_TOO_LARGE', $msg, null, $this->getModel(), 0);
+            $this->logSafeError('PAYLOAD_TOO_LARGE', $msg, null, $targetModel, 0);
 
             return [
                 'success' => false,
@@ -313,9 +356,10 @@ class GeminiAiService
                     'http_status' => null,
                 ],
                 'metadata' => [
-                    'model' => $this->getModel(),
+                    'model' => $targetModel,
                     'http_status' => null,
                     'error_code' => 'PAYLOAD_TOO_LARGE',
+                    'sent_question_ids' => [],
                 ],
             ];
         }
@@ -345,11 +389,76 @@ class GeminiAiService
             $generationConfig['responseSchema'] = $this->getResponseSchema();
         }
 
+        // 5.1. Thực hiện hook kiểm tra/giữ quota ngay trước thời điểm gửi HTTP request
+        if ($beforeSendCallback !== null) {
+            try {
+                $quotaDecision = $beforeSendCallback($finalEstimatedTokens, [
+                    'sent_question_ids' => $sentQuestionIds,
+                    'model' => $targetModel,
+                    'estimated_tokens' => $finalEstimatedTokens,
+                ]);
+            } catch (\Throwable) {
+                $this->logSafeError('QUOTA_UNAVAILABLE', 'Lỗi ngoại lệ khi thực thi callback kiểm tra hoặc giữ quota.', null, $targetModel, 0);
+
+                return [
+                    'success' => false,
+                    'error' => [
+                        'code' => 'QUOTA_UNAVAILABLE',
+                        'message' => 'Lỗi khi kiểm tra hoặc giữ quota AI trước khi gửi yêu cầu.',
+                        'http_status' => null,
+                    ],
+                    'metadata' => [
+                        'model' => $targetModel,
+                        'http_status' => null,
+                        'error_code' => 'QUOTA_UNAVAILABLE',
+                        'sent_question_ids' => $sentQuestionIds,
+                    ],
+                ];
+            }
+
+            $isAllowed = is_array($quotaDecision)
+                && array_key_exists('allowed', $quotaDecision)
+                && $quotaDecision['allowed'] === true;
+
+            if (! $isAllowed) {
+                $errorCode = 'QUOTA_UNAVAILABLE';
+                $errorMessage = 'Không đủ hạn mức quota AI để thực hiện yêu cầu.';
+
+                if (is_array($quotaDecision)) {
+                    if (! empty($quotaDecision['reason_code']) && is_string($quotaDecision['reason_code'])) {
+                        $errorCode = $quotaDecision['reason_code'];
+                    }
+                    if (! empty($quotaDecision['message']) && is_string($quotaDecision['message'])) {
+                        $errorMessage = $quotaDecision['message'];
+                    }
+                }
+
+                $this->logSafeError($errorCode, $errorMessage, null, $targetModel, 0);
+
+                return [
+                    'success' => false,
+                    'error' => [
+                        'code' => $errorCode,
+                        'message' => $errorMessage,
+                        'http_status' => null,
+                    ],
+                    'metadata' => [
+                        'model' => $targetModel,
+                        'http_status' => null,
+                        'error_code' => $errorCode,
+                        'sent_question_ids' => $sentQuestionIds,
+                        'quota' => is_array($quotaDecision) ? $quotaDecision : null,
+                    ],
+                ];
+            }
+        }
+
         // 6. Gửi request generateContent (duy nhất 1 request)
         $apiResult = $this->sendGenerateContent(
             $contents,
             $promptBundle['system_instruction'],
-            $generationConfig
+            $generationConfig,
+            $targetModel
         );
 
         if (! $apiResult['success']) {

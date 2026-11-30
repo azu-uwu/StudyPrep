@@ -63,9 +63,11 @@ return [
         'sample_limit_per_part' => 10,
         'sample_limit_total' => 70,
 
-        // Điều kiện cập nhật lần sau
-        'new_responses_for_update' => 50,
-        'cooldown_hours' => 24,
+        // Điều kiện cập nhật lần sau (BE-023.2.2)
+        'new_responses_for_update' => is_numeric(env('AI_ANALYSIS_MIN_NEW_RESPONSES')) ? max(1, (int) env('AI_ANALYSIS_MIN_NEW_RESPONSES')) : 50,
+        'cooldown_hours' => is_numeric(env('AI_ANALYSIS_COOLDOWN_HOURS')) ? max(0, (int) env('AI_ANALYSIS_COOLDOWN_HOURS')) : 24,
+        'daily_user_limit' => is_numeric(env('AI_ANALYSIS_DAILY_USER_LIMIT')) ? max(1, (int) env('AI_ANALYSIS_DAILY_USER_LIMIT')) : 3,
+        'lock_seconds' => is_numeric(env('AI_ANALYSIS_LOCK_SECONDS')) ? max(120, (int) env('AI_ANALYSIS_LOCK_SECONDS')) : 120,
 
         // Ngưỡng điểm yếu (M < 60)
         'weakness_threshold' => 60.0,
@@ -84,6 +86,32 @@ return [
         'max_input_tokens' => 30000,
         'chars_per_token' => 3.5,
         'use_response_schema' => true,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Gemini Quota Management (BE-023.2.2)
+    |--------------------------------------------------------------------------
+    |
+    | Cấu hình quản lý quota dùng chung: RPM, RPD, TPM theo từng project/model.
+    | Lưu ý: Các giá trị mặc định là ngân sách nội bộ bảo thủ, chưa phải hạn mức
+    | chính thức từ Google AI Studio.
+    |
+    */
+    'quota' => [
+        'project_id' => env('AI_GEMINI_QUOTA_PROJECT', 'studyprep'),
+        'models' => [
+            'gemini-3.5-flash-lite' => [
+                'rpm' => max(1, (int) env('AI_GEMINI_QUOTA_RPM', 2)),
+                'rpd' => max(1, (int) env('AI_GEMINI_QUOTA_RPD', 10)),
+                'tpm' => max(100, (int) env('AI_GEMINI_QUOTA_TPM', 60000)),
+            ],
+        ],
+        'default' => [
+            'rpm' => max(1, (int) env('AI_GEMINI_QUOTA_RPM', 2)),
+            'rpd' => max(1, (int) env('AI_GEMINI_QUOTA_RPD', 10)),
+            'tpm' => max(100, (int) env('AI_GEMINI_QUOTA_TPM', 60000)),
+        ],
     ],
 
     /*

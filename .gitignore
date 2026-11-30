@@ -2,6 +2,7 @@
 .specify/
 /_laravel
 /docs/backend-tasks.md
+/docs/bao-cao/
 
 # ignore của laravel
 *.log

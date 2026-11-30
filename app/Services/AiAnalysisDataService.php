@@ -132,7 +132,31 @@ class AiAnalysisDataService
      *     }>
      * }
      */
+    /**
+     * Tổng hợp toàn bộ dữ liệu người dùng và tạo JSON đầu vào chuẩn theo hợp đồng đặc tả BE-023.
+     */
     public function buildAnalysisInput(int $userId, ?Carbon $cutoffAt = null): array
+    {
+        return $this->buildAnalysisInputWithMetadata($userId, $cutoffAt)['input'];
+    }
+
+    /**
+     * Tổng hợp dữ liệu đầu vào chuẩn kèm metadata nội bộ để phục vụ theo dõi dữ liệu mới và so sánh snapshot (BE-023.2.2).
+     *
+     * @return array{
+     *     input: array<string, mixed>,
+     *     internal_metadata: array{
+     *         included_attempt_ids: list<int>,
+     *         mock_test_attempt_ids: list<int>,
+     *         response_pair_keys: list<string>,
+     *         total_responses: int,
+     *         data_fingerprint: string,
+     *         anchor_attempt_id: ?int,
+     *         data_cutoff_at: string
+     *     }
+     * }
+     */
+    public function buildAnalysisInputWithMetadata(int $userId, ?Carbon $cutoffAt = null): array
     {
         $cutoff = $cutoffAt ?? now();
 
@@ -373,7 +397,33 @@ class AiAnalysisDataService
         // 10. Tạo fingerprint dữ liệu đầu vào ổn định
         $fingerprint = $this->generateDataFingerprint($processedResponses);
 
-        return [
+        // 11. Chuẩn bị metadata nội bộ phục vụ theo dõi dữ liệu mới và so sánh snapshot
+        $mockTestAttemptIds = [];
+        $responsePairKeys = [];
+
+        foreach ($processedResponses as $resp) {
+            $attId = (int) $resp['attempt_id'];
+            $qid = (int) $resp['question_id'];
+            $st = strtoupper((string) $resp['session_type']);
+
+            if (in_array($st, [TestAttempt::SESSION_TYPE_PRACTICE_PART, TestAttempt::SESSION_TYPE_FULL_TEST], true)) {
+                $mockTestAttemptIds[$attId] = true;
+            }
+
+            $responsePairKeys[] = "{$attId}_{$qid}";
+        }
+
+        $internalMetadata = [
+            'included_attempt_ids' => array_values(array_map('intval', $attemptIds)),
+            'mock_test_attempt_ids' => array_values(array_map('intval', array_keys($mockTestAttemptIds))),
+            'response_pair_keys' => array_values(array_unique($responsePairKeys)),
+            'total_responses' => count($processedResponses),
+            'data_fingerprint' => $fingerprint,
+            'anchor_attempt_id' => $anchorAttemptId,
+            'data_cutoff_at' => $cutoff->toIso8601String(),
+        ];
+
+        $analysisInput = [
             'schema_version' => (string) config('ai_analysis.schema_version', '1.0'),
             'analysis_scope' => (string) config('ai_analysis.analysis_scope', 'CUMULATIVE_LR'),
             'metadata' => [
@@ -396,6 +446,11 @@ class AiAnalysisDataService
             'parts' => $partsOutput,
             'question_sets' => $questionSets,
             'sample_questions' => $sampleQuestions,
+        ];
+
+        return [
+            'input' => $analysisInput,
+            'internal_metadata' => $internalMetadata,
         ];
     }
 

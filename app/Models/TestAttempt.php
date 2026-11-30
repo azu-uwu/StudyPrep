@@ -88,4 +88,12 @@ class TestAttempt extends Model
     {
         return $this->hasMany(AttemptResponse::class, 'attempt_id', 'attempt_id');
     }
+
+    /**
+     * @return HasMany<AiAnalysis, $this>
+     */
+    public function aiAnalyses(): HasMany
+    {
+        return $this->hasMany(AiAnalysis::class, 'attempt_id', 'attempt_id');
+    }
 }
