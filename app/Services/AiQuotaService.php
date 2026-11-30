@@ -121,6 +121,8 @@ class AiQuotaService
 
             return [
                 'allowed' => false,
+                'reason_code' => 'CACHE_READ_ERROR',
+                'message' => 'Lỗi đọc bộ nhớ tạm quota người dùng.',
                 'limit' => $limit,
                 'used' => 0,
                 'remaining' => 0,
@@ -368,6 +370,9 @@ class AiQuotaService
 
             try {
                 if ($userQuota['limit'] !== null) {
+                    if (! $this->isLockOwned($lock)) {
+                        throw new \RuntimeException('Lost quota lock before writing user quota cache.');
+                    }
                     $putUser = Cache::put($userKey, $newUserUsed, $endOfDay);
                     if (! $putUser) {
                         throw new \RuntimeException('Failed to write user quota cache.');
@@ -375,18 +380,27 @@ class AiQuotaService
                     $writtenRecords[] = ['key' => $userKey, 'old' => $oldUserUsed, 'ttl' => $endOfDay];
                 }
 
+                if (! $this->isLockOwned($lock)) {
+                    throw new \RuntimeException('Lost quota lock before writing RPM quota cache.');
+                }
                 $putRpm = Cache::put($rpmKey, $newRpmUsed, $now->copy()->addSeconds(65));
                 if (! $putRpm) {
                     throw new \RuntimeException('Failed to write RPM quota cache.');
                 }
                 $writtenRecords[] = ['key' => $rpmKey, 'old' => $oldRpmUsed, 'ttl' => $now->copy()->addSeconds(65)];
 
+                if (! $this->isLockOwned($lock)) {
+                    throw new \RuntimeException('Lost quota lock before writing RPD quota cache.');
+                }
                 $putRpd = Cache::put($rpdKey, $newRpdUsed, $endOfDay);
                 if (! $putRpd) {
                     throw new \RuntimeException('Failed to write RPD quota cache.');
                 }
                 $writtenRecords[] = ['key' => $rpdKey, 'old' => $oldRpdUsed, 'ttl' => $endOfDay];
 
+                if (! $this->isLockOwned($lock)) {
+                    throw new \RuntimeException('Lost quota lock before writing TPM quota cache.');
+                }
                 $putTpm = Cache::put($tpmKey, $newTpmUsed, $now->copy()->addSeconds(65));
                 if (! $putTpm) {
                     throw new \RuntimeException('Failed to write TPM quota cache.');

@@ -50,6 +50,14 @@ class AiAnalysisService
 
     public const STATUS_SNAPSHOT_UNAVAILABLE = 'SNAPSHOT_UNAVAILABLE';
 
+    public const STATUS_ANALYSIS_VALIDATION_FAILED = 'ANALYSIS_VALIDATION_FAILED';
+
+    public const STATUS_INVALID_ANALYSIS_HANDOFF = 'INVALID_ANALYSIS_HANDOFF';
+
+    public const STATUS_INVALID_ANCHOR_ATTEMPT = 'INVALID_ANCHOR_ATTEMPT';
+
+    public const STATUS_ANALYSIS_SAVE_FAILED = 'ANALYSIS_SAVE_FAILED';
+
     public function __construct(
         protected AiAnalysisDataService $dataService,
         protected GeminiAiService $geminiService,
@@ -331,10 +339,18 @@ class AiAnalysisService
 
             // Kiểm tra Quota người dùng
             if (! $userQuota['allowed']) {
+                $isCacheReadError = ($userQuota['reason_code'] ?? null) === 'CACHE_READ_ERROR';
+                $reasonCode = $isCacheReadError
+                    ? self::STATUS_QUOTA_UNAVAILABLE
+                    : self::STATUS_USER_DAILY_LIMIT_EXCEEDED;
+                $message = $isCacheReadError
+                    ? 'Dịch vụ cache tạm thời không khả dụng khi kiểm tra quota người dùng.'
+                    : 'Đã đạt giới hạn số lần phân tích AI trong ngày (tối đa '.$userQuota['limit'].' lần/ngày).';
+
                 return $this->buildEligibilityResult(
                     eligible: false,
-                    reasonCode: self::STATUS_USER_DAILY_LIMIT_EXCEEDED,
-                    message: 'Đã đạt giới hạn số lần phân tích AI trong ngày (tối đa '.$userQuota['limit'].' lần/ngày).',
+                    reasonCode: $reasonCode,
+                    message: $message,
                     isFirstAnalysis: true,
                     lastAnalysisAt: null,
                     nextAnalysisAt: null,
@@ -343,7 +359,7 @@ class AiAnalysisService
                     newQuestionResponses: $input['overview']['total_question_responses'] ?? 0,
                     requiredNewResponses: 0,
                     fingerprintChanged: true,
-                    dailyUserRemaining: 0,
+                    dailyUserRemaining: $isCacheReadError ? null : 0,
                     retryAfterSeconds: $userQuota['retry_after_seconds']
                 );
             }
@@ -510,10 +526,18 @@ class AiAnalysisService
 
         // 5. Kiểm tra Quota người dùng
         if (! $userQuota['allowed']) {
+            $isCacheReadError = ($userQuota['reason_code'] ?? null) === 'CACHE_READ_ERROR';
+            $reasonCode = $isCacheReadError
+                ? self::STATUS_QUOTA_UNAVAILABLE
+                : self::STATUS_USER_DAILY_LIMIT_EXCEEDED;
+            $message = $isCacheReadError
+                ? 'Dịch vụ cache tạm thời không khả dụng khi kiểm tra quota người dùng.'
+                : 'Đã đạt giới hạn số lần phân tích AI trong ngày (tối đa '.$userQuota['limit'].' lần/ngày).';
+
             return $this->buildEligibilityResult(
                 eligible: false,
-                reasonCode: self::STATUS_USER_DAILY_LIMIT_EXCEEDED,
-                message: 'Đã đạt giới hạn số lần phân tích AI trong ngày (tối đa '.$userQuota['limit'].' lần/ngày).',
+                reasonCode: $reasonCode,
+                message: $message,
                 isFirstAnalysis: false,
                 lastAnalysisAt: $lastAnalysisAt->toIso8601String(),
                 nextAnalysisAt: $nextAnalysisAt->toIso8601String(),
@@ -522,7 +546,7 @@ class AiAnalysisService
                 newQuestionResponses: $newResponseCount,
                 requiredNewResponses: $requiredNewResponses,
                 fingerprintChanged: true,
-                dailyUserRemaining: 0,
+                dailyUserRemaining: $isCacheReadError ? null : 0,
                 retryAfterSeconds: $userQuota['retry_after_seconds']
             );
         }
@@ -849,7 +873,9 @@ class AiAnalysisService
                 }
 
                 try {
-                    $callbackResult = $postProcessCallback($preparedHandoff);
+                    $lockVerifier = fn (): bool => $this->isLockOwned($lock);
+                    $preparedHandoff['lock_verifier'] = $lockVerifier;
+                    $callbackResult = $postProcessCallback($preparedHandoff, $lockVerifier);
                 } catch (\Throwable $e) {
                     Log::warning('AiAnalysisService: postProcessCallback threw an exception.');
 
@@ -896,6 +922,12 @@ class AiAnalysisService
 
                 if (is_array($callbackResult)) {
                     $preparedHandoff['callback_result'] = $callbackResult;
+                    if (isset($callbackResult['analysis_id'])) {
+                        $preparedHandoff['analysis_id'] = $callbackResult['analysis_id'];
+                    }
+                    if (isset($callbackResult['snapshot'])) {
+                        $preparedHandoff['snapshot'] = $callbackResult['snapshot'];
+                    }
                 }
             }
 
@@ -909,6 +941,25 @@ class AiAnalysisService
                 }
             }
         }
+    }
+
+    /**
+     * Thực hiện toàn bộ quy trình phân tích và lưu trữ năng lực AI:
+     * - Điều phối dữ liệu, lock, quota và gọi Gemini API qua orchestrateAnalysis().
+     * - Tích hợp postProcessCallback với AiAnalysisResultService để validate nghiệp vụ chuyên sâu,
+     *   xếp hạng điểm yếu bằng Backend và ghi snapshot vào bảng ai_analysis trong một giao dịch an toàn.
+     *
+     * @return array<string, mixed>
+     */
+    public function analyzeAndSave(int $userId): array
+    {
+        $resultService = app(AiAnalysisResultService::class);
+
+        return $this->orchestrateAnalysis($userId, function (array $handoff, ?callable $lockVerifier = null) use ($userId, $resultService) {
+            $verifier = $lockVerifier ?? ($handoff['lock_verifier'] ?? null);
+
+            return $resultService->saveAnalysisSnapshot($userId, $handoff, $verifier);
+        });
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Services\AiAnalysisDataService;
+use App\Services\AiAnalysisResultValidator;
 use App\Services\AiAnalysisService;
 use App\Services\AiQuotaService;
 use App\Services\GeminiAiService;
@@ -1669,5 +1670,133 @@ class AiAnalysisServiceTest extends TestCase
         $this->assertTrue($eligibility['eligible']);
         $this->assertSame(AiAnalysisService::STATUS_ELIGIBLE_FIRST_ANALYSIS, $eligibility['reason_code']);
         $this->assertTrue($eligibility['is_first_analysis']);
+    }
+
+    public function test_analyze_and_save_full_pipeline_success(): void
+    {
+        $questions = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
+        }
+        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+
+        $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
+
+        $this->geminiService->shouldReceive('analyzeCapability')
+            ->once()
+            ->andReturnUsing(function ($input, $beforeSendCallback) use ($qIds) {
+                // Thực thi hook giữ quota
+                $quotaRes = $beforeSendCallback(500, [
+                    'model' => 'gemini-3.5-flash-lite',
+                    'sent_question_ids' => $qIds,
+                ]);
+
+                return [
+                    'success' => true,
+                    'data' => [
+                        'schema_version' => '1.0',
+                        'summary' => 'Cần cải thiện giới từ Part 5.',
+                        'strengths' => [],
+                        'part_insights' => [
+                            [
+                                'part' => 5,
+                                'analysis_level' => 'DETAILED',
+                                'comment' => 'Sai câu giới từ.',
+                            ],
+                        ],
+                        'weak_points' => [
+                            [
+                                'skill_code' => 'READING',
+                                'part' => 5,
+                                'weakness_code' => 'P5_PREPOSITION',
+                                'title' => 'Giới từ',
+                                'reason' => 'Sai câu giới từ.',
+                                'analysis_level' => 'DETAILED',
+                                'evidence_question_ids' => [$qIds[0], $qIds[1]],
+                                'confidence' => 'HIGH',
+                            ],
+                        ],
+                        'recommendations' => [
+                            [
+                                'skill_code' => 'READING',
+                                'part' => 5,
+                                'weakness_code' => 'P5_PREPOSITION',
+                                'suggestion' => 'Luyện thêm giới từ.',
+                                'recommended_count' => 15,
+                            ],
+                        ],
+                    ],
+                    'sent_question_ids' => $qIds,
+                    'metadata' => [
+                        'model' => 'gemini-3.5-flash-lite',
+                        'quota' => $quotaRes,
+                    ],
+                ];
+            });
+
+        $res = $this->service->analyzeAndSave($this->user1->user_id);
+
+        $this->assertTrue($res['success']);
+        $this->assertSame(AiAnalysisService::STATUS_ANALYSIS_COMPLETED, $res['reason_code']);
+        $this->assertNotNull($res['analysis_id']);
+        $this->assertSame(1, AiAnalysis::count());
+
+        $saved = AiAnalysis::find($res['analysis_id']);
+        $this->assertSame($attempt->attempt_id, $saved->attempt_id);
+        $this->assertSame('CUMULATIVE_LR', $saved->weaknesses['analysis_scope']);
+
+        // Sau khi lưu thành công, cooldown lập tức có hiệu lực
+        $eligibility = $this->service->checkEligibility($this->user1->user_id);
+        $this->assertFalse($eligibility['eligible']);
+        $this->assertSame(AiAnalysisService::STATUS_COOLDOWN_ACTIVE, $eligibility['reason_code']);
+    }
+
+    public function test_analyze_and_save_validation_failure_does_not_save_nor_trigger_cooldown(): void
+    {
+        $questions = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
+        }
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+
+        $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
+
+        $this->geminiService->shouldReceive('analyzeCapability')
+            ->once()
+            ->andReturnUsing(function ($input, $beforeSendCallback) use ($qIds) {
+                $quotaRes = $beforeSendCallback(500, [
+                    'model' => 'gemini-3.5-flash-lite',
+                    'sent_question_ids' => $qIds,
+                ]);
+
+                return [
+                    'success' => true,
+                    // Giả lập AI trả schema_version không hợp lệ
+                    'data' => [
+                        'schema_version' => '99.0',
+                        'summary' => 'Invalid schema',
+                        'strengths' => [],
+                        'part_insights' => [],
+                        'weak_points' => [],
+                        'recommendations' => [],
+                    ],
+                    'sent_question_ids' => $qIds,
+                    'metadata' => [
+                        'model' => 'gemini-3.5-flash-lite',
+                        'quota' => $quotaRes,
+                    ],
+                ];
+            });
+
+        $res = $this->service->analyzeAndSave($this->user1->user_id);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(AiAnalysisResultValidator::STATUS_INVALID_HANDOFF, $res['reason_code']);
+        $this->assertSame(0, AiAnalysis::count());
+
+        // Cooldown không bị kích hoạt vì chưa có snapshot thành công nào được lưu
+        $eligibility = $this->service->checkEligibility($this->user1->user_id);
+        $this->assertTrue($eligibility['eligible']);
+        $this->assertSame(AiAnalysisService::STATUS_ELIGIBLE_FIRST_ANALYSIS, $eligibility['reason_code']);
     }
 }
