@@ -67,8 +67,17 @@ class AiAnalysisResultValidator
             ];
         }
 
-        // Kiểm tra danh sách Parts trong analysis_input: đúng 7 Part, không trùng lặp
+        // Kiểm tra danh sách Parts trong analysis_input: bắt buộc đúng 7 Part, đủ từ 1 đến 7, không thiếu, không trùng
+        if (count($input['parts']) !== 7) {
+            return [
+                'valid' => false,
+                'reason_code' => self::STATUS_INVALID_HANDOFF,
+                'message' => 'analysis_input.parts phải có đúng 7 Part (Part 1 đến 7).',
+            ];
+        }
+
         $partNumbers = [];
+        $validConfidenceCodes = ['NO_DATA', 'INSUFFICIENT', 'LOW', 'MEDIUM', 'HIGH'];
         foreach ($input['parts'] as $p) {
             if (! isset($p['part']) || ! is_int($p['part']) || $p['part'] < 1 || $p['part'] > 7) {
                 return [
@@ -85,6 +94,68 @@ class AiAnalysisResultValidator
                 ];
             }
             $partNumbers[] = $p['part'];
+
+            // Kiểm tra các trường thống kê bắt buộc
+            $requiredStatInts = ['total_responses', 'unique_questions', 'correct', 'wrong', 'unanswered'];
+            foreach ($requiredStatInts as $statKey) {
+                if (! isset($p[$statKey]) || ! is_int($p[$statKey]) || $p[$statKey] < 0) {
+                    return [
+                        'valid' => false,
+                        'reason_code' => self::STATUS_INVALID_HANDOFF,
+                        'message' => "Trường thống kê '{$statKey}' của Part {$p['part']} không phải số nguyên không âm hợp lệ.",
+                    ];
+                }
+            }
+
+            // Kiểm tra mastery (0..100 hoặc null)
+            $mastery = $p['mastery'] ?? null;
+            if ($mastery !== null && (! is_numeric($mastery) || (float) $mastery < 0.0 || (float) $mastery > 100.0)) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "Độ thành thạo (mastery) của Part {$p['part']} không hợp lệ (phải từ 0 đến 100 hoặc null).",
+                ];
+            }
+
+            // Kiểm tra skill_code khớp với Part
+            $expectedSkill = $this->getExpectedSkillForPart($p['part']);
+            if (($p['skill_code'] ?? null) !== $expectedSkill) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "skill_code của Part {$p['part']} không khớp với phạm vi {$expectedSkill}.",
+                ];
+            }
+
+            // Kiểm tra confidence
+            $conf = $p['confidence'] ?? null;
+            if (! is_string($conf) || ! in_array($conf, $validConfidenceCodes, true)) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "Độ tin cậy (confidence) của Part {$p['part']} không hợp lệ.",
+                ];
+            }
+
+            // Part thiếu dữ liệu không được gán mastery bằng số
+            if (in_array($conf, ['NO_DATA', 'INSUFFICIENT'], true) && $mastery !== null) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "Part {$p['part']} có confidence {$conf} thì mastery phải là null, không được gán giá trị số.",
+                ];
+            }
+        }
+
+        // Đảm bảo đủ tất cả các Part 1..7
+        for ($chkPart = 1; $chkPart <= 7; $chkPart++) {
+            if (! in_array($chkPart, $partNumbers, true)) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "analysis_input bị thiếu Part {$chkPart}.",
+                ];
+            }
         }
 
         // 3. Kiểm tra internal_metadata
@@ -107,6 +178,26 @@ class AiAnalysisResultValidator
             ];
         }
 
+        foreach ($internal['mock_test_attempt_ids'] as $mId) {
+            if (! is_int($mId) || $mId <= 0) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => 'mock_test_attempt_ids chứa phần tử không phải số nguyên dương hợp lệ.',
+                ];
+            }
+        }
+
+        foreach ($internal['response_pair_keys'] as $pairKey) {
+            if (! is_string($pairKey) || preg_match('/^[1-9]\d*_[1-9]\d*$/', $pairKey) !== 1) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => 'response_pair_keys chứa phần tử không đúng định dạng attempt_id_question_id.',
+                ];
+            }
+        }
+
         // 4. Kiểm tra snapshot_metadata
         if (! isset($handoff['snapshot_metadata']) || ! is_array($handoff['snapshot_metadata'])) {
             return [
@@ -117,14 +208,31 @@ class AiAnalysisResultValidator
         }
 
         $snapMeta = $handoff['snapshot_metadata'];
-        if (! array_key_exists('anchor_attempt_id', $snapMeta)
-            || ! isset($snapMeta['data_cutoff_at'])
-            || ! isset($snapMeta['data_fingerprint']) || ! is_string($snapMeta['data_fingerprint'])
+        $inputAnchor = $input['metadata']['anchor_attempt_id'] ?? null;
+        $snapAnchor = $snapMeta['anchor_attempt_id'] ?? null;
+
+        if (! is_int($snapAnchor) || $snapAnchor <= 0 || $snapAnchor !== $inputAnchor) {
+            return [
+                'valid' => false,
+                'reason_code' => self::STATUS_INVALID_HANDOFF,
+                'message' => 'anchor_attempt_id trong snapshot_metadata không hợp lệ hoặc không nhất quán với analysis_input.',
+            ];
+        }
+
+        if (! isset($snapMeta['data_cutoff_at']) || $snapMeta['data_cutoff_at'] !== ($input['metadata']['data_cutoff_at'] ?? null)) {
+            return [
+                'valid' => false,
+                'reason_code' => self::STATUS_INVALID_HANDOFF,
+                'message' => 'data_cutoff_at trong snapshot_metadata không nhất quán với analysis_input.',
+            ];
+        }
+
+        if (! isset($snapMeta['data_fingerprint']) || ! is_string($snapMeta['data_fingerprint'])
             || ! isset($snapMeta['model_name']) || ! is_string($snapMeta['model_name']) || trim($snapMeta['model_name']) === '') {
             return [
                 'valid' => false,
                 'reason_code' => self::STATUS_INVALID_HANDOFF,
-                'message' => 'snapshot_metadata thiếu anchor_attempt_id, data_cutoff_at, data_fingerprint hoặc model_name.',
+                'message' => 'snapshot_metadata thiếu data_fingerprint hoặc model_name không hợp lệ.',
             ];
         }
 
@@ -152,12 +260,29 @@ class AiAnalysisResultValidator
             ];
         }
 
-        foreach ($handoff['sent_question_ids'] as $qid) {
+        $sentQids = $handoff['sent_question_ids'];
+        if (count($sentQids) !== count(array_unique($sentQids))) {
+            return [
+                'valid' => false,
+                'reason_code' => self::STATUS_INVALID_HANDOFF,
+                'message' => 'sent_question_ids chứa các ID bị trùng lặp.',
+            ];
+        }
+
+        $sampleQids = array_flip(array_column($input['sample_questions'] ?? [], 'question_id'));
+        foreach ($sentQids as $qid) {
             if (! is_int($qid) || $qid <= 0) {
                 return [
                     'valid' => false,
                     'reason_code' => self::STATUS_INVALID_HANDOFF,
                     'message' => 'sent_question_ids chứa phần tử không phải số nguyên dương hợp lệ.',
+                ];
+            }
+            if (! isset($sampleQids[$qid])) {
+                return [
+                    'valid' => false,
+                    'reason_code' => self::STATUS_INVALID_HANDOFF,
+                    'message' => "sent_question_ids chứa question_id {$qid} không tồn tại trong sample_questions.",
                 ];
             }
         }
@@ -179,13 +304,7 @@ class AiAnalysisResultValidator
     }
 
     /**
-     * Thực hiện kiểm tra nghiệp vụ chuyên sâu toàn bộ kết quả phân tích AI:
-     * - Tính hợp lệ của Part (1..7) và Skill (LISTENING: 1..4, READING: 5..7).
-     * - Điều kiện dữ liệu của Part (không đánh giá điểm yếu khi thiếu dữ liệu hoặc mastery >= 60).
-     * - Danh mục weakness_code chuẩn từ config.
-     * - Bằng chứng câu hỏi từ tập sent_question_ids thực tế.
-     * - Phân biệt DETAILED và GENERAL (hạ cấp an toàn khi thiếu bằng chứng).
-     * - Chuẩn hóa điểm mạnh, nhận xét và khuyến nghị.
+     * Thực hiện kiểm tra nghiệp vụ chuyên sâu toàn bộ kết quả phân tích AI.
      *
      * @param  array<string, mixed>  $handoff
      * @return array{
@@ -241,6 +360,7 @@ class AiAnalysisResultValidator
         $auditLog = [
             'downgraded_weak_points' => [],
             'rejected_weak_points' => [],
+            'backend_added_weak_points' => [],
             'rejected_strengths' => [],
             'rejected_recommendations' => [],
         ];
@@ -250,16 +370,11 @@ class AiAnalysisResultValidator
             $aiResult['strengths'] ?? [],
             $partsByNumber,
             $allowedQuestions,
+            $weaknessThreshold,
             $auditLog
         );
 
-        // 5. Validate Part Insights
-        $validatedPartInsights = $this->validatePartInsights(
-            $aiResult['part_insights'] ?? [],
-            $partsByNumber
-        );
-
-        // 6. Validate Weak Points
+        // 5. Validate Weak Points (chạy trước part_insights để đối chiếu nhận định chi tiết và hạ cấp)
         $validatedWeakPoints = $this->validateWeakPoints(
             $aiResult['weak_points'] ?? [],
             $partsByNumber,
@@ -269,7 +384,15 @@ class AiAnalysisResultValidator
             $auditLog
         );
 
-        // 7. Validate Recommendations
+        // 6. Validate Part Insights (đối chiếu với weak_points đã xác thực và số liệu Backend)
+        $validatedPartInsights = $this->validatePartInsights(
+            $aiResult['part_insights'] ?? [],
+            $partsByNumber,
+            $validatedWeakPoints,
+            $weaknessThreshold
+        );
+
+        // 7. Validate Recommendations (đồng bộ với weak_points cuối cùng)
         $validatedRecommendations = $this->validateRecommendations(
             $aiResult['recommendations'] ?? [],
             $validatedWeakPoints,
@@ -278,11 +401,12 @@ class AiAnalysisResultValidator
             $auditLog
         );
 
-        // 8. Validate & Chuẩn hóa Summary
-        $summary = $this->sanitizeText($aiResult['summary'] ?? null);
-        if ($summary === null || trim($summary) === '') {
-            $summary = 'Tổng quan năng lực TOEIC Listening và Reading dựa trên kết quả luyện tập và thi thử gần nhất.';
-        }
+        // 8. Chuẩn hóa Summary dựa trên số liệu Backend an toàn
+        $summary = $this->buildSafeSummary(
+            $aiResult['summary'] ?? null,
+            $partsByNumber,
+            $weaknessThreshold
+        );
 
         return [
             'valid' => true,
@@ -327,6 +451,7 @@ class AiAnalysisResultValidator
         array $rawStrengths,
         array $partsByNumber,
         array $allowedQuestions,
+        float $weaknessThreshold,
         array &$auditLog
     ): array {
         $validated = [];
@@ -363,14 +488,26 @@ class AiAnalysisResultValidator
                 continue;
             }
 
-            // Validate bằng chứng câu hỏi (phải đúng trong tập đã gửi và là câu trả lời đúng)
+            // Phần bổ sung Section 7: Part có mastery < threshold (yếu) không được công nhận là điểm mạnh tổng thể
+            if ((float) $partData['mastery'] < $weaknessThreshold) {
+                $auditLog['rejected_strengths'][] = [
+                    'item' => $item,
+                    'reason' => "Part {$part} có mastery = {$partData['mastery']} < {$weaknessThreshold}, không thể công nhận là điểm mạnh.",
+                ];
+
+                continue;
+            }
+
+            // Validate bằng chứng câu hỏi (phải đúng trong tập đã gửi và là câu trả lời đúng, không bỏ trống)
             $rawEvidence = $item['evidence_question_ids'] ?? [];
             $validEvidenceIds = [];
             if (is_array($rawEvidence)) {
                 foreach ($rawEvidence as $qid) {
                     if (is_int($qid) && isset($allowedQuestions[$qid])) {
                         $q = $allowedQuestions[$qid];
-                        if (($q['part'] ?? null) === $part && ($q['is_correct'] ?? false) === true) {
+                        if (($q['part'] ?? null) === $part
+                            && ($q['is_correct'] ?? false) === true
+                            && ($q['unanswered'] ?? false) === false) {
                             $validEvidenceIds[] = $qid;
                         }
                     }
@@ -378,11 +515,21 @@ class AiAnalysisResultValidator
             }
             $validEvidenceIds = array_values(array_unique($validEvidenceIds));
 
+            // Nếu không có bằng chứng câu trả lời đúng hợp lệ, loại bỏ nhận định điểm mạnh chi tiết
+            if (empty($validEvidenceIds)) {
+                $auditLog['rejected_strengths'][] = [
+                    'item' => $item,
+                    'reason' => "Nhận định điểm mạnh Part {$part} không có bằng chứng câu trả lời đúng hợp lệ.",
+                ];
+
+                continue;
+            }
+
             $validated[] = [
                 'skill_code' => $expectedSkill,
                 'part' => $part,
                 'title' => $title ?? "Điểm mạnh Part {$part}",
-                'description' => $description ?? "Nắm vững kỹ năng ở Part {$part}.",
+                'description' => $description ?? "Có kết quả làm bài tốt ở các câu hỏi thực hành của Part {$part}.",
                 'evidence_question_ids' => $validEvidenceIds,
             ];
         }
@@ -391,14 +538,31 @@ class AiAnalysisResultValidator
     }
 
     /**
-     * Validate danh sách part_insights.
+     * Validate danh sách part_insights dựa trên số liệu Backend và weak_points đã xác thực.
      *
      * @param  list<array<string, mixed>>  $rawInsights
      * @param  array<int, array<string, mixed>>  $partsByNumber
+     * @param  list<array<string, mixed>>  $validatedWeakPoints
      * @return list<array<string, mixed>>
      */
-    protected function validatePartInsights(array $rawInsights, array $partsByNumber): array
-    {
+    protected function validatePartInsights(
+        array $rawInsights,
+        array $partsByNumber,
+        array $validatedWeakPoints,
+        float $weaknessThreshold
+    ): array {
+        // Ánh xạ điểm yếu theo Part (ưu tiên điểm yếu DETAILED nếu có)
+        $weakPointsByPart = [];
+        foreach ($validatedWeakPoints as $wp) {
+            $p = $wp['part'] ?? null;
+            if (! is_int($p)) {
+                continue;
+            }
+            if (! isset($weakPointsByPart[$p]) || ($wp['analysis_level'] ?? '') === 'DETAILED') {
+                $weakPointsByPart[$p] = $wp;
+            }
+        }
+
         $validated = [];
         $seenParts = [];
 
@@ -412,7 +576,6 @@ class AiAnalysisResultValidator
                 continue;
             }
 
-            // Tránh nhận xét trùng lặp trên cùng Part
             if (isset($seenParts[$part])) {
                 continue;
             }
@@ -422,26 +585,55 @@ class AiAnalysisResultValidator
                 continue;
             }
 
-            $level = in_array($item['analysis_level'] ?? null, ['DETAILED', 'GENERAL'], true)
-                ? $item['analysis_level']
-                : 'GENERAL';
+            $seenParts[$part] = true;
+            $mastery = $partData['mastery'] !== null ? (float) $partData['mastery'] : null;
 
-            $comment = $this->sanitizeText($item['comment'] ?? null);
-            if ($comment === null || trim($comment) === '') {
+            // 1. Part chưa đủ dữ liệu hoặc không có điểm số: thông báo trung tính chưa đủ dữ liệu
+            if ($mastery === null || in_array($partData['confidence'], ['NO_DATA', 'INSUFFICIENT'], true)) {
+                $validated[] = [
+                    'part' => $part,
+                    'analysis_level' => 'GENERAL',
+                    'comment' => "Part {$part} chưa đủ dữ liệu câu hỏi để đánh giá chi tiết.",
+                ];
+
                 continue;
             }
 
-            // Nếu Part thiếu dữ liệu, đảm bảo nhận xét không khẳng định năng lực mâu thuẫn
-            if (in_array($partData['confidence'], ['NO_DATA', 'INSUFFICIENT'], true)) {
-                $comment = "Part {$part} chưa đủ dữ liệu câu hỏi để đánh giá chi tiết.";
-                $level = 'GENERAL';
+            // 2. Part có mastery dưới 60: nhận xét cần củng cố hoặc cải thiện
+            if ($mastery < $weaknessThreshold) {
+                $wp = $weakPointsByPart[$part] ?? null;
+                // Nếu có điểm yếu đại diện DETAILED đã vượt qua validate và không bị hạ cấp
+                if ($wp !== null && ($wp['analysis_level'] ?? '') === 'DETAILED') {
+                    $wpTitle = $wp['title'] ?? 'kỹ năng làm bài';
+                    $validated[] = [
+                        'part' => $part,
+                        'analysis_level' => 'DETAILED',
+                        'comment' => "Part {$part} gặp khó khăn ở dạng kiến thức {$wpTitle} (độ thành thạo {$mastery}%), cần tập trung cải thiện.",
+                    ];
+                } else {
+                    // Nếu là GENERAL, bị hạ cấp, hoặc không có điểm yếu chi tiết xác thực
+                    $validated[] = [
+                        'part' => $part,
+                        'analysis_level' => 'GENERAL',
+                        'comment' => "Part {$part} có kết quả còn thấp (độ thành thạo {$mastery}%), cần củng cố kỹ năng làm bài.",
+                    ];
+                }
+
+                continue;
             }
 
-            $seenParts[$part] = true;
+            // 3. Part có mastery từ 60 trở lên: nhận xét trung tính theo mastery_level thực tế
+            $masteryLevel = $partData['mastery_level'] ?? '';
+            $levelLabel = match ($masteryLevel) {
+                'EXCELLENT', 'Xuất sắc' => 'Tốt',
+                'GOOD', 'Khá' => 'Khá',
+                default => 'Trung bình',
+            };
+
             $validated[] = [
                 'part' => $part,
-                'analysis_level' => $level,
-                'comment' => $comment,
+                'analysis_level' => 'GENERAL',
+                'comment' => "Part {$part} đạt mức độ thành thạo {$levelLabel} (độ thành thạo {$mastery}%).",
             ];
         }
 
@@ -449,7 +641,7 @@ class AiAnalysisResultValidator
     }
 
     /**
-     * Validate danh sách weak_points.
+     * Validate danh sách weak_points và bổ sung GENERAL cho các Part yếu bị AI bỏ sót (Section 4).
      *
      * @param  list<array<string, mixed>>  $rawWeakPoints
      * @param  array<int, array<string, mixed>>  $partsByNumber
@@ -501,7 +693,7 @@ class AiAnalysisResultValidator
             }
 
             // 4. Kiểm tra ngưỡng độ thành thạo (chỉ Part có mastery < threshold mới là ứng viên điểm yếu)
-            if ($partData['mastery'] >= $weaknessThreshold) {
+            if ((float) $partData['mastery'] >= $weaknessThreshold) {
                 $auditLog['rejected_weak_points'][] = [
                     'item' => $item,
                     'reason' => "Part {$part} có mastery = {$partData['mastery']} >= {$weaknessThreshold}, không thể coi là điểm yếu.",
@@ -543,22 +735,24 @@ class AiAnalysisResultValidator
             $isSpecificCode = ($weaknessCode !== "P{$part}_GENERAL");
 
             // 7. Quy tắc phân biệt DETAILED và GENERAL:
-            // DETAILED cần ít nhất 2 câu hỏi sai thực tế khác nhau và mã chuyên sâu.
             if ($requestedLevel === 'DETAILED' && $isSpecificCode && count($validWrongQuestionIds) >= 2) {
-                // Đủ điều kiện DETAILED
                 $finalLevel = 'DETAILED';
                 $finalCode = $weaknessCode;
                 $finalTitle = $partCatalog[$weaknessCode];
                 $finalEvidence = $validWrongQuestionIds;
                 $finalReason = $this->sanitizeText($item['reason'] ?? null)
                     ?? "Gặp khó khăn ở dạng kiến thức {$finalTitle} (có bằng chứng từ ".count($validWrongQuestionIds).' câu hỏi sai).';
+                $confidence = in_array($item['confidence'] ?? null, ['LOW', 'MEDIUM', 'HIGH'], true)
+                    ? $item['confidence']
+                    : 'MEDIUM';
             } else {
-                // Không đủ điều kiện DETAILED -> Hạ cấp an toàn xuống GENERAL theo Section 14
+                // Hạ cấp an toàn xuống GENERAL
                 $finalLevel = 'GENERAL';
                 $finalCode = "P{$part}_GENERAL";
                 $finalTitle = $partCatalog["P{$part}_GENERAL"] ?? "Tổng quan Part {$part}";
                 $finalEvidence = [];
                 $finalReason = "Kết quả Part {$part} còn thấp (độ thành thạo {$partData['mastery']}%), cần củng cố tổng quan kỹ năng làm bài.";
+                $confidence = null; // Hạ cấp xuống GENERAL do Backend kiểm soát, không giữ confidence cao của chẩn đoán chi tiết
 
                 if ($requestedLevel === 'DETAILED') {
                     $auditLog['downgraded_weak_points'][] = [
@@ -569,10 +763,6 @@ class AiAnalysisResultValidator
                 }
             }
 
-            $confidence = in_array($item['confidence'] ?? null, ['LOW', 'MEDIUM', 'HIGH'], true)
-                ? $item['confidence']
-                : 'MEDIUM';
-
             $validated[] = [
                 'skill_code' => $expectedSkill,
                 'part' => $part,
@@ -581,17 +771,54 @@ class AiAnalysisResultValidator
                 'reason' => $finalReason,
                 'analysis_level' => $finalLevel,
                 'part_mastery' => (float) $partData['mastery'],
-                'category_mastery' => null, // Backend chưa có công thức category, bắt buộc null
+                'category_mastery' => null,
                 'evidence_question_ids' => $finalEvidence,
                 'confidence' => $confidence,
             ];
+        }
+
+        // Section 4: Tự động bổ sung nhận định GENERAL cho các Part thực sự yếu mà AI bỏ sót
+        $evaluatedWeakParts = [];
+        foreach ($partsByNumber as $pNum => $pData) {
+            if ($pData['mastery'] !== null
+                && (float) $pData['mastery'] < $weaknessThreshold
+                && ! in_array($pData['confidence'], ['NO_DATA', 'INSUFFICIENT'], true)) {
+                $evaluatedWeakParts[] = $pNum;
+            }
+        }
+
+        $validatedParts = array_column($validated, 'part');
+        foreach ($evaluatedWeakParts as $weakPartNum) {
+            if (! in_array($weakPartNum, $validatedParts, true)) {
+                $pData = $partsByNumber[$weakPartNum];
+                $expectedSkill = $this->getExpectedSkillForPart($weakPartNum);
+                $partTitle = $weaknessCatalog[$weakPartNum]["P{$weakPartNum}_GENERAL"] ?? "Tổng quan Part {$weakPartNum}";
+
+                $validated[] = [
+                    'skill_code' => $expectedSkill,
+                    'part' => $weakPartNum,
+                    'weakness_code' => "P{$weakPartNum}_GENERAL",
+                    'title' => $partTitle,
+                    'reason' => "Kết quả Part {$weakPartNum} còn thấp (độ thành thạo {$pData['mastery']}%), cần củng cố kỹ năng làm bài.",
+                    'analysis_level' => 'GENERAL',
+                    'part_mastery' => (float) $pData['mastery'],
+                    'category_mastery' => null,
+                    'evidence_question_ids' => [],
+                    'confidence' => null, // Backend tạo, không gán confidence AI
+                ];
+
+                $auditLog['backend_added_weak_points'][] = [
+                    'part' => $weakPartNum,
+                    'reason' => 'AI bỏ sót Part yếu; Backend tự động bổ sung nhận định GENERAL.',
+                ];
+            }
         }
 
         return $validated;
     }
 
     /**
-     * Validate danh sách recommendations.
+     * Validate danh sách recommendations và đồng bộ với điểm yếu cuối cùng (Sections 5 & 6).
      *
      * @param  list<array<string, mixed>>  $rawRecommendations
      * @param  list<array<string, mixed>>  $validatedWeakPoints
@@ -609,10 +836,10 @@ class AiAnalysisResultValidator
     ): array {
         $validated = [];
 
-        // Lập bản đồ mã điểm yếu đã được chấp nhận theo Part
-        $acceptedWeaknessByPart = [];
+        // Lập bản đồ điểm yếu hợp lệ theo Part
+        $weaknessByPart = [];
         foreach ($validatedWeakPoints as $wp) {
-            $acceptedWeaknessByPart[$wp['part']] = $wp['weakness_code'];
+            $weaknessByPart[$wp['part']] = $wp;
         }
 
         $seenParts = [];
@@ -639,27 +866,56 @@ class AiAnalysisResultValidator
                 continue;
             }
 
-            // Tránh nhiều recommendation trên cùng một Part
+            // Kiểm tra weakness_code gốc có thuộc danh mục của Part hay không
+            $partCatalog = $weaknessCatalog[$part] ?? [];
+            if (! is_string($weaknessCode) || ! isset($partCatalog[$weaknessCode])) {
+                $auditLog['rejected_recommendations'][] = [
+                    'item' => $item,
+                    'reason' => "Mã điểm yếu trong recommendation '{$weaknessCode}' không thuộc danh mục Part {$part}.",
+                ];
+
+                continue;
+            }
+
             if (isset($seenParts[$part])) {
                 continue;
             }
 
-            // Kiểm tra liên kết điểm yếu:
-            // Nếu Part có điểm yếu được chấp nhận, dùng mã điểm yếu đã được chuẩn hóa
-            $finalWeaknessCode = null;
-            if (isset($acceptedWeaknessByPart[$part])) {
-                $finalWeaknessCode = $acceptedWeaknessByPart[$part];
+            // Đồng bộ với điểm yếu của Part
+            if (isset($weaknessByPart[$part])) {
+                $wp = $weaknessByPart[$part];
+                $finalWeaknessCode = $wp['weakness_code'];
+
+                // Section 6: Nếu điểm yếu là GENERAL (hoặc bị hạ cấp xuống GENERAL):
+                if ($wp['analysis_level'] === 'GENERAL' || str_ends_with($finalWeaknessCode, '_GENERAL')) {
+                    $finalWeaknessCode = "P{$part}_GENERAL";
+                    $suggestion = "Luyện tập thêm các câu thuộc Part {$part} để củng cố kiến thức và cải thiện khả năng hoàn thành bài thi.";
+                } else {
+                    // Nếu điểm yếu là DETAILED: kiểm tra weakness_code của recommendation có khớp không
+                    if ($weaknessCode !== $finalWeaknessCode) {
+                        $auditLog['rejected_recommendations'][] = [
+                            'item' => $item,
+                            'reason' => "Recommendation có weakness_code '{$weaknessCode}' không khớp với điểm yếu được chọn '{$finalWeaknessCode}'.",
+                        ];
+
+                        continue;
+                    }
+
+                    $suggestion = $this->sanitizeText($item['suggestion'] ?? null)
+                        ?? "Luyện tập thêm các câu hỏi liên quan đến {$wp['title']} của Part {$part}.";
+                }
             } else {
-                // Nếu người dùng không có điểm yếu ở Part này: chỉ chấp nhận nếu là khuyến nghị củng cố cho Part đủ dữ liệu
+                // Part không thuộc nhóm điểm yếu: chỉ chấp nhận khi toàn bộ người học không có điểm yếu nào
                 $partData = $partsByNumber[$part] ?? null;
                 if ($partData === null || $partData['mastery'] === null || in_array($partData['confidence'], ['NO_DATA', 'INSUFFICIENT'], true)) {
                     $auditLog['rejected_recommendations'][] = ['item' => $item, 'reason' => "Part {$part} thiếu dữ liệu để đưa ra khuyến nghị."];
 
                     continue;
                 }
-                // Nếu toàn bộ người dùng không có điểm yếu nào, cho phép khuyến nghị củng cố Part tổng quát
+
                 if (empty($validatedWeakPoints)) {
                     $finalWeaknessCode = "P{$part}_GENERAL";
+                    $suggestion = "Luyện tập duy trì phong độ các câu hỏi thuộc Part {$part}.";
                 } else {
                     $auditLog['rejected_recommendations'][] = ['item' => $item, 'reason' => "Part {$part} không thuộc nhóm điểm yếu cần cải thiện."];
 
@@ -667,18 +923,13 @@ class AiAnalysisResultValidator
                 }
             }
 
-            // Validate recommended_count (chọn số câu khả thi trong flow luyện tập)
+            // Validate recommended_count (chọn số câu khả thi: 10..30)
             $count = $item['recommended_count'] ?? 10;
             if (! is_int($count) || $count <= 0) {
                 $count = 10;
             }
             if ($count > 30) {
-                $count = 30; // Giới hạn số câu gợi ý tối đa một lượt
-            }
-
-            $suggestion = $this->sanitizeText($item['suggestion'] ?? null);
-            if ($suggestion === null || trim($suggestion) === '') {
-                $suggestion = "Luyện tập thêm Part {$part} để củng cố năng lực làm bài.";
+                $count = 30;
             }
 
             $seenParts[$part] = true;
@@ -692,7 +943,51 @@ class AiAnalysisResultValidator
             ];
         }
 
+        // Section 5: Bổ sung khuyến nghị tổng quan cho các Part yếu chưa có recommendation
+        $recommendedParts = array_column($validated, 'part');
+        foreach ($validatedWeakPoints as $wp) {
+            $p = $wp['part'];
+            if (! in_array($p, $recommendedParts, true)) {
+                $validated[] = [
+                    'skill_code' => $wp['skill_code'],
+                    'part' => $p,
+                    'weakness_code' => $wp['weakness_code'],
+                    'suggestion' => "Luyện tập thêm các câu thuộc Part {$p} để củng cố kiến thức và cải thiện khả năng hoàn thành bài thi.",
+                    'recommended_count' => 10,
+                    'action' => 'PRACTICE_PART_SELECT',
+                ];
+            }
+        }
+
         return $validated;
+    }
+
+    /**
+     * Chuẩn hóa summary an toàn dựa trên số liệu Backend (Section 8).
+     *
+     * @param  array<int, array<string, mixed>>  $partsByNumber
+     */
+    protected function buildSafeSummary(?string $aiSummary, array $partsByNumber, float $weaknessThreshold): string
+    {
+        $evaluatedCount = 0;
+        $weakParts = [];
+        foreach ($partsByNumber as $pNum => $pData) {
+            if ($pData['mastery'] !== null && ! in_array($pData['confidence'], ['NO_DATA', 'INSUFFICIENT'], true)) {
+                $evaluatedCount++;
+                if ((float) $pData['mastery'] < $weaknessThreshold) {
+                    $weakParts[] = "Part {$pNum}";
+                }
+            }
+        }
+
+        $baseSummary = "Tổng quan năng lực TOEIC Listening và Reading: đã đánh giá {$evaluatedCount}/7 Part.";
+        if (! empty($weakParts)) {
+            $baseSummary .= ' Các phần cần ưu tiên cải thiện: '.implode(', ', $weakParts).'.';
+        } else {
+            $baseSummary .= ' Các phần đã đánh giá đều đạt mức độ thành thạo từ trung bình trở lên.';
+        }
+
+        return $baseSummary;
     }
 
     /**

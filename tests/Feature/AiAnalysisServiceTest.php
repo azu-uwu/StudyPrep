@@ -1745,10 +1745,54 @@ class AiAnalysisServiceTest extends TestCase
         $this->assertSame($attempt->attempt_id, $saved->attempt_id);
         $this->assertSame('CUMULATIVE_LR', $saved->weaknesses['analysis_scope']);
 
+        // Xác nhận dữ liệu trả về sạch: không chứa Closure hay dữ liệu nội bộ
+        $this->assertArrayNotHasKey('lock_verifier', $res);
+        $this->assertArrayNotHasKey('analysis_input', $res);
+        $this->assertArrayNotHasKey('sent_question_ids', $res);
+        $this->assertNotNull($res['result']);
+        $this->assertTrue($res['result']['has_analysis']);
+        $this->assertArrayHasKey('part_insights', $res['result']);
+
         // Sau khi lưu thành công, cooldown lập tức có hiệu lực
         $eligibility = $this->service->checkEligibility($this->user1->user_id);
         $this->assertFalse($eligibility['eligible']);
         $this->assertSame(AiAnalysisService::STATUS_COOLDOWN_ACTIVE, $eligibility['reason_code']);
+    }
+
+    public function test_analyze_and_save_aborts_when_before_send_callback_did_not_run_or_failed(): void
+    {
+        $questions = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
+        }
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+
+        $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
+
+        // Giả lập GeminiService không thực thi callback giữ quota
+        $this->geminiService->shouldReceive('analyzeCapability')
+            ->once()
+            ->andReturn([
+                'success' => true,
+                'data' => [
+                    'schema_version' => '1.0',
+                    'summary' => 'Học tốt.',
+                    'strengths' => [],
+                    'part_insights' => [],
+                    'weak_points' => [],
+                    'recommendations' => [],
+                ],
+                'sent_question_ids' => $qIds,
+                'metadata' => [
+                    'model' => 'gemini-3.5-flash-lite',
+                ],
+            ]);
+
+        $res = $this->service->analyzeAndSave($this->user1->user_id);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(AiAnalysisService::STATUS_AI_REQUEST_FAILED, $res['reason_code']);
+        $this->assertSame(0, AiAnalysis::count());
     }
 
     public function test_analyze_and_save_validation_failure_does_not_save_nor_trigger_cooldown(): void

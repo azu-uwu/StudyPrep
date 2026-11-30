@@ -18,6 +18,12 @@ class AiAnalysisResultService
 
     public const STATUS_IN_PROGRESS = 'ANALYSIS_IN_PROGRESS';
 
+    public const STATUS_ANALYSIS_NOT_FOUND = 'ANALYSIS_NOT_FOUND';
+
+    public const STATUS_INVALID_SNAPSHOT = 'INVALID_ANALYSIS_SNAPSHOT';
+
+    public const STATUS_SNAPSHOT_UNAVAILABLE = 'SNAPSHOT_UNAVAILABLE';
+
     public function __construct(
         protected AiAnalysisResultValidator $validator,
         protected AiAnalysisDataService $dataService
@@ -53,7 +59,7 @@ class AiAnalysisResultService
         $analysisInput = $handoff['analysis_input'];
         $snapMeta = $handoff['snapshot_metadata'];
 
-        // 2. Xác minh tính hợp lệ và quyền sở hữu của anchor_attempt_id
+        // 2. Xác minh tính hợp lệ và quyền sở hữu của anchor_attempt_id (Section 11)
         $anchorAttemptId = $snapMeta['anchor_attempt_id'] ?? null;
         if (! is_int($anchorAttemptId) || $anchorAttemptId <= 0) {
             return [
@@ -63,11 +69,31 @@ class AiAnalysisResultService
             ];
         }
 
+        $inputAnchor = $analysisInput['metadata']['anchor_attempt_id'] ?? null;
+        if ($anchorAttemptId !== $inputAnchor) {
+            return [
+                'success' => false,
+                'reason_code' => self::STATUS_INVALID_ANCHOR,
+                'message' => 'anchor_attempt_id trong snapshot_metadata không nhất quán với analysis_input.',
+            ];
+        }
+
+        $includedAttempts = $handoff['internal_metadata']['included_attempt_ids']
+            ?? $handoff['internal_metadata']['mock_test_attempt_ids']
+            ?? [];
+        if (! empty($includedAttempts) && ! in_array($anchorAttemptId, $includedAttempts, true)) {
+            return [
+                'success' => false,
+                'reason_code' => self::STATUS_INVALID_ANCHOR,
+                'message' => 'anchor_attempt_id không nằm trong danh sách bài làm đã tổng hợp của dataset.',
+            ];
+        }
+
         try {
             $attemptRow = DB::table('attempts')
                 ->where('attempt_id', $anchorAttemptId)
                 ->first(['attempt_id', 'user_id', 'session_type']);
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             Log::warning('AiAnalysisResultService: Database exception querying anchor attempt.');
 
             return [
@@ -81,7 +107,16 @@ class AiAnalysisResultService
             return [
                 'success' => false,
                 'reason_code' => self::STATUS_INVALID_ANCHOR,
-                'message' => 'Lượt làm bài đại diện (anchor_attempt_id) không tồn tại hoặc không thuộc người dùng yêu cầu.',
+                'message' => 'Lượt làm bài đại diện không tồn tại hoặc không thuộc người dùng yêu cầu.',
+            ];
+        }
+
+        $validSessionTypes = ['PRACTICE', 'PRACTICE_PART', 'FULL_TEST'];
+        if (! in_array($attemptRow->session_type, $validSessionTypes, true)) {
+            return [
+                'success' => false,
+                'reason_code' => self::STATUS_INVALID_ANCHOR,
+                'message' => "Lượt làm bài đại diện có session_type '{$attemptRow->session_type}' không thuộc phạm vi Listening/Reading.",
             ];
         }
 
@@ -107,7 +142,7 @@ class AiAnalysisResultService
             ];
         }
 
-        // 6. Thực hiện lưu CSDL trong DB::transaction() an toàn
+        // 6. Thực hiện lưu CSDL trong DB::transaction() an toàn (Section 12)
         try {
             $savedRecord = DB::transaction(function () use ($anchorAttemptId, $snapshotPayloads, $snapMeta, $lockVerifier) {
                 if ($lockVerifier !== null && ! $lockVerifier()) {
@@ -122,12 +157,16 @@ class AiAnalysisResultService
                 $record->recommendations = $snapshotPayloads['recommendations'];
                 $record->model_name = (string) $snapMeta['model_name'];
                 $record->created_at = now();
-                $record->save();
+
+                $saved = $record->save();
+                if (! $saved || ! is_numeric($record->analysis_id) || (int) $record->analysis_id <= 0) {
+                    throw new \RuntimeException('Failed to persist ai_analysis record.');
+                }
 
                 return $record;
             });
-        } catch (\Throwable $e) {
-            Log::warning('AiAnalysisResultService: Database error while saving AI snapshot: '.$e->getMessage());
+        } catch (\Throwable) {
+            Log::warning('AiAnalysisResultService: Transaction failure during AI snapshot save.');
 
             return [
                 'success' => false,
@@ -223,14 +262,12 @@ class AiAnalysisResultService
 
         // 3. Sắp xếp các điểm yếu theo quy tắc nghiệp vụ Section 19
         usort($representatives, function ($a, $b) use ($confidenceByPart, $confRank) {
-            // Quy tắc 1: Mastery thấp hơn ưu tiên cao hơn
             $masteryA = (float) ($a['part_mastery'] ?? 0.0);
             $masteryB = (float) ($b['part_mastery'] ?? 0.0);
             if ($masteryA !== $masteryB) {
                 return $masteryA <=> $masteryB;
             }
 
-            // Quy tắc 2: Độ tin cậy dữ liệu cao hơn ưu tiên cao hơn
             $partA = $a['part'];
             $partB = $b['part'];
             $confA = $confRank[$confidenceByPart[$partA] ?? 'LOW'] ?? 0;
@@ -239,7 +276,6 @@ class AiAnalysisResultService
                 return $confB <=> $confA;
             }
 
-            // Quy tắc 3: Sắp xếp theo số Part tăng dần để đảm bảo kết quả ổn định
             return $partA <=> $partB;
         });
 
@@ -255,23 +291,23 @@ class AiAnalysisResultService
     }
 
     /**
-     * Xác định Part yếu nhất theo quy tắc Section 21:
-     * - Chỉ xét các Part đủ dữ liệu và có mastery < 60.
+     * Xác định Part yếu nhất theo quy tắc Section 3:
+     * - Luôn xác định từ toàn bộ số liệu Part do Backend tính toán.
+     * - Chỉ xét các Part đủ dữ liệu và có mastery < weakness_threshold.
+     * - Ưu tiên: mastery thấp nhất -> confidence Backend cao hơn -> số Part nhỏ hơn.
      * - Nếu không có Part nào dưới ngưỡng, trả về null.
      *
      * @param  array<string, mixed>  $analysisInput
      * @param  list<array<string, mixed>>  $rankedWeakPoints
      */
-    public function determineWeakestPart(array $analysisInput, array $rankedWeakPoints): ?int
+    public function determineWeakestPart(array $analysisInput, array $rankedWeakPoints = []): ?int
     {
-        if (! empty($rankedWeakPoints)) {
-            return (int) $rankedWeakPoints[0]['part'];
-        }
-
         $threshold = (float) config('ai_analysis.limits.weakness_threshold', 60.0);
         $candidates = [];
         foreach ($analysisInput['parts'] ?? [] as $p) {
-            if ($p['mastery'] !== null && $p['mastery'] < $threshold) {
+            if ($p['mastery'] !== null
+                && (float) $p['mastery'] < $threshold
+                && ! in_array($p['confidence'] ?? '', ['NO_DATA', 'INSUFFICIENT'], true)) {
                 $candidates[] = $p;
             }
         }
@@ -282,8 +318,10 @@ class AiAnalysisResultService
 
         $confRank = ['HIGH' => 4, 'MEDIUM' => 3, 'LOW' => 2, 'INSUFFICIENT' => 1, 'NO_DATA' => 0];
         usort($candidates, function ($a, $b) use ($confRank) {
-            if ($a['mastery'] !== $b['mastery']) {
-                return $a['mastery'] <=> $b['mastery'];
+            $masteryA = (float) $a['mastery'];
+            $masteryB = (float) $b['mastery'];
+            if ($masteryA !== $masteryB) {
+                return $masteryA <=> $masteryB;
             }
             $cRankA = $confRank[$a['confidence'] ?? 'LOW'] ?? 0;
             $cRankB = $confRank[$b['confidence'] ?? 'LOW'] ?? 0;
@@ -351,7 +389,7 @@ class AiAnalysisResultService
     }
 
     /**
-     * Xây dựng cấu trúc dữ liệu JSON để lưu vào các cột strengths, weaknesses, recommendations.
+     * Xây dựng cấu trúc dữ liệu JSON để lưu vào các cột strengths, weaknesses, recommendations (Section 5 & 25).
      *
      * @param  array<string, mixed>  $handoff
      * @param  array<string, mixed>  $validatedData
@@ -418,33 +456,54 @@ class AiAnalysisResultService
             'sent_question_ids' => array_values($handoff['sent_question_ids'] ?? []),
         ];
 
-        // 3. Cấu trúc trường recommendations
-        $rankByPart = [];
-        foreach ($rankedWeakPoints as $wp) {
-            $rankByPart[$wp['part']] = $wp['rank'];
-        }
-
+        // 3. Cấu trúc trường recommendations (Section 5: Phải khớp chính xác với điểm yếu cuối cùng)
         $rawRecs = $validatedData['recommendations'] ?? [];
-        $recommendationItems = [];
-        $recSeq = 1;
-
-        foreach ($rawRecs as $rec) {
-            $part = $rec['part'];
-            $priority = $rankByPart[$part] ?? ($recSeq + count($rankByPart));
-            $rec['priority'] = $priority;
-            $recommendationItems[] = $rec;
-            $recSeq++;
-        }
-
-        usort($recommendationItems, fn ($a, $b) => $a['priority'] <=> $b['priority']);
-
-        // Gán lại priority tuần tự 1, 2, 3...
         $finalRecs = [];
-        $p = 1;
-        foreach ($recommendationItems as $item) {
-            $item['priority'] = $p++;
-            $finalRecs[] = $item;
+
+        if (! empty($rankedWeakPoints)) {
+            foreach ($rankedWeakPoints as $wp) {
+                $p = $wp['part'];
+                $matchedRec = null;
+
+                // Tìm recommendation của đúng Part và đúng weakness_code
+                foreach ($rawRecs as $candidateRec) {
+                    if ($candidateRec['part'] === $p && $candidateRec['weakness_code'] === $wp['weakness_code']) {
+                        $matchedRec = $candidateRec;
+
+                        break;
+                    }
+                }
+
+                if ($matchedRec !== null) {
+                    $matchedRec['priority'] = $wp['rank'];
+                    $finalRecs[] = $matchedRec;
+                } else {
+                    // Nếu không có recommendation khớp, tạo recommendation chuẩn khớp điểm yếu đã chọn
+                    $suggestion = ($wp['analysis_level'] === 'GENERAL' || str_ends_with($wp['weakness_code'], '_GENERAL'))
+                        ? "Luyện tập thêm các câu thuộc Part {$p} để củng cố kiến thức và cải thiện khả năng hoàn thành bài thi."
+                        : "Luyện tập thêm các câu hỏi liên quan đến {$wp['title']} của Part {$p}.";
+
+                    $finalRecs[] = [
+                        'skill_code' => $wp['skill_code'],
+                        'part' => $p,
+                        'weakness_code' => $wp['weakness_code'],
+                        'suggestion' => $suggestion,
+                        'recommended_count' => 10,
+                        'action' => 'PRACTICE_PART_SELECT',
+                        'priority' => $wp['rank'],
+                    ];
+                }
+            }
+        } else {
+            // Trường hợp người dùng không có điểm yếu nào: giữ các khuyến nghị củng cố
+            $pSeq = 1;
+            foreach ($rawRecs as $rec) {
+                $rec['priority'] = $pSeq++;
+                $finalRecs[] = $rec;
+            }
         }
+
+        usort($finalRecs, fn ($a, $b) => $a['priority'] <=> $b['priority']);
 
         $recommendationsPayload = [
             'schema_version' => $schemaVersion,
@@ -459,10 +518,12 @@ class AiAnalysisResultService
     }
 
     /**
-     * Truy xuất kết quả phân tích AI thành công gần nhất và chuẩn bị dữ liệu dùng chung cho Frontend (BE-023.3).
+     * Truy xuất kết quả phân tích AI thành công gần nhất và chuẩn bị dữ liệu dùng chung cho Frontend (Sections 13 & 14).
      *
      * @return array{
      *     has_analysis: bool,
+     *     status: string,
+     *     message: string,
      *     analysis_id: ?int,
      *     analysis_scope: ?string,
      *     analyzed_at: ?string,
@@ -474,6 +535,7 @@ class AiAnalysisResultService
      *     part_mastery: list<array<string, mixed>>,
      *     weakest_skill: ?string,
      *     weakest_part: ?int,
+     *     part_insights: list<array<string, mixed>>,
      *     strengths: list<array<string, mixed>>,
      *     weak_points: list<array<string, mixed>>,
      *     top_weak_points: list<array<string, mixed>>,
@@ -487,13 +549,10 @@ class AiAnalysisResultService
         } catch (\Throwable) {
             Log::warning('AiAnalysisResultService: Failed to retrieve cumulative snapshot.');
 
-            throw new \RuntimeException('Không thể truy vấn snapshot phân tích gần nhất từ cơ sở dữ liệu.');
-        }
-
-        // Trường hợp người dùng chưa từng có snapshot phân tích
-        if ($snapshot === null) {
             return [
                 'has_analysis' => false,
+                'status' => self::STATUS_SNAPSHOT_UNAVAILABLE,
+                'message' => 'Không thể truy vấn snapshot phân tích gần nhất từ cơ sở dữ liệu.',
                 'analysis_id' => null,
                 'analysis_scope' => null,
                 'analyzed_at' => null,
@@ -505,6 +564,7 @@ class AiAnalysisResultService
                 'part_mastery' => [],
                 'weakest_skill' => null,
                 'weakest_part' => null,
+                'part_insights' => [],
                 'strengths' => [],
                 'weak_points' => [],
                 'top_weak_points' => [],
@@ -512,33 +572,95 @@ class AiAnalysisResultService
             ];
         }
 
-        $weaknesses = $snapshot['weaknesses'] ?? [];
-        $strengths = $snapshot['strengths'] ?? [];
-        $recommendations = $snapshot['recommendations'] ?? [];
+        // Trường hợp người dùng chưa từng có snapshot phân tích
+        if ($snapshot === null) {
+            return [
+                'has_analysis' => false,
+                'status' => self::STATUS_ANALYSIS_NOT_FOUND,
+                'message' => 'Chưa có kết quả phân tích năng lực.',
+                'analysis_id' => null,
+                'analysis_scope' => null,
+                'analyzed_at' => null,
+                'data_cutoff_at' => null,
+                'model_name' => null,
+                'summary' => null,
+                'overview' => null,
+                'skill_mastery' => [],
+                'part_mastery' => [],
+                'weakest_skill' => null,
+                'weakest_part' => null,
+                'part_insights' => [],
+                'strengths' => [],
+                'weak_points' => [],
+                'top_weak_points' => [],
+                'recommendations' => [],
+            ];
+        }
 
-        $weakPoints = is_array($weaknesses['weak_points'] ?? null)
-            ? array_values($weaknesses['weak_points'])
-            : [];
+        // Kiểm tra tính hợp lệ của snapshot đã lưu (Section 13)
+        $weaknesses = $snapshot['weaknesses'] ?? null;
+        $strengths = $snapshot['strengths'] ?? null;
+        $recommendations = $snapshot['recommendations'] ?? null;
 
+        $isMalformed = ! is_array($weaknesses)
+            || ! is_array($strengths)
+            || ! is_array($recommendations)
+            || ($weaknesses['analysis_scope'] ?? null) !== AiAnalysis::SCOPE_CUMULATIVE_LR
+            || ! isset($weaknesses['schema_version'])
+            || ! isset($weaknesses['data_fingerprint'])
+            || ! isset($weaknesses['internal_metadata']) || ! is_array($weaknesses['internal_metadata'])
+            || ! isset($weaknesses['part_mastery']) || ! is_array($weaknesses['part_mastery']) || count($weaknesses['part_mastery']) !== 7
+            || ! isset($weaknesses['weak_points']) || ! is_array($weaknesses['weak_points'])
+            || ! isset($strengths['items']) || ! is_array($strengths['items'])
+            || ! isset($recommendations['items']) || ! is_array($recommendations['items']);
+
+        if ($isMalformed) {
+            return [
+                'has_analysis' => false,
+                'status' => self::STATUS_INVALID_SNAPSHOT,
+                'message' => 'Bản ghi snapshot phân tích bị lỗi cấu trúc dữ liệu hoặc không đầy đủ.',
+                'analysis_id' => (int) $snapshot['analysis_id'],
+                'analysis_scope' => null,
+                'analyzed_at' => null,
+                'data_cutoff_at' => null,
+                'model_name' => null,
+                'summary' => null,
+                'overview' => null,
+                'skill_mastery' => [],
+                'part_mastery' => [],
+                'weakest_skill' => null,
+                'weakest_part' => null,
+                'part_insights' => [],
+                'strengths' => [],
+                'weak_points' => [],
+                'top_weak_points' => [],
+                'recommendations' => [],
+            ];
+        }
+
+        $weakPoints = array_values($weaknesses['weak_points']);
         $topWeakPoints = array_slice($weakPoints, 0, 3);
 
         return [
             'has_analysis' => true,
+            'status' => self::STATUS_ANALYSIS_COMPLETED,
+            'message' => 'Truy xuất kết quả phân tích năng lực thành công.',
             'analysis_id' => (int) $snapshot['analysis_id'],
-            'analysis_scope' => (string) ($weaknesses['analysis_scope'] ?? AiAnalysis::SCOPE_CUMULATIVE_LR),
+            'analysis_scope' => AiAnalysis::SCOPE_CUMULATIVE_LR,
             'analyzed_at' => $snapshot['created_at']->toIso8601String(),
             'data_cutoff_at' => $snapshot['data_cutoff_at'],
             'model_name' => (string) $snapshot['model_name'],
             'summary' => $weaknesses['summary'] ?? null,
             'overview' => $weaknesses['overview'] ?? null,
-            'skill_mastery' => is_array($weaknesses['skill_mastery'] ?? null) ? array_values($weaknesses['skill_mastery']) : [],
-            'part_mastery' => is_array($weaknesses['part_mastery'] ?? null) ? array_values($weaknesses['part_mastery']) : [],
+            'skill_mastery' => array_values($weaknesses['skill_mastery'] ?? []),
+            'part_mastery' => array_values($weaknesses['part_mastery']),
             'weakest_skill' => $weaknesses['weakest_skill'] ?? null,
             'weakest_part' => $weaknesses['weakest_part'] ?? null,
-            'strengths' => is_array($strengths['items'] ?? null) ? array_values($strengths['items']) : [],
+            'part_insights' => array_values($weaknesses['part_insights'] ?? []),
+            'strengths' => array_values($strengths['items']),
             'weak_points' => $weakPoints,
             'top_weak_points' => $topWeakPoints,
-            'recommendations' => is_array($recommendations['items'] ?? null) ? array_values($recommendations['items']) : [],
+            'recommendations' => array_values($recommendations['items']),
         ];
     }
 }

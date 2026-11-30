@@ -830,7 +830,7 @@ class AiAnalysisService
             }
 
             // Đối chiếu với danh sách câu hỏi trong context trước khi gửi để đảm bảo tính nhất quán
-            if ($beforeSendContextQuestionIds !== null && $sentQuestionIds !== $beforeSendContextQuestionIds) {
+            if ($beforeSendContextQuestionIds === null || $sentQuestionIds !== $beforeSendContextQuestionIds) {
                 Log::warning('AiAnalysisService: Inconsistency between beforeSendCallback sent_question_ids and aiResponse sent_question_ids.');
 
                 return [
@@ -838,6 +838,19 @@ class AiAnalysisService
                     'reason_code' => self::STATUS_AI_REQUEST_FAILED,
                     'message' => 'Danh sách sent_question_ids trong phản hồi không khớp với dữ liệu đã gửi.',
                     'quota' => $reservedQuota ?? ($aiResponse['metadata']['quota'] ?? []),
+                    'metadata' => $aiResponse['metadata'] ?? [],
+                ];
+            }
+
+            // Xác nhận beforeSendCallback đã thực thi thành công và đã giữ quota thực tế
+            if ($reservedQuota === null || ! is_array($reservedQuota) || ($reservedQuota['allowed'] ?? false) !== true) {
+                Log::warning('AiAnalysisService: beforeSendCallback was not executed or failed to reserve quota.');
+
+                return [
+                    'success' => false,
+                    'reason_code' => self::STATUS_AI_REQUEST_FAILED,
+                    'message' => 'Không thể xác nhận quá trình giữ quota trước khi gửi yêu cầu AI.',
+                    'quota' => $reservedQuota ?? [],
                     'metadata' => $aiResponse['metadata'] ?? [],
                 ];
             }
@@ -931,6 +944,9 @@ class AiAnalysisService
                 }
             }
 
+            // Loại bỏ Closure lock_verifier trước khi trả kết quả để đảm bảo an toàn dữ liệu
+            unset($preparedHandoff['lock_verifier']);
+
             return $preparedHandoff;
         } finally {
             if ($this->isLockOwned($lock)) {
@@ -948,18 +964,44 @@ class AiAnalysisService
      * - Điều phối dữ liệu, lock, quota và gọi Gemini API qua orchestrateAnalysis().
      * - Tích hợp postProcessCallback với AiAnalysisResultService để validate nghiệp vụ chuyên sâu,
      *   xếp hạng điểm yếu bằng Backend và ghi snapshot vào bảng ai_analysis trong một giao dịch an toàn.
+     * - Trả về hợp đồng kết quả chuẩn hóa cho Controller và giao diện.
      *
-     * @return array<string, mixed>
+     * @return array{
+     *     success: bool,
+     *     reason_code: string,
+     *     message: string,
+     *     analysis_id?: ?int,
+     *     result?: array<string, mixed>
+     * }
      */
     public function analyzeAndSave(int $userId): array
     {
         $resultService = app(AiAnalysisResultService::class);
 
-        return $this->orchestrateAnalysis($userId, function (array $handoff, ?callable $lockVerifier = null) use ($userId, $resultService) {
+        $orchestrated = $this->orchestrateAnalysis($userId, function (array $handoff, ?callable $lockVerifier = null) use ($userId, $resultService) {
             $verifier = $lockVerifier ?? ($handoff['lock_verifier'] ?? null);
 
             return $resultService->saveAnalysisSnapshot($userId, $handoff, $verifier);
         });
+
+        if (! ($orchestrated['success'] ?? false)) {
+            return [
+                'success' => false,
+                'reason_code' => $orchestrated['reason_code'] ?? self::STATUS_AI_REQUEST_FAILED,
+                'message' => $orchestrated['message'] ?? 'Phân tích năng lực không thành công.',
+            ];
+        }
+
+        $analysisId = $orchestrated['analysis_id'] ?? ($orchestrated['callback_result']['analysis_id'] ?? null);
+        $latestResult = $resultService->getLatestAnalysisResult($userId);
+
+        return [
+            'success' => true,
+            'reason_code' => self::STATUS_ANALYSIS_COMPLETED,
+            'message' => $orchestrated['message'] ?? 'Phân tích năng lực thành công.',
+            'analysis_id' => $analysisId,
+            'result' => $latestResult,
+        ];
     }
 
     /**

@@ -301,6 +301,20 @@ class AiQuotaService
             // 1. Kiểm tra Quota người dùng với mốc thời gian cố định
             $userQuota = $this->checkUserDailyLimit($userId, $feature, $now);
             if (! $userQuota['allowed']) {
+                $isCacheError = ($userQuota['reason_code'] ?? null) === 'CACHE_READ_ERROR';
+                if ($isCacheError) {
+                    return [
+                        'allowed' => false,
+                        'reason_code' => 'QUOTA_UNAVAILABLE',
+                        'message' => 'Dịch vụ cache tạm thời không khả dụng khi kiểm tra quota người dùng.',
+                        'daily_user_limit' => $userQuota['limit'],
+                        'daily_user_used' => 0,
+                        'daily_user_remaining' => 0,
+                        'quota_reset_at' => $userQuota['reset_at'],
+                        'retry_after_seconds' => $userQuota['retry_after_seconds'],
+                    ];
+                }
+
                 return [
                     'allowed' => false,
                     'reason_code' => 'USER_DAILY_LIMIT_EXCEEDED',

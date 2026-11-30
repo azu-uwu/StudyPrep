@@ -479,4 +479,122 @@ class AiAnalysisResultServiceTest extends TestCase
         $this->assertArrayNotHasKey('mock_test_attempt_ids', $latest);
         $this->assertArrayNotHasKey('response_pair_keys', $latest);
     }
+
+    public function test_determine_weakest_part_does_not_depend_on_ai_insights(): void
+    {
+        // Backend có Part 3 mastery 25, Part 5 mastery 42.
+        // AI chỉ trả nhận định cho Part 5.
+        $input = [
+            'parts' => [
+                ['part' => 1, 'mastery' => 80.0, 'confidence' => 'HIGH'],
+                ['part' => 3, 'mastery' => 25.0, 'confidence' => 'HIGH'], // Thấp nhất
+                ['part' => 5, 'mastery' => 42.0, 'confidence' => 'HIGH'],
+            ],
+        ];
+
+        // AI chỉ trả điểm yếu cho Part 5
+        $aiRankedWeakPoints = [
+            ['part' => 5, 'rank' => 1, 'part_mastery' => 42.0],
+        ];
+
+        // determineWeakestPart phải trả về Part 3 (không phụ thuộc vào AI)
+        $weakestPart = $this->resultService->determineWeakestPart($input, $aiRankedWeakPoints);
+        $this->assertSame(3, $weakestPart);
+    }
+
+    public function test_recommendation_matches_final_selected_weak_point_code(): void
+    {
+        $handoff = $this->createHandoffForUser($this->user1->user_id, $this->attempt1->attempt_id, 42.0);
+
+        $validatedData = [
+            'strengths' => [],
+            'part_insights' => [],
+            'weak_points' => [
+                [
+                    'part' => 5,
+                    'skill_code' => 'READING',
+                    'weakness_code' => 'P5_PREPOSITION',
+                    'title' => 'Giới từ',
+                    'analysis_level' => 'DETAILED',
+                    'part_mastery' => 42.0,
+                ],
+            ],
+            // AI đưa ra recommendation với mã P5_TENSE (khác với điểm yếu được chọn P5_PREPOSITION)
+            'recommendations' => [
+                [
+                    'part' => 5,
+                    'skill_code' => 'READING',
+                    'weakness_code' => 'P5_TENSE',
+                    'suggestion' => 'Ôn tập thì động từ.',
+                    'recommended_count' => 10,
+                ],
+            ],
+            'summary' => 'Tóm tắt',
+        ];
+
+        $rankedWp = [
+            [
+                'rank' => 1,
+                'part' => 5,
+                'skill_code' => 'READING',
+                'weakness_code' => 'P5_PREPOSITION',
+                'title' => 'Giới từ',
+                'analysis_level' => 'DETAILED',
+                'part_mastery' => 42.0,
+            ],
+        ];
+
+        $payloads = $this->resultService->buildSnapshotPayloads($handoff, $validatedData, $rankedWp);
+
+        // Khuyến nghị cuối cùng phải khớp mã P5_PREPOSITION và có priority = 1
+        $this->assertCount(1, $payloads['recommendations']['items']);
+        $rec = $payloads['recommendations']['items'][0];
+        $this->assertSame(5, $rec['part']);
+        $this->assertSame('P5_PREPOSITION', $rec['weakness_code']);
+        $this->assertSame(1, $rec['priority']);
+    }
+
+    public function test_anchor_attempt_with_speaking_session_type_is_rejected(): void
+    {
+        $speakingAttempt = TestAttempt::create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => 'SPEAKING_TEST', // Ngoài phạm vi L&R
+            'status' => 'COMPLETED',
+            'started_at' => now()->subHours(2),
+            'submitted_at' => now()->subHour(),
+        ]);
+
+        $handoff = $this->createHandoffForUser($this->user1->user_id, $speakingAttempt->attempt_id, 42.0);
+
+        $res = $this->resultService->saveAnalysisSnapshot($this->user1->user_id, $handoff);
+
+        $this->assertFalse($res['success']);
+        $this->assertSame(AiAnalysisResultService::STATUS_INVALID_ANCHOR, $res['reason_code']);
+        $this->assertStringContainsString('không thuộc phạm vi Listening/Reading', $res['message']);
+        $this->assertSame(0, AiAnalysis::count());
+    }
+
+    public function test_get_latest_analysis_result_identifies_corrupted_snapshot(): void
+    {
+        // Tạo snapshot bị hỏng cấu trúc (thiếu part_mastery và strengths)
+        $badAnalysis = new AiAnalysis;
+        $badAnalysis->attempt_id = $this->attempt1->attempt_id;
+        $badAnalysis->skill_id = null;
+        $badAnalysis->strengths = ['schema_version' => '1.0']; // thiếu items
+        $badAnalysis->weaknesses = [
+            'analysis_scope' => 'CUMULATIVE_LR',
+            'schema_version' => '1.0',
+            // thiếu part_mastery, internal_metadata, data_fingerprint
+        ];
+        $badAnalysis->recommendations = ['schema_version' => '1.0', 'items' => []];
+        $badAnalysis->model_name = 'gemini-3.5-flash-lite';
+        $badAnalysis->created_at = now();
+        $badAnalysis->save();
+
+        $latest = $this->resultService->getLatestAnalysisResult($this->user1->user_id);
+
+        $this->assertFalse($latest['has_analysis']);
+        $this->assertSame(AiAnalysisResultService::STATUS_INVALID_SNAPSHOT, $latest['status']);
+        $this->assertStringContainsString('bị lỗi cấu trúc dữ liệu', $latest['message']);
+    }
 }

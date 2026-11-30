@@ -334,4 +334,51 @@ class AiQuotaServiceTest extends TestCase
         $res = $this->quotaService->reserveQuota(1);
         $this->assertTrue($res['allowed']);
     }
+
+    public function test_reserve_quota_returns_quota_unavailable_on_cache_read_error(): void
+    {
+        // Service giả lập checkUserDailyLimit gặp lỗi đọc Cache
+        $service = new class('studyprep_test') extends AiQuotaService
+        {
+            public function checkUserDailyLimit(int $userId, string $feature = self::FEATURE_CAPABILITY_ANALYSIS, ?Carbon $now = null): array
+            {
+                return [
+                    'allowed' => false,
+                    'reason_code' => 'CACHE_READ_ERROR',
+                    'message' => 'Lỗi đọc bộ nhớ tạm quota người dùng.',
+                    'limit' => 3,
+                    'used' => 0,
+                    'remaining' => 0,
+                    'reset_at' => now()->endOfDay()->toIso8601String(),
+                    'retry_after_seconds' => 5,
+                ];
+            }
+        };
+
+        $res = $service->reserveQuota(1);
+
+        $this->assertFalse($res['allowed']);
+        $this->assertSame('QUOTA_UNAVAILABLE', $res['reason_code']);
+        $this->assertStringContainsString('cache', $res['message']);
+
+        // Bộ đếm không bị tăng
+        $global = $this->quotaService->checkGlobalQuota();
+        $this->assertSame(0, $global['rpm']['used']);
+    }
+
+    public function test_reserve_quota_returns_user_daily_limit_exceeded_only_when_actually_exhausted(): void
+    {
+        config(['ai_analysis.quota.models.gemini-3.5-flash-lite.rpm' => 10]);
+
+        // Sử dụng hết 3 lượt quota
+        $this->quotaService->reserveQuota(1);
+        $this->quotaService->reserveQuota(1);
+        $this->quotaService->reserveQuota(1);
+
+        // Lần thứ 4 phải trả USER_DAILY_LIMIT_EXCEEDED
+        $res = $this->quotaService->reserveQuota(1);
+
+        $this->assertFalse($res['allowed']);
+        $this->assertSame('USER_DAILY_LIMIT_EXCEEDED', $res['reason_code']);
+    }
 }
