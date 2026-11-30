@@ -60,9 +60,7 @@ Route::view('/luyen-tap/noi', 'pages.luyen-tap-noi')->name('luyen-tap.noi');
 Route::get('/luyen-tap/noi/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.noi.phat-am');
 Route::get('/luyen-tap/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.phat-am');
 Route::post('/luyen-tap/noi/danh-gia', [SpeakingPracticeController::class, 'evaluate'])->name('luyen-tap.noi.danh-gia');
-Route::view('/luyen-tap/viet', 'pages.luyen-tap-viet')->name('luyen-tap.viet');
-Route::view('/luyen-tap/viet-cau', 'pages.viet-cau')->name('luyen-tap.viet-cau');
-Route::view('/luyen-tap/viet-doan', 'pages.viet-doan')->name('luyen-tap.viet-doan');
+require __DIR__.'/writing-practice.php';
 
 // Luồng Thi Thử TOEIC (Mock Test)
 Route::get('/thi-thu', [MockTestController::class, 'index'])->name('thi-thu');
