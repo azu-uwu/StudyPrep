@@ -258,6 +258,12 @@
                 @csrf
                 <input type="hidden" name="action" id="bulkActionInput" value="">
                 <input type="hidden" name="target_topic_id" id="bulkTargetTopicInput" value="">
+                <input type="hidden" name="select_all" id="vcbSelectAllMatchingInput" value="0">
+                <input type="hidden" name="filter_search" value="{{ $search }}">
+                <input type="hidden" name="filter_pos" value="{{ $posFilter }}">
+                <input type="hidden" name="filter_level" value="{{ $levelFilter }}">
+                <input type="hidden" name="filter_topic_id" value="{{ $topicFilter }}">
+                <div id="vcbExcludedIdsContainer"></div>
 
                 <div class="vcb-bulk-bar">
                     <div class="vcb-bulk-left">
@@ -266,13 +272,21 @@
                             Chọn tất cả ({{ $vocabularies->count() }} trên trang này)
                         </label>
                         <span>•</span>
-                        <span id="vcbSelectedCountBadge" style="color: #64748b;">Đã chọn 1 mục</span>
+                        <span id="vcbSelectedCountBadge" style="color: #64748b;">Đã chọn 0 mục</span>
                     </div>
 
                     <div class="vcb-bulk-actions">
                         <button type="button" class="btn-admin-action" onclick="toggleSidePreviewDrawer()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #ffffff; color: #4338ca; border: 1.5px solid #c7d2fe; cursor: pointer;" title="Bật/Tắt bảng xem trước Flashcard ở cạnh phải">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"></rect><line x1="9" y1="9" x2="15" y2="9"></line><line x1="9" y1="13" x2="15" y2="13"></line></svg>
                             <span>Xem Flashcard</span>
+                        </button>
+                        <button type="button" class="btn-admin-action" onclick="submitBulkTts()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f9ff; color: #0369a1; border: 1.5px solid #7dd3fc; cursor: pointer;" title="Sinh giọng đọc TTS (.mp3) cho các từ chưa có audio">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                            </svg>
+                            <span>Sinh Audio TTS</span>
                         </button>
                         <button type="button" class="vcb-btn-bulk-assign" onclick="openBulkAssignModal()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -289,6 +303,20 @@
                         </button>
                     </div>
                 </div>
+
+                @if ($vocabularies->total() > $vocabularies->count())
+                    <div id="vcbSelectAllBanner" style="display: none; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 9px 14px; margin-bottom: 10px; font-size: 13px; color: #312e81; align-items: center; justify-content: space-between; gap: 12px;">
+                        <span id="vcbSelectAllBannerText">
+                            Đã chọn <strong>{{ $vocabularies->count() }}</strong> từ trên trang này.
+                            <button type="button" onclick="selectAllMatchingVocabularies()" style="background: none; border: none; color: #4338ca; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 0 4px;">
+                                Chọn tất cả {{ number_format($vocabularies->total()) }} từ phù hợp bộ lọc
+                            </button>
+                        </span>
+                        <button type="button" id="vcbClearAllMatchingBtn" onclick="clearAllMatchingVocabularies()" style="display: none; background: none; border: none; color: #4338ca; font-weight: 700; cursor: pointer; text-decoration: underline;">
+                            Chỉ chọn trang hiện tại
+                        </button>
+                    </div>
+                @endif
 
                 {{-- Table Card --}}
                 <div class="vcb-table-card">
@@ -323,6 +351,7 @@
                                             'meaning_vi' => $item->clean_meaning_vi,
                                             'definition_en' => $item->clean_definition_en,
                                             'example_en' => $item->example_en ?? '',
+                                            'audio_url' => $item->audio_url ? asset(ltrim($item->audio_url, '/')) : '',
                                             'example_vi' => $item->example_vi ?? '',
                                             'image_url' => $item->image_url,
                                             'learners_count' => $item->learners_count ?? 0,
@@ -440,17 +469,17 @@
                                                             <span>Đổi bộ thẻ (Topic)</span>
                                                         </button>
                                                         <div class="vcb-dropdown-divider"></div>
-                                                        <form method="POST" action="{{ route('admin.vocabularies.destroy', $item->vocabulary_id) }}" style="margin: 0;" onsubmit="return confirm('Bạn có chắc chắn muốn xóa từ vựng &quot;{{ addslashes($item->word) }}&quot; khỏi hệ thống?')">
-                                                            @csrf
-                                                            @method('DELETE')
-                                                            <button type="submit" class="vcb-dropdown-item text-danger">
-                                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                                    <polyline points="3 6 5 6 21 6"></polyline>
-                                                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                                                                </svg>
-                                                                <span>Xóa từ vựng</span>
-                                                            </button>
-                                                        </form>
+                                                        <button type="button"
+                                                                class="vcb-dropdown-item text-danger"
+                                                                data-destroy-url="{{ route('admin.vocabularies.destroy', $item->vocabulary_id) }}"
+                                                                data-word="{{ $item->word }}"
+                                                                onclick="event.stopPropagation(); deleteSingleVocab(this.dataset.destroyUrl, this.dataset.word)">
+                                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                                <polyline points="3 6 5 6 21 6"></polyline>
+                                                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                                            </svg>
+                                                            <span>Xóa từ vựng</span>
+                                                        </button>
                                                     </div>
                                                 </div>
                                             </div>
@@ -542,7 +571,7 @@
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                         <polyline points="9 18 15 12 9 6"></polyline>
                                     </svg>
-                                </a>
+                                </span>
                             @endif
 
                             {{-- Nút về trang cuối --}}
@@ -559,7 +588,7 @@
                                         <polyline points="13 17 18 12 13 7"></polyline>
                                         <polyline points="6 17 11 12 6 7"></polyline>
                                     </svg>
-                                </a>
+                                </span>
                             @endif
                         </div>
                     </div>
@@ -706,47 +735,125 @@
                     </button>
                 </div>
 
-                {{-- 3D Flip Viewport inside Modal (Kế thừa kiểu dáng Flashcard User) --}}
-                <div class="vcb-card-viewport" onclick="toggleModalCardFlip()" style="cursor: pointer; min-height: 240px;">
-                    <div class="vcb-card-flipper" id="modalCardFlipper">
-                        {{-- Mặt trước --}}
-                        <div class="vcb-card-face vcb-card-front" style="padding: 24px 20px; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); border: 1.5px solid #e2e8f0; border-radius: 18px; position: relative;">
-                            <div style="position: absolute; top: 14px; right: 14px; display: flex; gap: 6px;">
-                                <button type="button" onclick="event.stopPropagation(); playAudio(document.getElementById('modalSimWord').innerText)" title="Nghe phát âm chuẩn" style="width: 34px; height: 34px; border-radius: 999px; border: 1px solid #fde68a; background: #fffbeb; color: #d97706; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;">
-                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#fbbf24"></polygon>
+                {{-- 3D Flip Viewport inside Modal (Kế thừa nguyên thiết kế thẻ Flashcard 3D của User) --}}
+                <style>
+                    .vcb-fc-stage-3d {
+                        perspective: 1200px;
+                        width: 100%;
+                        min-height: 310px;
+                        position: relative;
+                    }
+                    .vcb-fc-card-3d {
+                        position: relative;
+                        width: 100%;
+                        min-height: 310px;
+                        transform-style: preserve-3d;
+                        transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+                        cursor: pointer;
+                        user-select: none;
+                    }
+                    .vcb-fc-card-3d.flipped {
+                        transform: rotateY(180deg);
+                    }
+                    .vcb-fc-face-3d {
+                        position: absolute;
+                        inset: 0;
+                        backface-visibility: hidden;
+                        -webkit-backface-visibility: hidden;
+                        border-radius: 24px;
+                        background: #F8FAFC;
+                        border: 1.5px solid #E2E8F0;
+                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.06), 0 8px 10px -6px rgba(0, 0, 0, 0.03);
+                        padding: 20px 24px 18px 24px;
+                        display: flex;
+                        flex-direction: column;
+                        justify-content: space-between;
+                        box-sizing: border-box;
+                    }
+                    .vcb-fc-face-3d--back {
+                        transform: rotateY(180deg);
+                        background: #FFFFFF;
+                        border-color: #C7D2FE;
+                    }
+                    .vcb-fc-audio-round {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 50%;
+                        background: #FFFFFF;
+                        border: 1.5px solid #E2E8F0;
+                        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.06);
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        cursor: pointer;
+                        transition: transform 0.15s ease;
+                    }
+                    .vcb-fc-audio-round:hover {
+                        transform: scale(1.08);
+                    }
+                </style>
+                <div class="vcb-fc-stage-3d" onclick="toggleModalCardFlip()">
+                    <div class="vcb-fc-card-3d" id="modalCardFlipper">
+                        {{-- Mặt trước (Front) --}}
+                        <div class="vcb-fc-face-3d">
+                            <div style="display: flex; justify-content: center; gap: 10px;">
+                                <button type="button" class="vcb-fc-audio-round" onclick="event.stopPropagation(); playAudio(document.getElementById('modalSimWord').innerText, 0.9)" title="Nghe phát âm chuẩn">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#FBBF24"></polygon>
                                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                    </svg>
+                                </button>
+                                <button type="button" class="vcb-fc-audio-round" style="width: 36px; height: 36px; align-self: center;" onclick="event.stopPropagation(); playAudio(document.getElementById('modalSimWord').innerText, 0.55)" title="Nghe phát âm chậm">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                                        <path d="M4 17C4 14 7 14 9 14C11 14 13 14 15 14C17.5 14 20 15 20 17C20 18.5 18 19 14 19H7C5 19 4 18.5 4 17Z" fill="#FBBF24" stroke="#D97706" stroke-width="1.5"/>
+                                        <circle cx="11" cy="12" r="5" fill="#F59E0B" stroke="#D97706" stroke-width="1.5"/>
                                     </svg>
                                 </button>
                             </div>
 
-                            <img id="modalSimCardImg" hidden alt="" class="vcb-card-banner-img" style="max-height: 110px; object-fit: cover; border-radius: 10px; margin-bottom: 12px;">
-
-                            <div class="vcb-sim-word-row">
-                                <span class="vcb-sim-word" id="modalSimWord" style="font-size: 28px; font-weight: 900; color: #0f172a;">Word</span>
+                            <div style="text-align: center; margin: auto 0;">
+                                <img id="modalSimCardImg" hidden alt="" style="max-height: 92px; object-fit: cover; border-radius: 10px; margin: 0 auto 10px auto;">
+                                <div class="vcb-sim-word" id="modalSimWord" style="font-size: 30px; font-weight: 900; color: #0F172A; line-height: 1.2;">Word</div>
+                                <div class="vcb-sim-ipa" id="modalSimIpa" style="font-size: 15px; color: #64748B; margin: 6px 0 12px 0;">/ipa/</div>
+                                <div class="vcb-sim-badges" style="justify-content: center;">
+                                    <span class="vcb-pos-badge" id="modalSimPos">POS</span>
+                                    <span class="vcb-lvl-badge" id="modalSimLvl">Target Level</span>
+                                </div>
                             </div>
 
-                            <div class="vcb-sim-ipa" id="modalSimIpa" style="font-size: 15px; color: #64748b; margin-bottom: 12px;">/ipa/</div>
-
-                            <div class="vcb-sim-badges">
-                                <span class="vcb-pos-badge" id="modalSimPos">POS</span>
-                                <span class="vcb-lvl-badge" id="modalSimLvl">Target Level</span>
-                            </div>
-
-                            <div class="vcb-sim-hint" style="margin-top: 16px; color: #d97706; font-weight: 700;">
-                                👆 Chạm để lật thẻ (Nghĩa &amp; Ví dụ TOEIC)
+                            <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12px; color: #EA580C; font-weight: 700;">
+                                <span>Chạm để lật thẻ</span>
                             </div>
                         </div>
 
-                        {{-- Mặt sau --}}
-                        <div class="vcb-card-face vcb-card-back" style="padding: 22px 20px; text-align: left; background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%); border: 1.5px solid #c7d2fe; border-radius: 18px;">
-                            <div style="font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Nghĩa tiếng Việt</div>
-                            <div class="vcb-back-meaning" id="modalSimMeaning" style="font-size: 18px; font-weight: 800; color: #1e1b4b; margin-bottom: 6px;">Nghĩa</div>
-                            <div class="vcb-back-def" id="modalSimDef" style="font-size: 13px; color: #475569; margin-bottom: 14px;">Definition</div>
+                        {{-- Mặt sau (Back) --}}
+                        <div class="vcb-fc-face-3d vcb-fc-face-3d--back" style="text-align: left;">
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #F1F5F9; padding-bottom: 10px;">
+                                <div>
+                                    <div id="modalSimBackWord" style="font-size: 20px; font-weight: 800; color: #0F172A;">Word</div>
+                                    <div id="modalSimBackIpa" style="font-size: 13px; color: #64748B;">/ipa/</div>
+                                </div>
+                                <button type="button" class="vcb-fc-audio-round" style="width: 36px; height: 36px;" onclick="event.stopPropagation(); playAudio(document.getElementById('modalSimWord').innerText, 0.9)" title="Nghe phát âm">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2.3">
+                                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#FBBF24"></polygon>
+                                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                    </svg>
+                                </button>
+                            </div>
 
-                            <div class="vcb-back-example-box" style="padding: 12px 14px; background: #ffffff; border: 1px dashed #c7d2fe; border-radius: 10px;">
-                                <div class="vcb-back-example-en" id="modalSimExEn" style="font-size: 13px; font-weight: 700; color: #0f172a;">Example</div>
-                                <div class="vcb-back-example-vi" id="modalSimExVi" style="font-size: 12.5px; color: #4338ca; margin-top: 4px;">Dịch nghĩa</div>
+                            <div style="margin: auto 0; padding: 8px 0;">
+                                <div style="font-size: 11px; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Nghĩa tiếng Việt</div>
+                                <div class="vcb-back-meaning" id="modalSimMeaning" style="font-size: 18px; font-weight: 800; color: #1E1B4B; margin-bottom: 4px;">Nghĩa</div>
+                                <div class="vcb-back-def" id="modalSimDef" style="font-size: 13px; color: #475569; margin-bottom: 12px;">Definition</div>
+
+                                <div class="vcb-back-example-box" style="padding: 10px 14px; background: #F8FAFC; border: 1px dashed #C7D2FE; border-radius: 12px;">
+                                    <div class="vcb-back-example-en" id="modalSimExEn" style="font-size: 13px; font-weight: 700; color: #0F172A;">Example</div>
+                                    <div class="vcb-back-example-vi" id="modalSimExVi" style="font-size: 12.5px; color: #4338CA; margin-top: 4px;">Dịch nghĩa</div>
+                                </div>
+                            </div>
+
+                            <div style="text-align: center; font-size: 12px; color: #64748B; font-weight: 600;">
+                                Chạm vào thẻ để quay lại mặt trước
                             </div>
                         </div>
                     </div>
@@ -1169,16 +1276,31 @@
     </div>
 </div>
 
+{{-- Shared hidden form for single delete (avoids illegal nested <form> inside #vcbBulkForm) --}}
+<form id="form-single-delete-vocab" method="POST" action="" style="display: none;">
+    @csrf
+    @method('DELETE')
+</form>
+
 @push('scripts')
 <script>
-    // Play pronunciation using Web Speech Synthesis API
-    function playAudio(word) {
+    // Play pronunciation using stored TTS audio_url first, fallback to Web Speech Synthesis API
+    function playAudio(word, rate) {
         if (!word) return;
+        var playbackRate = typeof rate === 'number' && rate > 0 ? rate : 0.9;
+        if (CURRENT_VOCAB_ITEM && CURRENT_VOCAB_ITEM.audio_url && CURRENT_VOCAB_ITEM.word === word) {
+            try {
+                var audio = new Audio(CURRENT_VOCAB_ITEM.audio_url);
+                audio.playbackRate = playbackRate;
+                audio.play().catch(function() {});
+                return;
+            } catch (e) {}
+        }
         if ('speechSynthesis' in window) {
             window.speechSynthesis.cancel();
             const utterance = new SpeechSynthesisUtterance(word);
             utterance.lang = 'en-US';
-            utterance.rate = 0.88;
+            utterance.rate = playbackRate;
             window.speechSynthesis.speak(utterance);
         } else {
             alert('Trình duyệt không hỗ trợ phát âm tự động.');
@@ -1266,8 +1388,14 @@
         var modalWord = document.getElementById('modalSimWord');
         if (modalWord) modalWord.innerText = item.word || 'Chưa có dữ liệu';
 
+        var modalBackWord = document.getElementById('modalSimBackWord');
+        if (modalBackWord) modalBackWord.innerText = item.word || 'Chưa có dữ liệu';
+
         var modalIpa = document.getElementById('modalSimIpa');
         if (modalIpa) modalIpa.innerText = item.pronunciation || '';
+
+        var modalBackIpa = document.getElementById('modalSimBackIpa');
+        if (modalBackIpa) modalBackIpa.innerText = item.pronunciation || '';
 
         var modalPos = document.getElementById('modalSimPos');
         if (modalPos) modalPos.innerText = item.pos ? 'Từ loại (' + item.pos + ')' : 'Từ vựng';
@@ -1514,6 +1642,17 @@
         openModal('modal-edit-topic');
     }
 
+    function deleteSingleVocab(url, word) {
+        if (!url) return;
+        if (confirm('Bạn có chắc chắn muốn xóa từ vựng "' + (word || '') + '" khỏi hệ thống?')) {
+            var form = document.getElementById('form-single-delete-vocab');
+            if (form) {
+                form.action = url;
+                form.submit();
+            }
+        }
+    }
+
     // Quick assign single word to topic
     function quickAssignSingle(vocabId) {
         document.getElementById('singleAssignVocabId').value = vocabId;
@@ -1529,23 +1668,110 @@
         alert('Đã ghi nhận ôn tập thẻ "' + word + '" (' + ratingText + ')!\nThuật toán SM-2 xếp lịch kiểm tra lại sau ' + days + ' ngày.');
     }
 
-    // Bulk selection handlers
+    // Bulk selection handlers (hỗ trợ chọn trang hiện tại hoặc toàn bộ kết quả đang lọc)
+    var IS_ALL_MATCHING_SELECTED = false;
+    var TOTAL_MATCHING_COUNT = {{ (int) $vocabularies->total() }};
+
+    function syncBulkSelectAllState() {
+        var selectAllInput = document.getElementById('vcbSelectAllMatchingInput');
+        if (selectAllInput) {
+            selectAllInput.value = IS_ALL_MATCHING_SELECTED ? '1' : '0';
+        }
+
+        var excludedContainer = document.getElementById('vcbExcludedIdsContainer');
+        if (excludedContainer) {
+            excludedContainer.innerHTML = '';
+            if (IS_ALL_MATCHING_SELECTED) {
+                document.querySelectorAll('.vcb-item-check').forEach(function(chk) {
+                    if (!chk.checked) {
+                        var input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'excluded_ids[]';
+                        input.value = chk.value;
+                        excludedContainer.appendChild(input);
+                    }
+                });
+            }
+        }
+    }
+
+    function selectAllMatchingVocabularies() {
+        IS_ALL_MATCHING_SELECTED = true;
+        document.querySelectorAll('.vcb-item-check').forEach(function(chk) {
+            chk.checked = true;
+        });
+        var master = document.getElementById('vcbSelectAll');
+        var thMaster = document.getElementById('thSelectAll');
+        if (master) master.checked = true;
+        if (thMaster) thMaster.checked = true;
+        updateSelectedCount();
+    }
+
+    function clearAllMatchingVocabularies() {
+        IS_ALL_MATCHING_SELECTED = false;
+        updateSelectedCount();
+    }
+
     function toggleSelectAll(masterCheckbox) {
         var itemChecks = document.querySelectorAll('.vcb-item-check');
         itemChecks.forEach(function(chk) {
             chk.checked = masterCheckbox.checked;
         });
+        if (!masterCheckbox.checked) {
+            IS_ALL_MATCHING_SELECTED = false;
+        }
+        var thMaster = document.getElementById('thSelectAll');
+        if (thMaster) thMaster.checked = masterCheckbox.checked;
         updateSelectedCount();
     }
 
     function updateSelectedCount() {
+        var allChecks = document.querySelectorAll('.vcb-item-check');
         var checkedCount = document.querySelectorAll('.vcb-item-check:checked').length;
-        document.getElementById('vcbSelectedCountBadge').innerText = 'Đã chọn ' + checkedCount + ' mục';
+        var uncheckedCount = allChecks.length - checkedCount;
+        var effectiveCount = IS_ALL_MATCHING_SELECTED ? Math.max(0, TOTAL_MATCHING_COUNT - uncheckedCount) : checkedCount;
+
+        var badge = document.getElementById('vcbSelectedCountBadge');
+        if (badge) {
+            badge.innerText = IS_ALL_MATCHING_SELECTED
+                ? 'Đã chọn ' + effectiveCount + ' mục (toàn bộ kết quả lọc)'
+                : 'Đã chọn ' + checkedCount + ' mục';
+        }
+
+        var banner = document.getElementById('vcbSelectAllBanner');
+        var bannerText = document.getElementById('vcbSelectAllBannerText');
+        var clearBtn = document.getElementById('vcbClearAllMatchingBtn');
+        if (banner) {
+            if (IS_ALL_MATCHING_SELECTED) {
+                banner.style.display = 'flex';
+                if (bannerText) {
+                    bannerText.innerHTML = 'Đã chọn tất cả <strong>' + effectiveCount + '</strong> từ vựng phù hợp bộ lọc hiện tại.';
+                }
+                if (clearBtn) clearBtn.style.display = 'inline-block';
+            } else if (allChecks.length > 0 && checkedCount === allChecks.length) {
+                banner.style.display = 'flex';
+                if (bannerText) {
+                    bannerText.innerHTML = 'Đã chọn <strong>' + checkedCount + '</strong> từ trên trang này. <button type="button" onclick="selectAllMatchingVocabularies()" style="background: none; border: none; color: #4338ca; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 0 4px;">Chọn tất cả ' + TOTAL_MATCHING_COUNT + ' từ phù hợp bộ lọc</button>';
+                }
+                if (clearBtn) clearBtn.style.display = 'none';
+            } else {
+                banner.style.display = 'none';
+            }
+        }
+
+        syncBulkSelectAllState();
+    }
+
+    function getEffectiveSelectedCount() {
+        if (IS_ALL_MATCHING_SELECTED) {
+            var unchecked = document.querySelectorAll('.vcb-item-check:not(:checked)').length;
+            return Math.max(0, TOTAL_MATCHING_COUNT - unchecked);
+        }
+        return document.querySelectorAll('.vcb-item-check:checked').length;
     }
 
     function openBulkAssignModal() {
-        var checked = document.querySelectorAll('.vcb-item-check:checked');
-        if (checked.length === 0) {
+        if (getEffectiveSelectedCount() === 0) {
             alert('Vui lòng tích chọn ít nhất 1 từ vựng trong danh sách để gán vào bộ thẻ!');
             return;
         }
@@ -1553,19 +1779,35 @@
     }
 
     function confirmBulkAssign() {
+        syncBulkSelectAllState();
         var topicId = document.getElementById('modalAssignTopicSelect').value;
         document.getElementById('bulkActionInput').value = 'assign_topic';
         document.getElementById('bulkTargetTopicInput').value = topicId;
         document.getElementById('vcbBulkForm').submit();
     }
 
+    function submitBulkTts() {
+        var count = getEffectiveSelectedCount();
+        if (count === 0) {
+            alert('Vui lòng tích chọn ít nhất 1 từ vựng để sinh Audio TTS!');
+            return;
+        }
+        if (confirm('Sinh giọng đọc TTS (.mp3) cho ' + count + ' từ vựng đã chọn (chỉ tạo cho từ chưa có audio)?')) {
+            syncBulkSelectAllState();
+            document.getElementById('bulkActionInput').value = 'generate_tts';
+            document.getElementById('vcbBulkForm').submit();
+        }
+    }
+
     function submitBulkDelete() {
-        var checked = document.querySelectorAll('.vcb-item-check:checked');
-        if (checked.length === 0) {
+        var count = getEffectiveSelectedCount();
+        if (count === 0) {
             alert('Vui lòng tích chọn ít nhất 1 từ vựng cần xóa!');
             return;
         }
-        if (confirm('Bạn có chắc chắn muốn xóa ' + checked.length + ' từ vựng đã chọn khỏi hệ thống?')) {
+        var scopeLabel = IS_ALL_MATCHING_SELECTED ? ' (toàn bộ kết quả đang lọc)' : ' (trên trang hiện tại)';
+        if (confirm('Bạn có chắc chắn muốn xóa ' + count + ' từ vựng đã chọn' + scopeLabel + ' khỏi hệ thống?')) {
+            syncBulkSelectAllState();
             document.getElementById('bulkActionInput').value = 'delete';
             document.getElementById('vcbBulkForm').submit();
         }

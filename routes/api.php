@@ -18,11 +18,7 @@ Route::post('/admin/questions/generate-tts', [QuestionController::class, 'genera
 Route::post('/admin/questions/batch-generate-tts', [QuestionController::class, 'batchGenerateTts'])
     ->name('api.admin.questions.batch-generate-tts');
 
-// AI Parser bóc tách file Word (.docx) kèm ảnh nhúng sang JSON đề TOEIC chuẩn
-Route::post('/admin/questions/ai-parse-docx', [AiToeicController::class, 'parseDocx'])
-    ->name('api.admin.questions.ai-parse-docx');
-
-// AI Explanation sinh lời giải chi tiết sau khi học viên nộp bài thi
+// Explanation trả về lời giải từ CSDL sau khi học viên nộp bài thi
 Route::post('/ai/explain-attempt', [AiToeicController::class, 'explainAttempt'])
     ->name('api.ai.explain-attempt');
 

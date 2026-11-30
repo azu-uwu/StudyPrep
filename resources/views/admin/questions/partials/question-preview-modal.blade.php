@@ -165,11 +165,11 @@
                 btn.textContent = 'Đang sinh MP3...';
             }
             if (statusSpan) {
-                statusSpan.textContent = 'Đang gọi TextToSpeechService tạo file MP3...';
+                statusSpan.textContent = 'Đang tạo file MP3...';
             }
 
             var qSet = currentPreviewPayload.question_set || null;
-            fetch('{{ url('/api/admin/questions/generate-tts') }}', {
+            fetch('/api/admin/questions/generate-tts', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -435,7 +435,34 @@
                     else if (partCode === 'SPK_T4') pLabel = 'Bảng thông tin / Lịch trình tham chiếu';
                     else if (partCode === 'PART6' || partCode === 'PART7') pLabel = 'Đoạn văn đọc hiểu (Reading Passage)';
                     if (passageLabel) passageLabel.textContent = pLabel;
-                    passageText.textContent = stimText;
+                    if (/<table[\s>]|<img[\s>]|toeic-context-image/i.test(stimText)) {
+                        var tmpDiv = document.createElement('div');
+                        tmpDiv.innerHTML = stimText
+                            .replace(/<script[\s\S]*?<\/script>/gi, '')
+                            .replace(/<style[\s\S]*?<\/style>/gi, '')
+                            .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                        var allowedTags = { DIV: 1, IMG: 1, TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TH: 1, TD: 1, BR: 1, P: 1, STRONG: 1, EM: 1 };
+                        Array.from(tmpDiv.querySelectorAll('*')).forEach(function (el) {
+                            if (!allowedTags[el.tagName]) {
+                                el.replaceWith(document.createTextNode(el.textContent || ''));
+                                return;
+                            }
+                            if (el.tagName === 'IMG') {
+                                var src = String(el.getAttribute('src') || '').trim();
+                                if (!/^\/?storage\//i.test(src)) {
+                                    el.remove();
+                                } else {
+                                    el.setAttribute('src', src.startsWith('/') ? src : '/' + src);
+                                    el.style.maxWidth = '100%';
+                                    el.style.height = 'auto';
+                                    el.style.display = 'block';
+                                }
+                            }
+                        });
+                        passageText.innerHTML = tmpDiv.innerHTML;
+                    } else {
+                        passageText.textContent = stimText;
+                    }
                     passageBox.style.display = 'block';
                     hasStimulusAnything = true;
                 } else {

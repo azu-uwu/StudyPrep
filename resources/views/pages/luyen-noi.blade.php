@@ -163,7 +163,7 @@
     @php
         $type = request('type', 'sentence'); // 'sentence' hoặc 'passage'
         $reqId = (int)request('id', 1);
-        $backUrl = ($type === 'passage') ? url('/luyen-tap/doc-doan') : url('/luyen-tap/doc-cau');
+        $backUrl = url('/luyen-tap/noi');
     @endphp
 
     <div class="sp-speaking-page">
@@ -204,8 +204,13 @@
         {{-- 2. Vùng nội dung chính --}}
         <main class="sp-speaking-main">
 
-            {{-- Tiêu đề trang: Phát âm --}}
-            <h1 class="sp-speaking-title">Phát âm</h1>
+            {{-- Tiêu đề trang: Part Title & Timing Badge --}}
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
+                <h1 class="sp-speaking-title" style="margin: 0;">{{ $partTitle ?? 'Luyện nói TOEIC Speaking' }}</h1>
+                <div id="partTimingGuide" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 750; color: #0284c7; background: #f0f9ff; border: 1px solid #bae6fd; padding: 5px 12px; border-radius: 8px;">
+                    <span>⏱</span> <span id="partTimingText">Chuẩn bị: 45s • Trả lời: 45s</span>
+                </div>
+            </div>
 
             {{-- Dòng chọn chế độ: Phát âm / Shadowing --}}
             <div class="sp-speaking-mode-row">
@@ -266,14 +271,11 @@
                 {{-- Hiển thị câu đơn (Sentence) hoặc đoạn văn (Passage) --}}
                 <div class="sp-sentence-text" id="sentenceDisplay"></div>
 
-                {{-- Phiên âm IPA --}}
-                <div class="sp-sentence-ipa" id="sentenceIpa"></div>
-
                 {{-- Khung hiển thị bản dịch tiếng Việt khi nhấn Dịch --}}
                 <div class="sp-sentence-translation" id="sentenceTranslation"></div>
             </div>
 
-            {{-- 5. Hàng công cụ phụ trợ: Dịch, IPA và Lời nhắc --}}
+            {{-- 5. Hàng công cụ phụ trợ: Dịch và Lời nhắc --}}
             <div class="sp-tools-row">
                 <div class="sp-tools-left">
                     <button type="button" class="sp-tool-btn sp-tool-btn--outline" id="translateBtn" onclick="toggleTranslation()">
@@ -282,17 +284,9 @@
                         </svg>
                         <span>Dịch</span>
                     </button>
-
-                    <button type="button" class="sp-tool-btn sp-tool-btn--primary" id="ipaToggleBtn" onclick="toggleIpa()">
-                        <svg viewBox="0 0 24 24" fill="none">
-                            <circle cx="12" cy="12" r="9"/>
-                            <path d="M12 8v8M8 12h8" stroke-linecap="round"/>
-                        </svg>
-                        <span>IPA</span>
-                    </button>
                 </div>
 
-                <p class="sp-tools-hint">Ấn vào từ để xem cách phát âm.</p>
+                <p class="sp-tools-hint">Ấn vào từ để nghe phát âm.</p>
             </div>
 
             {{-- 6. Điều hướng câu trước / câu tiếp --}}
@@ -365,6 +359,7 @@
     {{-- JavaScript điều khiển toàn bộ tương tác --}}
     <script>
         const currentPracticeType = "{{ $type }}"; // 'sentence' hoặc 'passage'
+        const currentPart = {{ $part ?? 1 }};
         const initialId = {{ $reqId }};
 
         // Dữ liệu câu hỏi thực tế tải từ Database (bảng questions)
@@ -378,12 +373,11 @@
                     { text: "If you have a good job,", color: "red" },
                     { text: "think smart.", color: "green" }
                 ],
-                ipa: "ɪf  ju:  hæv  ə  gʊd  dʒɒb,  θɪŋk  smɑ:t.",
                 translation: "Nếu bạn có một công việc tốt, hãy suy nghĩ thông minh."
             }
         ];
-        const storageBookmarkKey = (currentPracticeType === 'passage') ? 'studyprep_passage_bookmarks' : 'studyprep_sentence_bookmarks';
-        const storageCountKey = (currentPracticeType === 'passage') ? 'studyprep_passage_practice_counts' : 'studyprep_sentence_practice_counts';
+        const storageBookmarkKey = 'studyprep_speaking_part_' + currentPart + '_bookmarks';
+        const storageCountKey = 'studyprep_speaking_part_' + currentPart + '_counts';
 
         // Tìm chỉ số phần tử theo id
         let currentIndex = activeDataset.findIndex(item => item.id === initialId);
@@ -417,40 +411,65 @@
             displayEl.className = (currentPracticeType === 'passage') ? 'sp-passage-display' : 'sp-sentence-text';
             displayEl.innerHTML = '';
 
-            data.chunks.forEach(chunk => {
-                const chunkSpan = document.createElement('span');
-                chunkSpan.className = 'sp-chunk-' + chunk.color;
-                chunkSpan.title = 'Bấm để nghe cụm này';
+            // Hiển thị hình ảnh tranh nếu có (Part 2: Describe a Picture)
+            if (data.image_url) {
+                const imgWrap = document.createElement('div');
+                imgWrap.style.cssText = 'text-align: center; margin-bottom: 18px; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 14px; padding: 14px;';
+                const img = document.createElement('img');
+                img.src = data.image_url;
+                img.alt = 'Hình ảnh bài thi Speaking';
+                img.style.cssText = 'max-width: 100%; max-height: 380px; object-fit: contain; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.06);';
+                imgWrap.appendChild(img);
+                displayEl.appendChild(imgWrap);
+            }
 
-                // Tách từng từ để người dùng có thể nhấp vào từ bất kỳ để nghe phát âm
-                const words = chunk.text.split(' ');
-                words.forEach((w, wIdx) => {
-                    const wordSpan = document.createElement('span');
-                    wordSpan.className = 'sp-clickable-word';
-                    wordSpan.textContent = w + (wIdx < words.length - 1 ? ' ' : '');
-                    wordSpan.onclick = function(e) {
-                        e.stopPropagation();
-                        speakWord(w.replace(/[.,/#!$%^&*;:{}=\-_`~()?'"]/g, ""));
+            // Hiển thị ngữ cảnh / tài liệu văn bản nếu có (Part 4: Information Provided)
+            if (data.stimulus_text) {
+                const stimWrap = document.createElement('div');
+                stimWrap.style.cssText = 'margin-bottom: 16px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; font-size: 13.5px; white-space: pre-wrap; line-height: 1.55; color: #1e293b;';
+                stimWrap.textContent = data.stimulus_text;
+                displayEl.appendChild(stimWrap);
+            }
+
+            // Cập nhật hướng dẫn thời gian chuẩn bị & thời gian nói
+            const timingTextEl = document.getElementById('partTimingText');
+            if (timingTextEl && (data.prep_time || data.response_time)) {
+                timingTextEl.textContent = `Chuẩn bị: ${data.prep_time || 0}s • Thời gian nói: ${data.response_time || 0}s`;
+            }
+
+            if (data.chunks && Array.isArray(data.chunks)) {
+                data.chunks.forEach(chunk => {
+                    const chunkSpan = document.createElement('span');
+                    chunkSpan.className = 'sp-chunk-' + chunk.color;
+                    chunkSpan.title = 'Bấm để nghe cụm này';
+
+                    // Tách từng từ để người dùng có thể nhấp vào từ bất kỳ để nghe phát âm
+                    const words = chunk.text.split(' ');
+                    words.forEach((w, wIdx) => {
+                        const wordSpan = document.createElement('span');
+                        wordSpan.className = 'sp-clickable-word';
+                        wordSpan.textContent = w + (wIdx < words.length - 1 ? ' ' : '');
+                        wordSpan.onclick = function(e) {
+                            e.stopPropagation();
+                            speakWord(w.replace(/[.,/#!$%^&*;:{}=\-_`~()?'"]/g, ""));
+                        };
+                        chunkSpan.appendChild(wordSpan);
+                    });
+
+                    // Click đúp hoặc click cả cụm
+                    chunkSpan.onclick = function() {
+                        speakText(chunk.text);
                     };
-                    chunkSpan.appendChild(wordSpan);
+
+                    displayEl.appendChild(chunkSpan);
+                    displayEl.appendChild(document.createTextNode(' '));
                 });
-
-                // Click đúp hoặc click cả cụm
-                chunkSpan.onclick = function() {
-                    speakText(chunk.text);
-                };
-
-                displayEl.appendChild(chunkSpan);
-                displayEl.appendChild(document.createTextNode(' '));
-            });
-
-            // Phiên âm IPA
-            const ipaEl = document.getElementById('sentenceIpa');
-            ipaEl.className = (currentPracticeType === 'passage') ? 'sp-passage-ipa' : 'sp-sentence-ipa';
-            ipaEl.textContent = data.ipa;
+            } else if (data.fullText) {
+                displayEl.appendChild(document.createTextNode(data.fullText));
+            }
 
             // Bản dịch
-            document.getElementById('sentenceTranslation').innerHTML = `💡 <strong>Bản dịch:</strong> ${data.translation}`;
+            document.getElementById('sentenceTranslation').innerHTML = `💡 <strong>Bản dịch:</strong> ${data.translation || ''}`;
 
             // Nút chuyển bài
             const prevBtn = document.getElementById('prevQuestionBtn');
@@ -513,7 +532,7 @@
                 currentIndex = nextIdx;
                 renderItem(currentIndex);
                 // Cập nhật URL mà không reload trang
-                const newUrl = `${window.location.pathname}?type=${currentPracticeType}&id=${activeDataset[currentIndex].id}`;
+                const newUrl = `${window.location.pathname}?part=${currentPart}&type=${currentPracticeType}&id=${activeDataset[currentIndex].id}`;
                 window.history.pushState({ path: newUrl }, '', newUrl);
             }
         }
@@ -653,19 +672,6 @@
             }
         }
 
-        // Bật / tắt phiên âm IPA
-        function toggleIpa() {
-            const ipaEl = document.getElementById('sentenceIpa');
-            const btn = document.getElementById('ipaToggleBtn');
-            if (ipaEl.classList.contains('is-hidden')) {
-                ipaEl.classList.remove('is-hidden');
-                btn.className = 'sp-tool-btn sp-tool-btn--primary';
-            } else {
-                ipaEl.classList.add('is-hidden');
-                btn.className = 'sp-tool-btn sp-tool-btn--outline';
-            }
-        }
-
         let recordingBlobs = {};
 
         // Ghi âm Micro thực tế với MediaRecorder API
@@ -801,7 +807,11 @@
             const formData = new FormData();
             formData.append('audio', blob, 'speaking_record.webm');
             formData.append('question_id', questionId);
+            formData.append('part', currentPart);
             formData.append('type', currentPracticeType);
+            if (currentItem && currentItem.fullText) {
+                formData.append('target_text', currentItem.fullText);
+            }
             formData.append('_token', '{{ csrf_token() }}');
 
             try {

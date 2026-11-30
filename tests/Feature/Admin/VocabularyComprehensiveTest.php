@@ -856,7 +856,8 @@ class VocabularyComprehensiveTest extends TestCase
             } else {
                 $delResp = $this->actingAs($this->admin)->delete(route('admin.vocabularies.destroy', $vocab));
             }
-            $delResp->assertRedirect(route('admin.vocabularies.index'));
+            $delResp->assertRedirect();
+            $this->assertStringStartsWith(route('admin.vocabularies.index'), (string) $delResp->headers->get('Location'));
 
             $this->assertDatabaseMissing('vocabularies', ['vocabulary_id' => $vocab->vocabulary_id]);
             $this->assertDatabaseMissing('user_vocabulary', ['vocabulary_id' => $vocab->vocabulary_id]);

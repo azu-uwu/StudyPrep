@@ -61,6 +61,53 @@ class MockTestFlowTest extends TestCase
     }
 
     /**
+     * Test màn hình giới thiệu đề thi KHÔNG hiển thị banner "bài thi làm dở" nếu lượt thi gần nhất đã COMPLETED
+     */
+    public function test_intro_page_does_not_show_continue_button_when_latest_attempt_is_completed(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasTable('attempts')) {
+            $this->markTestSkipped('Database tables not migrated in current environment.');
+        }
+
+        $testForm = TestForm::query()->first();
+        if (! $testForm) {
+            $this->markTestSkipped('No test form in DB.');
+        }
+
+        $userId = User::query()->value('user_id') ?? 1;
+
+        // Attempt cũ từ nhiều ngày trước đang IN_PROGRESS
+        $oldAttempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => $testForm->test_form_id,
+            'session_type' => 'FULL_TEST',
+            'started_at' => now()->subDays(6),
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        // Attempt mới hơn đã hoàn thành COMPLETED
+        $completedAttempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => $testForm->test_form_id,
+            'session_type' => 'FULL_TEST',
+            'started_at' => now()->subMinutes(30),
+            'ended_at' => now()->subMinutes(10),
+            'status' => 'COMPLETED',
+        ]);
+
+        $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
+            ->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
+
+        $response->assertStatus(200);
+        $response->assertDontSee('Tiếp tục làm bài');
+        $response->assertDontSee('Bạn có bài thi đang làm dở');
+
+        // Cleanup
+        $oldAttempt->delete();
+        $completedAttempt->delete();
+    }
+
+    /**
      * Test thoát không lưu (discard attempt) xóa sạch bản ghi và không để lại rác CSDL
      */
     public function test_discard_attempt_removes_attempt_cleanly(): void

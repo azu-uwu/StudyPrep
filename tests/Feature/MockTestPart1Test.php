@@ -18,6 +18,9 @@ class MockTestPart1Test extends TestCase
             'database.connections.mysql.database' => 'studyprep',
         ]);
         $this->user = User::first();
+        if ($this->user) {
+            $this->user->update(['energy' => 100]);
+        }
     }
 
     public function test_exam_intro_page_renders_successfully(): void
@@ -56,7 +59,8 @@ class MockTestPart1Test extends TestCase
         $this->assertSame('IN_PROGRESS', $attempt->status);
 
         // Verify attempt has exactly 6 questions
-        $this->assertCount(6, $attempt->responses);
+        $qIds = session("attempt_{$attempt->attempt_id}_question_ids");
+        $this->assertCount(6, $qIds ?? $attempt->responses);
     }
 
     public function test_part1_exam_interface_contains_photo_audio_and_circle_options(): void

@@ -570,13 +570,36 @@
         position: absolute;
         top: calc(100% + 8px);
         right: 0;
-        width: 290px;
+        width: 350px;
+        max-height: 480px;
+        overflow-y: auto;
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
         padding: 14px 16px;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
         z-index: 1000;
+    }
+    .palette-popover::-webkit-scrollbar {
+        width: 6px;
+    }
+    .palette-popover::-webkit-scrollbar-track {
+        background: #f1f5f9;
+        border-radius: 4px;
+    }
+    .palette-popover::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 4px;
+    }
+    .palette-popover-section {
+        margin-bottom: 14px;
+    }
+    .palette-popover-section:last-child {
+        margin-bottom: 0;
+    }
+    .palette-popover-section + .palette-popover-section {
+        padding-top: 12px;
+        border-top: 1px dashed #e2e8f0;
     }
     .palette-popover-header {
         display: flex;
@@ -585,11 +608,12 @@
         font-size: 11.5px;
         font-weight: 800;
         color: #1e293b;
-        margin-bottom: 12px;
+        margin-bottom: 8px;
     }
     .palette-popover-part {
         color: #0f172a;
         font-size: 12px;
+        font-weight: 800;
         letter-spacing: 0.02em;
     }
     .palette-popover-progress {
@@ -604,15 +628,16 @@
     .palette-popover-grid {
         display: grid;
         grid-template-columns: repeat(6, 1fr);
-        gap: 8px;
+        gap: 6px;
     }
     .palette-popover-cell {
-        height: 36px;
-        border-radius: 8px;
+        position: relative;
+        height: 34px;
+        border-radius: 7px;
         border: 1px solid #e2e8f0;
         background: #ffffff;
         color: #334155;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 750;
         display: grid;
         place-items: center;
@@ -625,15 +650,25 @@
         color: #0284c7;
     }
     .palette-popover-cell.current {
-        background: #0284c7;
-        color: #ffffff;
-        border-color: #0284c7;
+        background: #0284c7 !important;
+        color: #ffffff !important;
+        border-color: #0284c7 !important;
         box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
     }
     .palette-popover-cell.answered {
         background: #4f46e5;
         color: #ffffff;
         border-color: #4f46e5;
+    }
+    .palette-popover-cell.flagged::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #eab308;
     }
 
     /* SPEAKING / WRITING */
@@ -775,7 +810,7 @@
   <strong style="font-size: 11px; color: #171a35;">{{ $examTestForm->title }}</strong>
   <span class="top-sep"></span>
   <span class="question-count" id="questionCount">Q 1/{{ count($examQuestions ?? []) }}</span>
-  <span class="timer" id="timer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
+  <span class="timer" id="timer">◷ {{ sprintf('%02d:%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60), $remainingSeconds % 60) }}</span>
 </header>
 <main class="workspace">
   <section class="panel left-panel">
@@ -837,7 +872,7 @@
         </a>
         <button type="button" class="topbar-btn-close" id="btnExit" title="Thoát bài thi" aria-label="Thoát">×</button>
         <span class="topbar-question-badge" id="topbarQuestionBadge">Q 1/{{ $totalQuestions }}</span>
-        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60)) }}</span>
+        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60), $remainingSeconds % 60) }}</span>
     </div>
 
     <div class="topbar-center">
@@ -859,14 +894,9 @@
             <span>✈</span> <span>Nộp bài</span>
         </button>
 
-        <!-- PALETTE POPOVER DROPDOWN (Screenshot 9) -->
+        <!-- PALETTE POPOVER DROPDOWN (Cả 7 Part) -->
         <div class="palette-popover" id="palettePopover" style="display: none;">
-            <div class="palette-popover-header">
-                <span class="palette-popover-part" id="popoverPartName">PART 1</span>
-                <span class="palette-popover-progress" id="popoverProgressText">Hoàn thành 0% (0/6)</span>
-                <span class="palette-popover-caret">⌵</span>
-            </div>
-            <div class="palette-popover-grid" id="popoverGrid"></div>
+            <div id="popoverPartsContainer"></div>
         </div>
     </div>
 </header>
@@ -1129,11 +1159,17 @@
     const exitConfirmModal = document.getElementById('exitConfirmModal');
     const btnCancelExit = document.getElementById('btnCancelExit');
 
-    // 1. Đồng hồ đếm ngược (định dạng 2 chữ số giờ và 2 chữ số phút HH:mm)
+    // 1. Đồng hồ đếm ngược (định dạng HH:mm:ss cập nhật từng giây)
     function formatTime(sec) {
+        if (sec < 0) sec = 0;
         const h = Math.floor(sec / 3600);
         const m = Math.floor((sec % 3600) / 60);
-        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+        const s = sec % 60;
+        return [
+            String(h).padStart(2, '0'),
+            String(m).padStart(2, '0'),
+            String(s).padStart(2, '0')
+        ].join(':');
     }
 
     const timerInterval = setInterval(function () {
@@ -1144,9 +1180,11 @@
             return;
         }
         remainingSeconds--;
-        topbarTimer.textContent = '◷ ' + formatTime(remainingSeconds);
+        if (topbarTimer) topbarTimer.textContent = '◷ ' + formatTime(remainingSeconds);
+        const legacyTimer = document.getElementById('timer');
+        if (legacyTimer) legacyTimer.textContent = '◷ ' + formatTime(remainingSeconds);
     }, 1000);
-    topbarTimer.textContent = '◷ ' + formatTime(remainingSeconds);
+    if (topbarTimer) topbarTimer.textContent = '◷ ' + formatTime(remainingSeconds);
 
     // 2. Audio Player
     function formatAudioTime(seconds) {
@@ -1573,47 +1611,73 @@
         }
     });
 
-    // 10. Question Palette Modal & Popover (Screenshot 9)
+    // 10. Question Palette Modal & Popover (Hiển thị tổng quan cả 7 Part)
     const palettePopover = document.getElementById('palettePopover');
-    const popoverPartName = document.getElementById('popoverPartName');
-    const popoverProgressText = document.getElementById('popoverProgressText');
-    const popoverGrid = document.getElementById('popoverGrid');
+    const popoverPartsContainer = document.getElementById('popoverPartsContainer');
 
     function renderPopoverPalette() {
-        if (!palettePopover) return;
+        if (!palettePopover || !popoverPartsContainer) return;
         const currentC = clusters[currentClusterIdx];
-        const secCode = currentC ? currentC.section_code : 'PART1';
 
-        // Lọc các câu hỏi thuộc Part đang làm
-        const partQuestions = flatQuestions.filter(q => q.section_code === secCode);
-        const answeredInPart = partQuestions.filter(q => userAnswers[q.question_id] && userAnswers[q.question_id].trim() !== '').length;
-        const totalInPart = partQuestions.length;
-        const pct = totalInPart > 0 ? Math.round((answeredInPart / totalInPart) * 100) : 0;
+        // Nhóm tất cả các câu hỏi theo Part (PART 1 đến PART 7)
+        const groupedByPart = {};
+        flatQuestions.forEach(function (fq) {
+            const sec = fq.section_code || 'PART';
+            if (!groupedByPart[sec]) {
+                groupedByPart[sec] = [];
+            }
+            groupedByPart[sec].push(fq);
+        });
 
-        popoverPartName.textContent = secCode;
-        popoverProgressText.textContent = `Hoàn thành ${pct}% (${answeredInPart}/${totalInPart})`;
+        popoverPartsContainer.innerHTML = '';
 
-        popoverGrid.innerHTML = '';
-        partQuestions.forEach(function (fq) {
-            const cell = document.createElement('div');
-            cell.className = 'palette-popover-cell';
-            cell.textContent = fq.part_q_num || fq.sequence_no;
+        Object.keys(groupedByPart).forEach(function (secCode) {
+            const partQuestions = groupedByPart[secCode];
+            const answeredInPart = partQuestions.filter(q => userAnswers[q.question_id] && userAnswers[q.question_id].trim() !== '').length;
+            const totalInPart = partQuestions.length;
+            const pct = totalInPart > 0 ? Math.round((answeredInPart / totalInPart) * 100) : 0;
 
-            const isCurrent = currentC && currentC.questions.some(q => q.question_id === fq.question_id);
-            if (isCurrent) cell.classList.add('current');
+            const sectionEl = document.createElement('div');
+            sectionEl.className = 'palette-popover-section';
 
-            const hasAns = (userAnswers[fq.question_id] && userAnswers[fq.question_id].trim() !== '');
-            if (hasAns) cell.classList.add('answered');
+            const headerEl = document.createElement('div');
+            headerEl.className = 'palette-popover-header';
+            headerEl.innerHTML = `
+                <span class="palette-popover-part">${secCode}</span>
+                <span class="palette-popover-progress">Hoàn thành ${pct}% (${answeredInPart}/${totalInPart})</span>
+            `;
+            sectionEl.appendChild(headerEl);
 
-            cell.addEventListener('click', function (e) {
-                e.stopPropagation();
-                palettePopover.style.display = 'none';
-                currentClusterIdx = fq.cluster_index;
-                seenDirections[fq.section_code] = true;
-                renderCurrentCluster();
+            const gridEl = document.createElement('div');
+            gridEl.className = 'palette-popover-grid';
+
+            partQuestions.forEach(function (fq) {
+                const cell = document.createElement('div');
+                cell.className = 'palette-popover-cell';
+                cell.textContent = fq.part_q_num || fq.sequence_no;
+                cell.title = `Câu ${fq.sequence_no} (${secCode})`;
+
+                const isCurrent = currentC && currentC.questions.some(q => q.question_id === fq.question_id);
+                if (isCurrent) cell.classList.add('current');
+
+                const hasAns = (userAnswers[fq.question_id] && userAnswers[fq.question_id].trim() !== '');
+                if (hasAns) cell.classList.add('answered');
+
+                if (bookmarkedQuestions[fq.question_id]) cell.classList.add('flagged');
+
+                cell.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    palettePopover.style.display = 'none';
+                    currentClusterIdx = fq.cluster_index;
+                    seenDirections[fq.section_code] = true;
+                    renderCurrentCluster();
+                });
+
+                gridEl.appendChild(cell);
             });
 
-            popoverGrid.appendChild(cell);
+            sectionEl.appendChild(gridEl);
+            popoverPartsContainer.appendChild(sectionEl);
         });
     }
 

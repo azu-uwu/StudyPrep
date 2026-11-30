@@ -12,7 +12,7 @@ use RuntimeException;
  */
 class PythonPdfLayoutExtractor implements PdfLayoutExtractorInterface
 {
-    public function extract(string $pdfAbsolutePath, string $imageOutputDir, string $relativeImagePrefix): array
+    public function extract(string $pdfAbsolutePath, string $imageOutputDir, string $relativeImagePrefix, string $importScope = 'AUTO'): array
     {
         if (! File::isFile($pdfAbsolutePath)) {
             throw new RuntimeException("Không tìm thấy file PDF tại đường dẫn: {$pdfAbsolutePath}");
@@ -26,12 +26,27 @@ class PythonPdfLayoutExtractor implements PdfLayoutExtractorInterface
         }
 
         $pythonBin = $this->resolvePythonBinary();
-        $result = Process::timeout(120)->run([
-            $pythonBin,
-            $scriptPath,
-            $pdfAbsolutePath,
-            $imageOutputDir,
-        ]);
+        $systemRoot = (string) (getenv('SystemRoot') ?: getenv('SYSTEMROOT') ?: 'C:\\Windows');
+        $winDir = (string) (getenv('WINDIR') ?: $systemRoot);
+        $tempDir = (string) (getenv('TEMP') ?: getenv('TMP') ?: sys_get_temp_dir());
+
+        $result = Process::timeout(120)
+            ->env([
+                'SystemRoot' => $systemRoot,
+                'SYSTEMROOT' => $systemRoot,
+                'WINDIR' => $winDir,
+                'TEMP' => $tempDir,
+                'TMP' => $tempDir,
+                'PYTHONHASHSEED' => '0',
+                'PYTHONIOENCODING' => 'utf-8',
+            ])
+            ->run([
+                $pythonBin,
+                $scriptPath,
+                $pdfAbsolutePath,
+                $imageOutputDir,
+                '--scope='.strtoupper($importScope),
+            ]);
 
         if (! $result->successful()) {
             $err = trim($result->errorOutput() ?: $result->output());
@@ -76,13 +91,40 @@ class PythonPdfLayoutExtractor implements PdfLayoutExtractorInterface
 
         $prefix = rtrim(str_replace('\\', '/', $relativeImagePrefix), '/');
         foreach ($decoded['pages'] as $pIdx => $page) {
-            if (! isset($page['images']) || ! is_array($page['images'])) {
-                continue;
+            if (isset($page['images']) && is_array($page['images'])) {
+                foreach ($page['images'] as $iIdx => $img) {
+                    $fileName = (string) ($img['file_name'] ?? '');
+                    $decoded['pages'][$pIdx]['images'][$iIdx]['relative_path'] = $fileName !== ''
+                        ? $prefix.'/'.$fileName
+                        : '';
+                }
             }
-            foreach ($page['images'] as $iIdx => $img) {
-                $fileName = (string) ($img['file_name'] ?? '');
-                $decoded['pages'][$pIdx]['images'][$iIdx]['relative_path'] = $fileName !== ''
-                    ? $prefix.'/'.$fileName
+            if (isset($page['context_images']) && is_array($page['context_images'])) {
+                foreach ($page['context_images'] as $cIdx => $ctxImg) {
+                    $fileName = (string) ($ctxImg['file_name'] ?? '');
+                    $relPath = $fileName !== '' ? $prefix.'/'.$fileName : '';
+                    $decoded['pages'][$pIdx]['context_images'][$cIdx]['relative_path'] = $relPath;
+                    $decoded['pages'][$pIdx]['context_images'][$cIdx]['url'] = $relPath !== ''
+                        ? '/'.ltrim($relPath, '/')
+                        : '';
+                }
+            }
+            if (isset($page['scan_table_regions']) && is_array($page['scan_table_regions'])) {
+                foreach ($page['scan_table_regions'] as $sIdx => $scanReg) {
+                    $fileName = (string) ($scanReg['file_name'] ?? '');
+                    $relPath = $fileName !== '' ? $prefix.'/'.$fileName : '';
+                    $decoded['pages'][$pIdx]['scan_table_regions'][$sIdx]['relative_path'] = $relPath;
+                    $decoded['pages'][$pIdx]['scan_table_regions'][$sIdx]['url'] = $relPath !== ''
+                        ? '/'.ltrim($relPath, '/')
+                        : '';
+                }
+            }
+            if (isset($page['scan_page_image']) && is_array($page['scan_page_image'])) {
+                $fileName = (string) ($page['scan_page_image']['file_name'] ?? '');
+                $relPath = $fileName !== '' ? $prefix.'/'.$fileName : '';
+                $decoded['pages'][$pIdx]['scan_page_image']['relative_path'] = $relPath;
+                $decoded['pages'][$pIdx]['scan_page_image']['url'] = $relPath !== ''
+                    ? '/'.ltrim($relPath, '/')
                     : '';
             }
         }
@@ -90,16 +132,29 @@ class PythonPdfLayoutExtractor implements PdfLayoutExtractorInterface
         return $decoded;
     }
 
-    private function resolvePythonBinary(): string
+    public function resolvePythonBinary(): string
     {
         $configured = (string) env('PDF_IMPORT_PYTHON_BIN', '');
         if ($configured !== '' && File::exists($configured)) {
             return $configured;
         }
 
-        $laragonPython = 'D:\\HoangMyLinh\\laragon\\bin\\python\\python-3.10\\python.exe';
-        if (File::exists($laragonPython)) {
-            return $laragonPython;
+        $localAppData = (string) (getenv('LOCALAPPDATA') ?: '');
+        $candidates = array_merge(
+            [
+                'D:\\laragon\\bin\\python\\python-3.10\\python.exe',
+                'C:\\laragon\\bin\\python\\python-3.10\\python.exe',
+                'D:\\HoangMyLinh\\laragon\\bin\\python\\python-3.10\\python.exe',
+            ],
+            glob('D:\\laragon\\bin\\python\\*\\python.exe') ?: [],
+            glob('C:\\laragon\\bin\\python\\*\\python.exe') ?: [],
+            $localAppData !== '' ? (glob($localAppData.'\\Programs\\Python\\Python*\\python.exe') ?: []) : []
+        );
+
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate) && $candidate !== '' && File::exists($candidate)) {
+                return $candidate;
+            }
         }
 
         return PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3';

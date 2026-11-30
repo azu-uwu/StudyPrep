@@ -12,6 +12,7 @@ use App\Models\TestBlueprint;
 use App\Models\TestForm;
 use App\Models\User;
 use App\Services\DocxToStandardXmlService;
+use App\Services\PdfImport\OptionalGeminiPatchService;
 use App\Services\PdfImport\Parsers\PdfAnswerScriptParser;
 use App\Services\TestFormService;
 use App\Services\TextToSpeechService;
@@ -21,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\CreatesStudyPrepSchema;
@@ -1294,9 +1296,16 @@ class QuestionControllerTest extends TestCase
         QuestionType::create(['question_type_id' => 1, 'name' => 'Multiple Choice', 'response_mode' => 'SINGLE_CHOICE']);
         QuestionType::create(['question_type_id' => 3, 'name' => 'Audio Listening', 'response_mode' => 'SINGLE_CHOICE']);
 
-        // Commit staging is non-blocking (does not call TTS synchronously during commit)
+        // Commit staging synthesizes TTS MP3 for Listening sets with transcript when auto_generate_tts=1
         $this->mock(TextToSpeechService::class, function ($mock): void {
-            $mock->shouldNotReceive('synthesize');
+            $mock->shouldReceive('synthesize')->andReturn([
+                'audio_url' => '/storage/audio/listening/part_1/mock_part1.mp3',
+                'relative_path' => 'storage/audio/listening/part_1/mock_part1.mp3',
+                'file_path' => storage_path('app/public/audio/listening/part_1/mock_part1.mp3'),
+                'file_size' => 1024,
+                'duration_estimate' => 5,
+                'cleaned_text' => 'Look at the picture.',
+            ]);
         });
 
         // Build a real .docx with an embedded PNG image + Part 1 + Part 5
@@ -1357,7 +1366,7 @@ class QuestionControllerTest extends TestCase
             'status' => 'ACTIVE',
         ]);
         $this->assertDatabaseHas('question_set', [
-            'audio_url' => null,
+            'audio_url' => '/storage/audio/listening/part_1/mock_part1.mp3',
         ]);
 
         // Cleanup promoted image created during test
@@ -1483,9 +1492,9 @@ TXT;
         $parsed = $parser->parseLines(explode("\n", $rawText), 'AUTO');
         $this->assertCount(3, $parsed);
 
-        // 101 -> PART5, suy ra đáp án A ("at"), sạch dấu | và "Giải thích chi tiết ▲"
+        // 101 -> PART5, không tự bịa đáp án khi thiếu key, sạch dấu | và "Giải thích chi tiết ▲"
         $this->assertSame('PART5', $parsed[0]['part_code']);
-        $this->assertSame('A', $parsed[0]['correct']);
+        $this->assertSame('', (string) ($parsed[0]['correct'] ?? ''));
         $this->assertStringNotContainsString('|', (string) $parsed[0]['explanation']);
         $this->assertStringNotContainsString('Giải thích chi tiết', (string) $parsed[0]['explanation']);
 
@@ -1515,14 +1524,15 @@ TXT;
 
         $paragraphs = [
             'Part 2:',
-            'Q131-134',
-            'Questions 131-134 refer to the following letter.',
+            'Q131-132',
+            'Questions 131-132 refer to the following letter.',
             'This is in response to your ------- 131 e-mail notifying us about the April shipment. Rest assured the error will not ------- 132 again.',
             'Question 31 : 131',
             'A.constant',
             'B.nearby',
             'C.early',
             'D.recent',
+            'Đáp án: D',
             'Giải thích chi tiết ▲',
             '| This is in response to your recent e-mail notifying us about the April shipment. |',
             'Question 32 : 132',
@@ -1530,6 +1540,7 @@ TXT;
             'B.revise',
             'C.affect',
             'D.occur',
+            'Đáp án: D',
             'Giải thích chi tiết ▲',
             '| Rest assured the error will not occur again. |',
         ];
@@ -2839,5 +2850,445 @@ TXT;
         $this->assertSame('The meeting starts at 9.', $merged[0]['content']);
         $this->assertCount(4, $merged[0]['options']);
         $this->assertSame('C', $merged[0]['correct']);
+    }
+
+    public function test_unified_bulk_import_ui_renders_single_form_without_tabs(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $res = $this->actingAs($admin)->get(route('admin.questions.bulk-import'));
+        $res->assertOk();
+        $res->assertSee('Tệp đề thi chính');
+        $res->assertSee('Tệp Đáp án &amp; Lời giải', false);
+        $res->assertSee(route('admin.questions.import.unified-preview'), false);
+        $res->assertDontSee('Nhập từ Word / Excel');
+        $res->assertDontSee('Nhập từ PDF');
+    }
+
+    public function test_unified_preview_supports_xlsx_with_zip_media_and_csv_without_defaulting_a(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rcSkill = Skill::create(['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading']);
+        ExamSection::create(['section_id' => 5, 'skill_id' => $rcSkill->skill_id, 'code' => 'PART5', 'name' => 'Part 5', 'sequence_no' => 5]);
+
+        // Build real .xlsx with 2 questions (101 has answer B, 102 has empty answer -> must remain null!)
+        $xlsxPath = tempnam(sys_get_temp_dir(), 'studyprep_xlsx_').'.xlsx';
+        $zip = new \ZipArchive;
+        $zip->open($xlsxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            .'<row r="1"><c r="A1" t="inlineStr"><is><t>seq</t></is></c><c r="B1" t="inlineStr"><is><t>part</t></is></c><c r="C1" t="inlineStr"><is><t>content</t></is></c><c r="D1" t="inlineStr"><is><t>option_a</t></is></c><c r="E1" t="inlineStr"><is><t>option_b</t></is></c><c r="F1" t="inlineStr"><is><t>option_c</t></is></c><c r="G1" t="inlineStr"><is><t>option_d</t></is></c><c r="H1" t="inlineStr"><is><t>correct</t></is></c><c r="I1" t="inlineStr"><is><t>image_filename</t></is></c></row>'
+            .'<row r="2"><c r="A2"><v>101</v></c><c r="B2" t="inlineStr"><is><t>PART5</t></is></c><c r="C2" t="inlineStr"><is><t>She ------- the report.</t></is></c><c r="D2" t="inlineStr"><is><t>write</t></is></c><c r="E2" t="inlineStr"><is><t>wrote</t></is></c><c r="F2" t="inlineStr"><is><t>writing</t></is></c><c r="G2" t="inlineStr"><is><t>written</t></is></c><c r="H2" t="inlineStr"><is><t>B</t></is></c><c r="I2" t="inlineStr"><is><t>chart101.png</t></is></c></row>'
+            .'<row r="3"><c r="A3"><v>102</v></c><c r="B3" t="inlineStr"><is><t>PART5</t></is></c><c r="C3" t="inlineStr"><is><t>Missing key question?</t></is></c><c r="D3" t="inlineStr"><is><t>Opt1</t></is></c><c r="E3" t="inlineStr"><is><t>Opt2</t></is></c><c r="F3" t="inlineStr"><is><t>Opt3</t></is></c><c r="G3" t="inlineStr"><is><t>Opt4</t></is></c><c r="H3" t="inlineStr"><is><t></t></is></c><c r="I3" t="inlineStr"><is><t></t></is></c></row>'
+            .'</sheetData></worksheet>');
+        $zip->close();
+
+        // Build media .zip with chart101.png
+        $mediaZipPath = tempnam(sys_get_temp_dir(), 'studyprep_media_').'.zip';
+        $mZip = new \ZipArchive;
+        $mZip->open($mediaZipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $mZip->addFromString('chart101.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+        $mZip->close();
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => new UploadedFile($xlsxPath, 'exam.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true),
+            'answer_file' => new UploadedFile($mediaZipPath, 'media.zip', 'application/zip', null, true),
+            'import_scope' => 'AUTO',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $resp->assertRedirect();
+        $batchId = basename((string) $resp->headers->get('Location'));
+
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload($batchId);
+        $this->assertIsArray($staging);
+        $this->assertSame(2, $staging['summary']['total_questions']);
+        $this->assertSame('B', $staging['sets'][0]['questions'][0]['correct']);
+        $this->assertStringContainsString('chart101.png', (string) ($staging['sets'][0]['media_url'] ?? ''));
+        $this->assertNull($staging['sets'][1]['questions'][0]['correct']);
+        $this->assertContains('Chưa xác định đáp án đúng.', $staging['sets'][1]['questions'][0]['errors']);
+
+        app(DocxToStandardXmlService::class)->forgetStagingPayload($batchId);
+        @unlink($xlsxPath);
+        @unlink($mediaZipPath);
+    }
+
+    public function test_unified_preview_merges_separate_docx_main_and_csv_answer_key(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rcSkill = Skill::create(['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading']);
+        ExamSection::create(['section_id' => 5, 'skill_id' => $rcSkill->skill_id, 'code' => 'PART5', 'name' => 'Part 5', 'sequence_no' => 5]);
+        QuestionType::create(['question_type_id' => 1, 'name' => 'Multiple Choice', 'response_mode' => 'SINGLE_CHOICE']);
+
+        $docxPath = tempnam(sys_get_temp_dir(), 'studyprep_main_').'.docx';
+        $zip = new \ZipArchive;
+        $zip->open($docxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            .'<w:p><w:r><w:t>PART 5</w:t></w:r></w:p>'
+            .'<w:p><w:r><w:t>101. The contract ------- signed by the CEO.</w:t></w:r></w:p>'
+            .'<w:p><w:r><w:t>(A) is (B) was (C) were (D) are</w:t></w:r></w:p>'
+            .'</w:body></w:document>');
+        $zip->close();
+
+        $csvPath = tempnam(sys_get_temp_dir(), 'studyprep_ans_').'.csv';
+        file_put_contents($csvPath, "seq,correct,explanation\n101,C,Merged from answer file\n");
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => new UploadedFile($docxPath, 'reading.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true),
+            'answer_file' => new UploadedFile($csvPath, 'answers.csv', 'text/csv', null, true),
+            'import_scope' => 'READING',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $resp->assertRedirect();
+        $batchId = basename((string) $resp->headers->get('Location'));
+
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload($batchId);
+        $this->assertIsArray($staging);
+        $this->assertSame('C', $staging['sets'][0]['questions'][0]['correct']);
+        $this->assertSame('Merged from answer file', $staging['sets'][0]['questions'][0]['explanation']);
+
+        app(DocxToStandardXmlService::class)->forgetStagingPayload($batchId);
+        @unlink($docxPath);
+        @unlink($csvPath);
+    }
+
+    public function test_unified_preview_parses_full_writing_8_questions_from_docx(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $swSkill = Skill::create(['skill_id' => 4, 'code' => 'SW', 'skill_name' => 'Speaking & Writing']);
+        ExamSection::create(['section_id' => 13, 'skill_id' => $swSkill->skill_id, 'code' => 'WRITING_T1', 'name' => 'Writing Task 1', 'sequence_no' => 13]);
+        ExamSection::create(['section_id' => 14, 'skill_id' => $swSkill->skill_id, 'code' => 'WRITING_T2', 'name' => 'Writing Task 2', 'sequence_no' => 14]);
+        ExamSection::create(['section_id' => 15, 'skill_id' => $swSkill->skill_id, 'code' => 'WRITING_T3', 'name' => 'Writing Task 3', 'sequence_no' => 15]);
+
+        $docxPath = tempnam(sys_get_temp_dir(), 'studyprep_wrt8_').'.docx';
+        $zip = new \ZipArchive;
+        $zip->open($docxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+
+        $lines = [
+            'WRITING TASK 1',
+            'Question 1: man / laptop',
+            'Question 2: woman / desk',
+            'Question 3: people / meeting',
+            'Question 4: train / station',
+            'Question 5: chef / kitchen',
+            'WRITING TASK 2',
+            'Question 6: Respond to the email about schedule change.',
+            'Question 7: Respond to the email about equipment order.',
+            'WRITING TASK 3',
+            'Question 8: Do you agree or disagree that remote work improves productivity?',
+        ];
+        $body = '';
+        foreach ($lines as $line) {
+            $body .= '<w:p><w:r><w:t>'.htmlspecialchars($line, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</w:t></w:r></w:p>';
+        }
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body.'</w:body></w:document>');
+        $zip->close();
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => new UploadedFile($docxPath, 'writing8.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true),
+            'import_scope' => 'WRITING',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $resp->assertRedirect();
+        $batchId = basename((string) $resp->headers->get('Location'));
+
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload($batchId);
+        $this->assertIsArray($staging);
+        $this->assertSame(8, $staging['summary']['total_questions']);
+
+        app(DocxToStandardXmlService::class)->forgetStagingPayload($batchId);
+        @unlink($docxPath);
+    }
+
+    public function test_docx_import_fixes_part1_part2_unnumbered_part3_4_transcript_and_rid_images(): void
+    {
+        $docxPath = tempnam(sys_get_temp_dir(), 'lr100_').'.docx';
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($docxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
+
+        // 11 images in non-numeric rId order (rId10 -> image10.png first, rId4 -> image4.png second, etc.)
+        $imgFiles = ['image10.png', 'image4.png', 'image9.png', 'image7.png', 'image1.png', 'image3.png', 'image6.png', 'image11.png', 'image2.png', 'image8.png', 'image5.png'];
+        $relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+        $rIds = [];
+        foreach ($imgFiles as $idx => $imgName) {
+            $rId = 'rId'.($idx + 10);
+            $rIds[$imgName] = $rId;
+            $zip->addFromString('word/media/'.$imgName, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+            $relsXml .= '<Relationship Id="'.$rId.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'.$imgName.'"/>';
+        }
+        $relsXml .= '</Relationships>';
+        $zip->addFromString('word/_rels/document.xml.rels', $relsXml);
+
+        $makeImgP = static fn (string $rId): string => '<w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'.$rId.'"/></w:drawing></w:r></w:p>';
+        $makeP = static fn (string $text): string => '<w:p><w:r><w:t>'.htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</w:t></w:r></w:p>';
+
+        $body = '';
+        $body .= $makeP('1. ACTUAL TEST 1 - LISTENING');
+        $body .= $makeP('PART 1:');
+        $body .= $makeP('Question 1');
+        $body .= $makeImgP($rIds['image10.png']);
+        $body .= $makeP('(A) She’s eating in a picnic area.');
+        $body .= $makeP('(B) She’s waiting in line at a food truck.');
+        $body .= $makeP('(C) She’s wiping off a bench.');
+        $body .= $makeP('(D) She’s throwing away a plate.DA: A');
+
+        for ($q = 2; $q <= 6; $q++) {
+            $imgKey = $imgFiles[$q - 1];
+            $body .= $makeP("Question {$q}");
+            $body .= $makeImgP($rIds[$imgKey]);
+            $body .= $makeP("(A) Option A {$q}.");
+            $body .= $makeP("(B) Option B {$q}.");
+            $body .= $makeP("(C) Option C {$q}.");
+            $body .= $makeP("(D) Option D {$q}.");
+        }
+
+        $body .= $makeP('PART 2:');
+        $body .= $makeP('Questions 7-31:');
+        for ($q = 7; $q <= 18; $q++) {
+            $body .= $makeP("{$q}. Question {$q} text?");
+            $body .= $makeP("(A) Ans A {$q}");
+            $body .= $makeP("(B) Ans B {$q}");
+            $body .= $makeP("(C) Ans C {$q}");
+        }
+        // Missing 19 and 20 numbers
+        $body .= $makeP('We should hike the Wildflower Trail today.(A) This seat is available. (B) I did not bring boots. (C) At the visitors center.');
+        $body .= $makeP("You've booked a hotel in London, haven't you");
+        $body .= $makeP('(A) Very enjoyable, thanks.');
+        $body .= $makeP('(B) He usually takes the train.');
+        $body .= $makeP('(C) Yes, I made a reservation last week.');
+
+        for ($q = 21; $q <= 31; $q++) {
+            $body .= $makeP("{$q}. Question {$q} text?");
+            $body .= $makeP("(A) Ans A {$q}");
+            $body .= $makeP("(B) Ans B {$q}");
+            $body .= $makeP("(C) Ans C {$q}");
+        }
+
+        $body .= $makeP('PART 3');
+        $body .= $makeP('Questions 32-34 :');
+        $body .= $makeP('W: Thank you for organizing the picnic.');
+        $body .= $makeP('Dịch');
+        $body .= $makeP('W: Cảm ơn vì đã tổ chức buổi dã ngoại.');
+        $body .= $makeP('32. What event does the woman mention?(A) A job fair (B) A class (C) A fund-raiser (D) A picnic');
+        $body .= $makeP('Dịch');
+        $body .= $makeP('32. Người phụ nữ nhắc đến sự kiện gì?');
+        $body .= $makeP('33. What does she ask?(A) A list (B) A recipe (C) A card (D) A code');
+        $body .= $makeP('34. What does he recommend?(A) Returning (B) Watching (C) Creating (D) Reading');
+
+        $body .= $makeP('Questions 35-37:');
+        $body .= $makeP('M: Expense report dialogue.');
+        $body .= $makeP('Dịch:');
+        $body .= $makeP('M: Hội thoại báo cáo chi phí.');
+        for ($q = 35; $q <= 37; $q++) {
+            $body .= $makeP("{$q}. Question {$q}?(A) A{$q} (B) B{$q} (C) C{$q} (D) D{$q}");
+            $body .= $makeP('Dịch');
+            $body .= $makeP("{$q}. Câu hỏi dịch {$q}?");
+        }
+
+        $body .= $makeP('Questions 38-40 :');
+        $body .= $makeP('M: Good morning, Demolola.');
+        $body .= $makeP('Dịch:');
+        $body .= $makeP('M: Chào buổi sáng, Demolola.');
+        for ($q = 38; $q <= 40; $q++) {
+            $body .= $makeP("{$q}. Question {$q}?(A) A{$q} (B) B{$q} (C) C{$q} (D) D{$q}");
+        }
+
+        $graphicMap = [62 => 'image6.png', 65 => 'image11.png', 68 => 'image2.png', 95 => 'image8.png', 98 => 'image5.png'];
+        for ($start = 41; $start <= 98; $start += 3) {
+            if ($start === 71) {
+                $body .= $makeP('PART 4');
+            }
+            $end = $start + 2;
+            $body .= $makeP("Questions {$start}-{$end}");
+            if (isset($graphicMap[$start])) {
+                $body .= $makeImgP($rIds[$graphicMap[$start]]);
+            }
+            $body .= $makeP("Speaker transcript {$start}-{$end}.");
+            $body .= $makeP('Dịch:');
+            $body .= $makeP("Bản dịch transcript {$start}-{$end}.");
+            for ($q = $start; $q <= $end; $q++) {
+                $body .= $makeP("{$q}. Question {$q}?(A) A{$q} (B) B{$q} (C) C{$q} (D) D{$q}");
+            }
+        }
+
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body.'</w:body></w:document>');
+        $zip->close();
+
+        $service = app(DocxToStandardXmlService::class);
+        $staging = $service->stageDocxImport(
+            new UploadedFile($docxPath, 'Listening+reading.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true),
+            'LISTENING'
+        );
+
+        @unlink($docxPath);
+
+        $bySeq = [];
+        $setBySeq = [];
+        foreach ($staging['sets'] as $set) {
+            foreach ($set['questions'] as $q) {
+                $bySeq[(int) $q['seq']] = $q;
+                $setBySeq[(int) $q['seq']] = $set;
+            }
+        }
+
+        // 1. Đủ 100/100 câu (bao gồm 19, 20)
+        $this->assertSame([], array_values(array_diff(range(1, 100), array_keys($bySeq))));
+        $this->assertSame(100, $staging['summary']['total_questions']);
+        $this->assertArrayHasKey(19, $bySeq);
+        $this->assertArrayHasKey(20, $bySeq);
+        $this->assertSame('We should hike the Wildflower Trail today.', $bySeq[19]['content']);
+        $this->assertSame("You've booked a hotel in London, haven't you", $bySeq[20]['content']);
+
+        // 2. Part 1 content rỗng, tách sạch DA: A ở option D, không bịa correct="A" cho câu không có key
+        $this->assertSame('', $bySeq[1]['content']);
+        $this->assertSame('She’s throwing away a plate.', $bySeq[1]['options']['D']);
+        $this->assertSame('A', $bySeq[1]['correct']);
+        $this->assertSame('', (string) ($bySeq[2]['correct'] ?? ''));
+
+        // 3. Đúng thứ tự ảnh theo rId trong document.xml
+        $this->assertStringEndsWith('/image10.png', (string) $setBySeq[1]['media_url']);
+        $this->assertStringEndsWith('/image4.png', (string) $setBySeq[2]['media_url']);
+        $this->assertStringEndsWith('/image6.png', (string) $setBySeq[62]['media_url']);
+        $this->assertStringEndsWith('/image11.png', (string) $setBySeq[65]['media_url']);
+        $this->assertStringEndsWith('/image2.png', (string) $setBySeq[68]['media_url']);
+        $this->assertStringEndsWith('/image8.png', (string) $setBySeq[95]['media_url']);
+        $this->assertStringEndsWith('/image5.png', (string) $setBySeq[98]['media_url']);
+
+        // 4. Câu 37 không bị dính transcript 38-40, cụm 38-40 có đủ transcript, không lặp "Dịch đề bài: Dịch"
+        $this->assertStringNotContainsString('Demolola', (string) ($bySeq[37]['explanation'] ?? ''));
+        $this->assertStringContainsString('M: Chào buổi sáng, Demolola.', (string) ($setBySeq[38]['transcript'] ?? ''));
+        $this->assertStringNotContainsString('Dịch đề bài: Dịch', (string) ($bySeq[32]['explanation'] ?? ''));
+        $this->assertStringContainsString('Dịch đề bài: Người phụ nữ nhắc đến sự kiện gì?', (string) ($bySeq[32]['explanation'] ?? ''));
+
+        $service->forgetStagingPayload($staging['batch_id']);
+    }
+
+    public function test_optional_gemini_patch_service_infers_missing_answers_for_word_sets(): void
+    {
+        config(['services.gemini.key' => 'test-gemini-key', 'services.gemini.model' => 'gemini-2.5-flash']);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => json_encode([
+                                    ['seq' => 7, 'correct' => 'B'],
+                                    ['seq' => 35, 'correct' => 'A'],
+                                ])],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $sets = [
+            [
+                'part' => 'PART2',
+                'transcript' => 'How old is this building?',
+                'stimulus' => null,
+                'questions' => [
+                    [
+                        'seq' => 7,
+                        'content' => 'How old is this building?',
+                        'options' => ['A' => 'To ship', 'B' => 'About ten years old', 'C' => 'Company offices'],
+                        'correct' => '',
+                    ],
+                ],
+            ],
+            [
+                'part' => 'PART3',
+                'transcript' => 'M: I work in the accounting department.',
+                'stimulus' => null,
+                'questions' => [
+                    [
+                        'seq' => 35,
+                        'content' => 'What department do they work in?',
+                        'options' => ['A' => 'Accounting', 'B' => 'Marketing', 'C' => 'Sales', 'D' => 'IT'],
+                        'correct' => '',
+                    ],
+                ],
+            ],
+        ];
+
+        $result = app(OptionalGeminiPatchService::class)->inferMissingAnswersFromSets($sets);
+        $this->assertSame('B', $result[0]['questions'][0]['correct']);
+        $this->assertSame('A', $result[1]['questions'][0]['correct']);
+    }
+
+    public function test_review_screen_audits_each_toeic_part_and_renders_upload_button_and_warnings(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $batchId = 'audit_part_rules_'.uniqid();
+
+        app(DocxToStandardXmlService::class)->saveStagingPayload($batchId, [
+            'batch_id' => $batchId,
+            'file_name' => 'audit_test.docx',
+            'target_test_id' => null,
+            'target_section_id' => null,
+            'publish_status' => 'ACTIVE',
+            'sets' => [
+                [
+                    'part' => 'PART1',
+                    'media_url' => null,
+                    'questions' => [[
+                        'seq' => 1,
+                        'content' => 'Extra text that should be empty',
+                        'options' => ['A' => 'A', 'B' => 'B', 'C' => 'C', 'D' => 'D'],
+                        'correct' => 'A',
+                    ]],
+                ],
+                [
+                    'part' => 'PART3',
+                    'media_url' => null,
+                    'transcript' => '',
+                    'stimulus' => 'Look at the graphic.',
+                    'questions' => [
+                        ['seq' => 62, 'content' => 'Look at the graphic. Where is room B?', 'options' => ['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4'], 'correct' => 'B'],
+                        ['seq' => 63, 'content' => 'When is it open?', 'options' => ['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4'], 'correct' => 'C'],
+                    ],
+                ],
+                [
+                    'part' => 'WRITING_T1',
+                    'media_url' => null,
+                    'questions' => [[
+                        'seq' => 1,
+                        'content' => 'table / sit',
+                        'options' => [],
+                        'explanation' => '',
+                    ]],
+                ],
+            ],
+        ]);
+
+        $resp = $this->actingAs($admin)->get(route('admin.questions.import.review', ['batchId' => $batchId]));
+        $resp->assertOk();
+        $resp->assertSee('Part 1 (1–6): Bắt buộc có ảnh (media_url).', false);
+        $resp->assertSee('Thiếu ảnh đồ họa cho câu Look at the graphic', false);
+        $resp->assertSee('WRITING_T1: Thiếu ảnh đề bài (media_url).', false);
+        $resp->assertSee('Tải ảnh lên / Thay ảnh', false);
+        $resp->assertSee('Ctrl + V', false);
+        $resp->assertSee('Quay lại', false);
+        $resp->assertSee('srevLoadingOverlay', false);
+        $resp->assertDontSee('Cần đủ 4 phương án A–D', false);
+
+        // Kiểm chứng endpoint upload ảnh tạm / dán Clipboard (Ctrl+V) vào thư mục staging của phiên
+        Storage::fake('public');
+        $clipPng = UploadedFile::fake()->image('clipboard_table.png', 320, 220);
+        $uploadResp = $this->actingAs($admin)->postJson(
+            route('admin.questions.import.upload-image', ['batchId' => $batchId]),
+            ['image' => $clipPng]
+        );
+        $uploadResp->assertOk()->assertJson(['ok' => true]);
+        $mediaUrl = (string) $uploadResp->json('media_url');
+        $this->assertStringStartsWith('storage/staging/import_'.$batchId.'/images/clip_', $mediaUrl);
+        Storage::disk('public')->assertExists(str_replace('storage/', '', $mediaUrl));
     }
 }

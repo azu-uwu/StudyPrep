@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\QuestionBulkImportController;
 use App\Http\Controllers\Admin\QuestionController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\TestController;
@@ -264,14 +265,16 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/questions/bulk-action', fn () => redirect()->route('admin.questions.index'));
         Route::match(['post', 'delete', 'patch'], '/questions/bulk-action', [QuestionController::class, 'bulkAction'])->name('questions.bulk-action');
         Route::get('/questions/export', [QuestionController::class, 'export'])->name('questions.export');
-        Route::get('/questions/sample-docx', [QuestionController::class, 'sampleDocx'])->name('questions.sample-docx');
-        Route::get('/questions/bulk-import', [QuestionController::class, 'importView'])->name('questions.bulk-import');
-        Route::post('/questions/import/preview', [QuestionController::class, 'previewStagingImport'])->name('questions.import.preview');
-        Route::post('/questions/import/pdf-preview', [QuestionController::class, 'previewPdfStagingImport'])->name('questions.import.pdf-preview');
-        Route::get('/questions/import/review/{batchId}', [QuestionController::class, 'showStagingReview'])->name('questions.import.review');
-        Route::get('/questions/import/review/{batchId}/xml', [QuestionController::class, 'downloadStagingXml'])->name('questions.import.xml');
-        Route::post('/questions/import/review/{batchId}/commit', [QuestionController::class, 'commitStagingImport'])->name('questions.import.commit');
-        Route::post('/questions/import', [QuestionController::class, 'import'])->name('questions.import');
+        Route::get('/questions/sample-docx', [QuestionBulkImportController::class, 'sampleDocx'])->name('questions.sample-docx');
+        Route::get('/questions/bulk-import', [QuestionBulkImportController::class, 'importView'])->name('questions.bulk-import');
+        Route::post('/questions/import/preview', [QuestionBulkImportController::class, 'previewUnifiedStagingImport'])->name('questions.import.preview');
+        Route::post('/questions/import/unified-preview', [QuestionBulkImportController::class, 'previewUnifiedStagingImport'])->name('questions.import.unified-preview');
+        Route::post('/questions/import/pdf-preview', [QuestionBulkImportController::class, 'previewPdfStagingImport'])->name('questions.import.pdf-preview');
+        Route::get('/questions/import/review/{batchId}', [QuestionBulkImportController::class, 'showStagingReview'])->name('questions.import.review');
+        Route::post('/questions/import/review/{batchId}/upload-image', [QuestionBulkImportController::class, 'uploadStagingImage'])->name('questions.import.upload-image');
+        Route::get('/questions/import/review/{batchId}/xml', [QuestionBulkImportController::class, 'downloadStagingXml'])->name('questions.import.xml');
+        Route::post('/questions/import/review/{batchId}/commit', [QuestionBulkImportController::class, 'commitStagingImport'])->name('questions.import.commit');
+        Route::post('/questions/import', [QuestionBulkImportController::class, 'import'])->name('questions.import');
         Route::put('/questions/{question}', [QuestionController::class, 'update'])->whereNumber('question')->name('questions.update');
         Route::patch('/questions/{question}/status', [QuestionController::class, 'toggleStatus'])->whereNumber('question')->name('questions.toggle-status');
         Route::delete('/questions/{question}', [QuestionController::class, 'destroy'])->whereNumber('question')->name('questions.destroy');
@@ -288,6 +291,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/vocabularies/import', [VocabularyController::class, 'importView'])->name('vocabularies.import-view');
         Route::get('/vocabularies/sample-csv', [VocabularyController::class, 'sampleCsv'])->name('vocabularies.sample-csv');
         Route::post('/vocabularies/import', [VocabularyController::class, 'import'])->name('vocabularies.import');
+        Route::get('/vocabularies/import/review/{batchId}', [VocabularyController::class, 'reviewImport'])->name('vocabularies.import.review');
+        Route::post('/vocabularies/import/commit/{batchId}', [VocabularyController::class, 'commitImport'])->name('vocabularies.import.commit');
         Route::post('/vocabularies/import-confirm', [VocabularyController::class, 'confirmImport'])->name('vocabularies.import-confirm');
         Route::post('/vocabularies/topics', [VocabularyController::class, 'storeTopic'])->name('vocabularies.topics.store');
         Route::put('/vocabularies/topics/{topic}', [VocabularyController::class, 'updateTopic'])->name('vocabularies.topics.update');
