@@ -159,6 +159,7 @@ trait CreatesStudyPrepSchema
             $table->text('example_en')->nullable();
             $table->text('example_vi')->nullable();
             $table->string('image_url', 500)->nullable();
+            $table->string('audio_url', 500)->nullable();
         });
 
         Schema::create('user_vocabulary', function (Blueprint $table): void {

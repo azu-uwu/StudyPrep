@@ -398,16 +398,22 @@
     <div class="create-modal-backdrop" id="createExamModal" hidden>
         <section class="create-modal" role="dialog" aria-modal="true" aria-labelledby="createExamTitle">
             <h3 id="createExamTitle">Tạo đề thi mới</h3>
-            <p>Nhập thông tin đề thi. Hiện tại biểu mẫu là giao diện mẫu; cần kết nối backend để lưu đề thi vào hệ thống.</p>
-            <form id="createExamForm">
+            <p>Hệ thống sẽ tự động tổng hợp các câu hỏi chuẩn từ ngân hàng câu hỏi, giữ nguyên cụm đoạn văn/bài nói để tạo đề thi hoàn chỉnh.</p>
+            <form id="createExamForm" method="POST" action="{{ route('thi-thu.tao-de-moi') }}">
+                @csrf
                 <label for="newExamType">Loại bài thi</label>
                 <select id="newExamType" name="type" required>
-                    <option>Kiểm tra đầu vào</option><option>TOEIC Listening &amp; Reading</option><option>TOEIC Speaking &amp; Writing</option>
+                    <option value="TOEIC Listening & Reading">TOEIC Listening &amp; Reading</option>
+                    <option value="Kiểm tra đầu vào">Kiểm tra đầu vào</option>
+                    <option value="TOEIC Speaking & Writing">TOEIC Speaking &amp; Writing</option>
                 </select>
                 <div style="height:14px"></div>
                 <label for="newExamName">Tên đề thi</label>
-                <input id="newExamName" name="name" maxlength="100" placeholder="Ví dụ: TOEIC Full Test #03" required>
-                <div class="create-modal-actions"><button class="create-modal-cancel" type="button" id="cancelCreateExam">Huỷ</button><button class="create-modal-submit" type="submit">Tạo đề</button></div>
+                <input id="newExamName" name="name" maxlength="100" placeholder="Ví dụ: TOEIC Full Test Ngẫu nhiên #01" required>
+                <div class="create-modal-actions">
+                    <button class="create-modal-cancel" type="button" id="cancelCreateExam">Huỷ</button>
+                    <button class="create-modal-submit" type="submit">Tạo đề và Vào thi →</button>
+                </div>
             </form>
         </section>
     </div>
@@ -469,17 +475,6 @@
         if (event.target.id === 'createExamModal') {
             event.target.hidden = true;
         }
-    });
-
-    document.addEventListener('submit', function (event) {
-        if (event.target.id !== 'createExamForm') return;
-        event.preventDefault();
-        var name = document.getElementById('newExamName');
-        var type = document.getElementById('newExamType');
-        if (!name || !type || !name.value.trim()) return;
-        alert('Đã nhận thông tin đề “' + name.value.trim() + '” thuộc loại “' + type.value + '”. Để lưu đề thật, cần tích hợp API/backend.');
-        var modal = document.getElementById('createExamModal');
-        if (modal) modal.hidden = true;
     });
 </script>
 <script>

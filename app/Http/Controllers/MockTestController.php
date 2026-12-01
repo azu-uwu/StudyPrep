@@ -238,15 +238,20 @@ class MockTestController extends Controller
                 $scoreDisplay = (int) $attempt->scoreResult->total_score.' điểm';
             }
 
-            $durationMinutes = $attempt->ended_at && $attempt->started_at
-                ? max(1, $attempt->started_at->diffInMinutes($attempt->ended_at)).' phút'
-                : 'Đang làm';
+            if ($attempt->ended_at && $attempt->started_at) {
+                $totalSec = max(0, $attempt->started_at->diffInSeconds($attempt->ended_at));
+                $h = (int) floor($totalSec / 3600);
+                $m = (int) floor(($totalSec % 3600) / 60);
+                $durationDisplay = sprintf('%02d:%02d', $h, $m);
+            } else {
+                $durationDisplay = 'Đang làm';
+            }
 
             $examHistory[] = [
                 'id' => $attempt->attempt_id,
                 'date' => $attempt->started_at?->format('d/m/Y H:i') ?? '-',
                 'mode' => $attempt->session_type === 'FULL_TEST' ? 'Full Test' : 'Luyện từng phần',
-                'duration' => $durationMinutes,
+                'duration' => $durationDisplay,
                 'score' => $scoreDisplay,
                 'status' => $attempt->status === 'COMPLETED' ? 'Đã hoàn thành' : 'Đang làm',
             ];
@@ -255,6 +260,46 @@ class MockTestController extends Controller
         $highestScore = ScoreResult::query()
             ->whereHas('attempt', fn ($q) => $q->where('test_form_id', $id)->where('user_id', $userId))
             ->max('total_score');
+
+        // Lấy lượt thi gần nhất của user đối với đề này
+        $latestAttempt = TestAttempt::query()
+            ->where('test_form_id', $id)
+            ->where('user_id', $userId)
+            ->latest('started_at')
+            ->first();
+
+        // Tự động đóng các lượt thi cũ bị bỏ quên (nếu lượt gần nhất đã COMPLETED hoặc lượt thi đã quá hạn thời gian làm bài)
+        TestAttempt::query()
+            ->where('test_form_id', $id)
+            ->where('user_id', $userId)
+            ->where('status', 'IN_PROGRESS')
+            ->where(function ($q) use ($latestAttempt, $definition): void {
+                $totalMinutes = (int) ($definition['total_time'] ?? 120);
+                if ($latestAttempt && $latestAttempt->status === 'COMPLETED') {
+                    $q->where('started_at', '<=', $latestAttempt->started_at);
+                } else {
+                    $q->where('started_at', '<', now()->subMinutes($totalMinutes + 30));
+                }
+            })
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
+            ]);
+
+        // Chỉ hiển thị "Tiếp tục làm bài" nếu lượt thi mới nhất của user ĐANG LÀM DỞ và CHƯA hết hạn
+        $inProgressAttempt = null;
+        if ($latestAttempt && $latestAttempt->status === 'IN_PROGRESS') {
+            $totalMinutes = (int) ($definition['total_time'] ?? 120);
+            $isExpired = $latestAttempt->started_at && now()->diffInMinutes($latestAttempt->started_at) > ($totalMinutes + 30);
+            if (! $isExpired) {
+                $inProgressAttempt = $latestAttempt;
+            } else {
+                $latestAttempt->update([
+                    'status' => 'COMPLETED',
+                    'ended_at' => now(),
+                ]);
+            }
+        }
 
         return view('pages.thi-thu-gioi-thieu-de', [
             'test' => $test,
@@ -269,6 +314,7 @@ class MockTestController extends Controller
             'readingPartsCount' => $readingPartsCount,
             'examHistory' => $examHistory,
             'highestScore' => $highestScore !== null ? (int) $highestScore : null,
+            'inProgressAttempt' => $inProgressAttempt,
         ]);
     }
 
@@ -300,7 +346,7 @@ class MockTestController extends Controller
         $sessionType = 'FULL_TEST';
 
         if ($examMode === 'skill') {
-            $sessionType = 'PRACTICE_PART';
+            $sessionType = 'PARTIAL';
             if ($selectedSkill === 'listening') {
                 $questionQuery->whereHas('section', fn ($q) => $q->whereIn('code', ['PART1', 'PART2', 'PART3', 'PART4']));
                 $durationMinutes = 45;
@@ -315,7 +361,7 @@ class MockTestController extends Controller
                 $durationMinutes = 60;
             }
         } elseif ($examMode === 'selected_parts') {
-            $sessionType = 'PRACTICE_PART';
+            $sessionType = 'PARTIAL';
             if (empty($selectedParts)) {
                 return back()->with('error', 'Vui lòng chọn ít nhất một phần thi (Part) để bắt đầu.');
             }
@@ -377,39 +423,32 @@ class MockTestController extends Controller
             $userId = User::query()->value('user_id') ?? 1;
         }
 
-        // Khởi tạo bản ghi Attempt
-        $attempt = DB::transaction(function () use ($userId, $test, $sessionType, $sortedQuestions): TestAttempt {
-            $testAttempt = TestAttempt::query()->create([
-                'user_id' => $userId,
-                'test_form_id' => $test->test_form_id,
-                'session_type' => $sessionType,
-                'started_at' => now(),
-                'status' => 'IN_PROGRESS',
+        // Đóng các lượt thi cũ còn đang dở của user với đề này trước khi bắt đầu lượt mới
+        TestAttempt::query()
+            ->where('user_id', $userId)
+            ->where('test_form_id', $test->test_form_id)
+            ->where('status', 'IN_PROGRESS')
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
             ]);
 
-            // Ghi nhận danh sách câu hỏi vào attempt_response theo thứ tự 1..N liên tục
-            $responses = [];
-            $seq = 1;
-            foreach ($sortedQuestions as $q) {
-                $responses[] = [
-                    'attempt_id' => $testAttempt->attempt_id,
-                    'question_id' => $q->question_id,
-                    'sequence_no' => $seq++,
-                    'text_response' => null,
-                    'media_url' => null,
-                    'score' => null,
-                    'feedback' => null,
-                    'submitted_at' => null,
-                ];
-            }
+        // Khởi tạo bản ghi Attempt ở trạng thái IN_PROGRESS (không chèn sẵn các dòng NULL vào attempt_response để tránh rác CSDL)
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => $test->test_form_id,
+            'session_type' => $sessionType,
+            'started_at' => now(),
+            'status' => 'IN_PROGRESS',
+        ]);
 
-            DB::table('attempt_response')->insert($responses);
+        $sortedQuestionIds = $sortedQuestions->pluck('question_id')->all();
 
-            return $testAttempt;
-        });
-
-        // Lưu thời lượng vào session
-        session(["attempt_{$attempt->attempt_id}_duration" => $durationMinutes]);
+        // Lưu danh sách câu hỏi theo thứ tự và thời lượng vào session
+        session([
+            "attempt_{$attempt->attempt_id}_question_ids" => $sortedQuestionIds,
+            "attempt_{$attempt->attempt_id}_duration" => $durationMinutes,
+        ]);
 
         return redirect()->route('thi-thu.giao-dien-thi', $attempt->attempt_id);
     }
@@ -441,10 +480,71 @@ class MockTestController extends Controller
         $totalSeconds = $durationMinutes * 60;
         $remainingSeconds = max(0, $totalSeconds - $elapsedSeconds);
 
+        // Chuẩn hóa danh sách câu hỏi: nếu đã có responses thì dùng responses, nếu chưa thì tải từ session/test_form
+        $questionItems = collect();
+
+        if ($attempt->responses->isNotEmpty()) {
+            foreach ($attempt->responses as $resp) {
+                if ($resp->question) {
+                    $questionItems->push([
+                        'question' => $resp->question,
+                        'sequence_no' => (int) $resp->sequence_no,
+                        'saved_answer' => $resp->text_response,
+                    ]);
+                }
+            }
+        } else {
+            // Trường hợp mới bắt đầu thi: lấy danh sách ID câu hỏi từ session hoặc từ đề thi test_form
+            $questionIds = session("attempt_{$attemptId}_question_ids");
+            if (! empty($questionIds)) {
+                $rawQuestions = Question::query()
+                    ->whereIn('question_id', $questionIds)
+                    ->with([
+                        'options',
+                        'questionSet',
+                        'section.skill',
+                        'questionType',
+                    ])
+                    ->get()
+                    ->keyBy('question_id');
+
+                $seq = 1;
+                foreach ($questionIds as $qId) {
+                    if (isset($rawQuestions[$qId])) {
+                        $questionItems->push([
+                            'question' => $rawQuestions[$qId],
+                            'sequence_no' => $seq++,
+                            'saved_answer' => null,
+                        ]);
+                    }
+                }
+            } elseif ($attempt->test_form_id && $attempt->testForm) {
+                $rawQuestions = $attempt->testForm->questions()
+                    ->where('questions.status', Question::STATUS_ACTIVE)
+                    ->with([
+                        'options',
+                        'questionSet',
+                        'section.skill',
+                        'questionType',
+                    ])
+                    ->orderBy('test_form_question.sequence_no')
+                    ->get();
+
+                $seq = 1;
+                foreach ($rawQuestions as $q) {
+                    $questionItems->push([
+                        'question' => $q,
+                        'sequence_no' => $seq++,
+                        'saved_answer' => null,
+                    ]);
+                }
+            }
+        }
+
         // Đếm tổng số câu theo từng Part trong bài thi này
         $partTotals = [];
-        foreach ($attempt->responses as $resp) {
-            $code = strtoupper((string) ($resp->question?->section?->code ?? 'PART5'));
+        foreach ($questionItems as $item) {
+            $code = strtoupper((string) ($item['question']?->section?->code ?? 'PART5'));
             $partTotals[$code] = ($partTotals[$code] ?? 0) + 1;
         }
 
@@ -456,8 +556,10 @@ class MockTestController extends Controller
         $partCurrentCounts = [];
         $flatQuestions = [];
 
-        foreach ($attempt->responses as $resp) {
-            $q = $resp->question;
+        foreach ($questionItems as $item) {
+            $q = $item['question'];
+            $seqNo = $item['sequence_no'];
+            $savedAnswer = $item['saved_answer'];
             if (! $q) {
                 continue;
             }
@@ -505,16 +607,16 @@ class MockTestController extends Controller
             } elseif ($isGroupable && $q->question_set_id) {
                 $clusterKey = $secCode.'_qs_'.$q->question_set_id;
             } else {
-                $clusterKey = 'single_'.$resp->sequence_no;
+                $clusterKey = 'single_'.$seqNo;
             }
 
             $questionItem = [
                 'question_id' => $q->question_id,
-                'sequence_no' => (int) $resp->sequence_no,
+                'sequence_no' => (int) $seqNo,
                 'part_q_num' => $partQNum,
                 'content' => $q->content,
                 'options' => $safeOptions,
-                'saved_answer' => $resp->text_response,
+                'saved_answer' => $savedAnswer,
                 'is_speaking' => $isSpeaking,
                 'is_writing' => $isWriting,
                 'explanation' => $q->explanation,
@@ -522,7 +624,7 @@ class MockTestController extends Controller
 
             if ($currentCluster && $currentCluster['key'] === $clusterKey) {
                 $currentCluster['questions'][] = $questionItem;
-                $currentCluster['end_seq'] = (int) $resp->sequence_no;
+                $currentCluster['end_seq'] = (int) $seqNo;
                 $currentCluster['end_part_num'] = $partQNum;
             } else {
                 if ($currentCluster) {
@@ -538,8 +640,8 @@ class MockTestController extends Controller
                     'is_reading' => $isReading,
                     'is_speaking' => $isSpeaking,
                     'is_writing' => $isWriting,
-                    'start_seq' => (int) $resp->sequence_no,
-                    'end_seq' => (int) $resp->sequence_no,
+                    'start_seq' => (int) $seqNo,
+                    'end_seq' => (int) $seqNo,
                     'start_part_num' => $partQNum,
                     'end_part_num' => $partQNum,
                     'total_part_questions' => $totalInThisPart,
@@ -553,10 +655,10 @@ class MockTestController extends Controller
 
             $flatQuestions[] = [
                 'question_id' => $q->question_id,
-                'sequence_no' => (int) $resp->sequence_no,
+                'sequence_no' => (int) $seqNo,
                 'section_code' => $secCode,
-                'cluster_index' => count($clusters), // tạm thời, cập nhật sau vòng lặp
-                'saved_answer' => $resp->text_response,
+                'cluster_index' => count($clusters),
+                'saved_answer' => $savedAnswer,
             ];
         }
 
@@ -586,8 +688,8 @@ class MockTestController extends Controller
         // Cập nhật đúng `cluster_index` cho `flatQuestions`
         $seqToClusterMap = [];
         foreach ($clusters as $cIdx => $c) {
-            foreach ($c['questions'] as $q) {
-                $seqToClusterMap[$q['sequence_no']] = $cIdx;
+            foreach ($c['questions'] as $qItem) {
+                $seqToClusterMap[$qItem['sequence_no']] = $cIdx;
             }
         }
         foreach ($flatQuestions as &$fq) {
@@ -595,9 +697,15 @@ class MockTestController extends Controller
         }
         unset($fq);
 
+        $testForm = $attempt->testForm ?? (object) [
+            'test_form_id' => 0,
+            'title' => session("attempt_{$attemptId}_title", 'Đề thi TOEIC Ngẫu nhiên'),
+            'test_code' => 'DYNAMIC',
+        ];
+
         return view('pages.thi-thu-giao-dien-thi', [
             'attempt' => $attempt,
-            'test' => $attempt->testForm,
+            'test' => $testForm,
             'clustersPayload' => $clusters,
             'flatQuestions' => $flatQuestions,
             'partDirections' => self::PART_DIRECTIONS,
@@ -622,6 +730,30 @@ class MockTestController extends Controller
 
         if ($attempt->status === 'COMPLETED') {
             return redirect()->route('thi-thu.ket-qua', $attemptId);
+        }
+
+        // Đảm bảo có các dòng response trong DB nếu thí sinh nộp bài thẳng mà chưa từng bấm Lưu & Thoát
+        if ($attempt->responses->isEmpty()) {
+            $questionIds = session("attempt_{$attemptId}_question_ids");
+            if (empty($questionIds) && $attempt->test_form_id && $attempt->testForm) {
+                $questionIds = $attempt->testForm->questions()->pluck('questions.question_id')->all();
+            }
+            if (! empty($questionIds)) {
+                $insertRows = [];
+                $seq = 1;
+                foreach ($questionIds as $qId) {
+                    $insertRows[] = [
+                        'attempt_id' => $attempt->attempt_id,
+                        'question_id' => (int) $qId,
+                        'sequence_no' => $seq++,
+                    ];
+                }
+                DB::table('attempt_response')->insert($insertRows);
+                $attempt->load([
+                    'responses.question.options',
+                    'responses.question.section.skill',
+                ]);
+            }
         }
 
         $answers = (array) $request->input('answers', []);
@@ -784,9 +916,15 @@ class MockTestController extends Controller
         $incorrectCount = max(0, $answeredCount - $correctCount);
         $unansweredCount = max(0, $totalQuestions - $answeredCount);
 
-        $durationMinutes = $attempt->ended_at && $attempt->started_at
-            ? max(1, $attempt->started_at->diffInMinutes($attempt->ended_at))
-            : 0;
+        $durationFormatted = '00:00';
+        $durationMinutes = 0;
+        if ($attempt->ended_at && $attempt->started_at) {
+            $totalSec = max(0, $attempt->started_at->diffInSeconds($attempt->ended_at));
+            $h = (int) floor($totalSec / 3600);
+            $m = (int) floor(($totalSec % 3600) / 60);
+            $durationFormatted = sprintf('%02d:%02d', $h, $m);
+            $durationMinutes = (int) max(1, round($totalSec / 60));
+        }
 
         return view('pages.thi-thu-ket-qua', [
             'attempt' => $attempt,
@@ -797,9 +935,170 @@ class MockTestController extends Controller
             'incorrectCount' => $incorrectCount,
             'unansweredCount' => $unansweredCount,
             'accuracy' => $accuracy,
+            'durationFormatted' => $durationFormatted,
             'durationMinutes' => $durationMinutes,
             'partStats' => $partStats,
             'scoreResult' => $attempt->scoreResult,
         ]);
+    }
+
+    /**
+     * BƯỚC 6: Lưu tiến trình làm bài dở (Lưu & Thoát)
+     */
+    public function saveAndExit(Request $request, int $attemptId)
+    {
+        $attempt = TestAttempt::query()->findOrFail($attemptId);
+        $answers = (array) $request->input('answers', []);
+        $writingTexts = (array) $request->input('writing_text', []);
+
+        $questionIds = session("attempt_{$attemptId}_question_ids");
+        if (empty($questionIds) && $attempt->test_form_id && $attempt->testForm) {
+            $questionIds = $attempt->testForm->questions()->pluck('questions.question_id')->all();
+        }
+        if (empty($questionIds)) {
+            $questionIds = array_keys($answers);
+        }
+
+        DB::transaction(function () use ($attempt, $answers, $writingTexts, $questionIds): void {
+            $seq = 1;
+            foreach ($questionIds as $qId) {
+                $qId = (int) $qId;
+                $userAns = $answers[$qId] ?? $writingTexts[$qId] ?? null;
+                $textResponse = ! empty($userAns) ? trim((string) $userAns) : null;
+
+                DB::table('attempt_response')->updateOrInsert(
+                    [
+                        'attempt_id' => $attempt->attempt_id,
+                        'question_id' => $qId,
+                    ],
+                    [
+                        'sequence_no' => $seq++,
+                        'text_response' => $textResponse,
+                    ]
+                );
+            }
+
+            $attempt->update([
+                'status' => 'IN_PROGRESS',
+            ]);
+        });
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã lưu tiến trình bài thi thành công.',
+                'redirect' => route('thi-thu'),
+            ]);
+        }
+
+        return redirect()->route('thi-thu')->with('success', 'Đã lưu tiến trình bài thi thành công. Bạn có thể tiếp tục làm bất cứ lúc nào!');
+    }
+
+    /**
+     * BƯỚC 7: Hủy bài thi (Thoát không lưu)
+     */
+    public function discardAttempt(Request $request, int $attemptId)
+    {
+        $attempt = TestAttempt::query()->findOrFail($attemptId);
+
+        DB::transaction(function () use ($attempt): void {
+            $attempt->responses()->delete();
+            $attempt->scoreResult()->delete();
+            $attempt->delete();
+        });
+
+        session()->forget([
+            "attempt_{$attemptId}_question_ids",
+            "attempt_{$attemptId}_duration",
+            "attempt_{$attemptId}_title",
+        ]);
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã hủy bài thi.',
+                'redirect' => route('thi-thu'),
+            ]);
+        }
+
+        return redirect()->route('thi-thu');
+    }
+
+    /**
+     * BƯỚC 8: Tạo đề thi mới ngẫu nhiên từ ngân hàng câu hỏi (giữ nguyên cụm câu hỏi cùng question_set_id)
+     */
+    public function createDynamicTest(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:150',
+            'type' => 'required|string|max:100',
+        ]);
+
+        $examTitle = trim((string) $validated['name']);
+        $examType = trim((string) $validated['type']);
+
+        $partCodes = match ($examType) {
+            'TOEIC Speaking & Writing' => ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5', 'WRITING_T1', 'WRITING_T2', 'WRITING_T3'],
+            default => ['PART1', 'PART2', 'PART3', 'PART4', 'PART5', 'PART6', 'PART7'],
+        };
+
+        $selectedQuestions = collect();
+
+        foreach ($partCodes as $code) {
+            $partQuestions = Question::query()
+                ->where('status', Question::STATUS_ACTIVE)
+                ->whereHas('section', fn ($q) => $q->where('code', $code))
+                ->with(['section', 'questionSet'])
+                ->get();
+
+            if ($partQuestions->isEmpty()) {
+                continue;
+            }
+
+            if (in_array($code, ['PART3', 'PART4', 'PART6', 'PART7'], true)) {
+                $groupedSets = $partQuestions->groupBy(fn ($q) => $q->question_set_id ?? ('single_'.$q->question_id));
+                foreach ($groupedSets as $setQuestions) {
+                    $selectedQuestions = $selectedQuestions->concat($setQuestions);
+                }
+            } else {
+                $selectedQuestions = $selectedQuestions->concat($partQuestions);
+            }
+        }
+
+        if ($selectedQuestions->isEmpty()) {
+            return redirect()->route('thi-thu')->with('error', 'Ngân hàng câu hỏi hiện chưa có câu hỏi nào khả dụng để tạo đề.');
+        }
+
+        $userId = auth()->id() ?? User::query()->value('user_id') ?? 1;
+        $durationMinutes = in_array($examType, ['TOEIC Speaking & Writing'], true) ? 80 : 120;
+
+        // Đóng các lượt thi tự sinh cũ còn dở của user
+        TestAttempt::query()
+            ->where('user_id', $userId)
+            ->whereNull('test_form_id')
+            ->where('status', 'IN_PROGRESS')
+            ->update([
+                'status' => 'COMPLETED',
+                'ended_at' => now(),
+            ]);
+
+        // test_form_id để trống (null) theo yêu cầu cho đề thi tự sinh ngẫu nhiên
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => null,
+            'session_type' => 'FULL_TEST',
+            'started_at' => now(),
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        $sortedQuestionIds = $selectedQuestions->pluck('question_id')->all();
+
+        session([
+            "attempt_{$attempt->attempt_id}_question_ids" => $sortedQuestionIds,
+            "attempt_{$attempt->attempt_id}_duration" => $durationMinutes,
+            "attempt_{$attempt->attempt_id}_title" => $examTitle,
+        ]);
+
+        return redirect()->route('thi-thu.giao-dien-thi', $attempt->attempt_id);
     }
 }

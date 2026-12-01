@@ -12,6 +12,38 @@
 
 @section('content')
 <div class="qbank-page">
+    <style>
+        .qbank-kpi-num.is-alert { color: #dc2626; }
+        .qbank-kpi-num.is-normal { color: #0f172a; }
+        .q-constructive-badge { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+        .q-constructive-badge.is-speaking { background: #fef3c7; color: #b45309; }
+        .q-constructive-badge.is-writing { background: #ede9fe; color: #6d28d9; }
+        .q-skill-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 9999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .q-skill-badge.skill-listening { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+        .q-skill-badge.skill-reading { background: #d1fae5; color: #047857; border: 1px solid #a7f3d0; }
+        .q-skill-badge.skill-speaking { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+        .q-skill-badge.skill-writing { background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; }
+        .q-skill-badge.skill-default { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .q-accuracy-text { margin-top: 4px; font-size: 12px; font-weight: 700; }
+        .q-accuracy-text.is-red { color: #dc2626; }
+        .q-accuracy-text.is-green { color: #15803d; }
+        .q-status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 9999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .q-status-badge .q-status-dot { width: 6px; height: 6px; border-radius: 9999px; flex-shrink: 0; }
+        .q-status-badge.status-active { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .q-status-badge.status-active .q-status-dot { background: #10b981; }
+        .q-status-badge.status-pending { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+        .q-status-badge.status-pending .q-status-dot { background: #f59e0b; }
+        .q-status-badge.status-reported { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .q-status-badge.status-reported .q-status-dot { background: #ef4444; }
+        .q-status-badge.status-archived { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .q-status-badge.status-archived .q-status-dot { background: #64748b; }
+    </style>
+    <div id="qbank-js-config"
+         hidden
+         data-total-matching="{{ (int) $questions->total() }}"
+         data-base-url="{{ url('/admin/questions') }}"
+         data-gen-tts-url="{{ url('/api/admin/questions/generate-tts') }}"
+         data-batch-tts-url="{{ url('/api/admin/questions/batch-generate-tts') }}"></div>
 
     {{-- Thông báo kết quả thao tác --}}
     @if (session('success'))
@@ -74,13 +106,13 @@
                 </button>
                 <div id="qbankMoreMenu" style="display: none; position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12); padding: 6px; z-index: 60;">
                     <a href="{{ route('admin.questions.bulk-import') }}" style="display: block; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #334155; text-decoration: none;">
-                        Import hàng loạt (.docx)
+                        Import hàng loạt
                     </a>
                     <a href="{{ route('admin.questions.group.create') }}" style="display: block; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #4338ca; text-decoration: none;">
                         Tạo nhóm câu hỏi (Part 3,4,6,7)
                     </a>
                     <a href="{{ route('admin.questions.sample-docx') }}" style="display: block; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #334155; text-decoration: none;">
-                        Tải Word mẫu (.docx)
+                        Tải Word mẫu
                     </a>
                     <a href="{{ route('admin.questions.export') }}" style="display: block; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #047857; text-decoration: none;">
                         Xuất Excel / CSV
@@ -213,7 +245,7 @@
                 </div>
             </div>
             <div class="qbank-kpi-val-row">
-                <span class="qbank-kpi-num" style="color: {{ ($stats['reported'] + ($stats['pending'] ?? 0)) > 0 ? '#dc2626' : '#0f172a' }};">
+                <span class="qbank-kpi-num {{ ($stats['reported'] + ($stats['pending'] ?? 0)) > 0 ? 'is-alert' : 'is-normal' }}">
                     {{ number_format($stats['reported'] + ($stats['pending'] ?? 0)) }}
                 </span>
                 <span class="qbank-kpi-sub">câu hỏi</span>
@@ -507,7 +539,12 @@
                                         <audio controls preload="none" src="{{ $q->questionSet->resolved_audio_url }}" style="max-width: 260px; height: 32px; margin-top: 8px; display: block;"></audio>
                                     @elseif ($q->skill_key === 'listening')
                                         <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px;">
-                                            <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11px; background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd;" onclick="event.stopPropagation(); window.speakWord({{ \Illuminate\Support\Js::from($q->questionSet?->transcript ?: $q->content) }}, this)" title="Nghe đọc transcript tự động bằng AI/TTS">
+                                            <button type="button"
+                                                    class="btn-admin-action"
+                                                    style="padding: 3px 8px; font-size: 11px; background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd;"
+                                                    data-tts-text="{{ $q->questionSet?->transcript ?: $q->content }}"
+                                                    onclick="event.stopPropagation(); window.speakWord(this.dataset.ttsText, this)"
+                                                    title="Nghe đọc transcript tự động bằng AI/TTS">
                                                 🔊 Nghe thử (TTS)
                                             </button>
                                         </div>
@@ -515,7 +552,7 @@
 
                                     @if ($isConstructive)
                                         <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
-                                            <span style="font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: {{ $q->skill_key === 'speaking' ? '#fef3c7' : '#ede9fe' }}; color: {{ $q->skill_key === 'speaking' ? '#b45309' : '#6d28d9' }};">
+                                            <span class="q-constructive-badge {{ $q->skill_key === 'speaking' ? 'is-speaking' : 'is-writing' }}">
                                                 {{ $q->skill_key === 'speaking' ? 'Speaking Task (Không trắc nghiệm)' : 'Writing Task (Tự luận)' }}
                                             </span>
                                             @if ($hasImageMedia)
@@ -545,16 +582,16 @@
                                 {{-- KỸ NĂNG & DẠNG BÀI --}}
                                 <td>
                                     @php
-                                        $skillStyles = [
-                                            'listening' => 'background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;',
-                                            'reading' => 'background:#d1fae5;color:#047857;border:1px solid #a7f3d0;',
-                                            'speaking' => 'background:#fef3c7;color:#b45309;border:1px solid #fde68a;',
-                                            'writing' => 'background:#ede9fe;color:#6d28d9;border:1px solid #ddd6fe;',
-                                        ];
-                                        $skillBadgeStyle = $skillStyles[$q->skill_key] ?? 'background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;';
+                                        $skillBadgeClass = match ($q->skill_key) {
+                                            'listening' => 'skill-listening',
+                                            'reading' => 'skill-reading',
+                                            'speaking' => 'skill-speaking',
+                                            'writing' => 'skill-writing',
+                                            default => 'skill-default',
+                                        };
                                     @endphp
                                     <div>
-                                        <span style="display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 9999px; font-size: 12px; font-weight: 700; white-space: nowrap; {{ $skillBadgeStyle }}">
+                                        <span class="q-skill-badge {{ $skillBadgeClass }}">
                                             {{ $q->skill_display }}
                                         </span>
                                     </div>
@@ -569,7 +606,7 @@
                                         <strong>{{ $usage['attempts'] }}</strong>
                                         <span style="color: #64748b; font-size: 11px;">{{ $usage['label'] }}</span>
                                     </div>
-                                    <div style="margin-top: 4px; font-size: 12px; font-weight: 700; color: {{ $usage['is_red'] ? '#dc2626' : '#15803d' }};">
+                                    <div class="q-accuracy-text {{ $usage['is_red'] ? 'is-red' : 'is-green' }}">
                                         {{ $usage['accuracy'] }}
                                     </div>
                                 </td>
@@ -578,16 +615,15 @@
                                 <td style="text-align: center; white-space: nowrap;">
                                     @php
                                         $stUpper = strtoupper((string) $q->status);
-                                        $stConfig = match ($stUpper) {
-                                            'ACTIVE' => ['bg' => '#ecfdf5', 'color' => '#047857', 'border' => '#a7f3d0', 'dot' => '#10b981'],
-                                            'DRAFT', 'PENDING' => ['bg' => '#fffbeb', 'color' => '#b45309', 'border' => '#fde68a', 'dot' => '#f59e0b'],
-                                            'REPORTED' => ['bg' => '#fef2f2', 'color' => '#b91c1c', 'border' => '#fecaca', 'dot' => '#ef4444'],
-                                            'ARCHIVED' => ['bg' => '#f1f5f9', 'color' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b'],
-                                            default => ['bg' => '#f1f5f9', 'color' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b'],
+                                        $statusBadgeClass = match ($stUpper) {
+                                            'ACTIVE' => 'status-active',
+                                            'DRAFT', 'PENDING' => 'status-pending',
+                                            'REPORTED' => 'status-reported',
+                                            default => 'status-archived',
                                         };
                                     @endphp
-                                    <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 9999px; font-size: 12px; font-weight: 700; white-space: nowrap; background: {{ $stConfig['bg'] }}; color: {{ $stConfig['color'] }}; border: 1px solid {{ $stConfig['border'] }};">
-                                        <span style="width: 6px; height: 6px; border-radius: 9999px; background: {{ $stConfig['dot'] }}; flex-shrink: 0;"></span>
+                                    <span class="q-status-badge {{ $statusBadgeClass }}">
+                                        <span class="q-status-dot"></span>
                                         <span>{{ $q->status_label }}</span>
                                     </span>
                                 </td>
@@ -599,7 +635,8 @@
                                         <button type="button"
                                                 class="action-icon-btn"
                                                 title="Xem trước mô phỏng đề thi"
-                                                onclick='openPreviewModal(@json($q->toPreviewPayload()))'>
+                                                data-preview='@json($q->toPreviewPayload())'
+                                                onclick="openPreviewModal(JSON.parse(this.dataset.preview))">
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                                                 <circle cx="12" cy="12" r="3"></circle>
@@ -612,7 +649,8 @@
                                                     class="action-icon-btn"
                                                     style="color: #059669;"
                                                     title="Duyệt câu hỏi này"
-                                                    onclick="submitSingleQuestionAction('{{ route('admin.questions.toggle-status', $q->question_id) }}', 'PATCH', 'ACTIVE')">
+                                                    data-url="{{ route('admin.questions.toggle-status', $q->question_id) }}"
+                                                    onclick="submitSingleQuestionAction(this.dataset.url, 'PATCH', 'ACTIVE')">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                                     <polyline points="20 6 9 17 4 12"></polyline>
                                                 </svg>
@@ -623,7 +661,8 @@
                                         <button type="button"
                                                 class="action-icon-btn"
                                                 title="Chỉnh sửa câu hỏi"
-                                                onclick='openEditQuestionModal(@json($q))'>
+                                                data-question='@json($q)'
+                                                onclick="openEditQuestionModal(JSON.parse(this.dataset.question))">
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M12 20h9"></path>
                                                 <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -635,7 +674,9 @@
                                                 class="action-icon-btn danger"
                                                 title="Xóa câu hỏi"
                                                 aria-label="Xóa câu hỏi #Q-{{ $q->question_id }}"
-                                                onclick="if (confirm('Bạn có chắc chắn muốn xóa câu hỏi #Q-{{ $q->question_id }}?')) { submitSingleQuestionAction('{{ route('admin.questions.destroy', $q->question_id) }}', 'DELETE'); }">
+                                                data-qid="{{ $q->question_id }}"
+                                                data-url="{{ route('admin.questions.destroy', $q->question_id) }}"
+                                                onclick="if (confirm('Bạn có chắc chắn muốn xóa câu hỏi #Q-' + this.dataset.qid + '?')) { submitSingleQuestionAction(this.dataset.url, 'DELETE'); }">
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                 <polyline points="3 6 5 6 21 6"></polyline>
                                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -677,7 +718,8 @@
                                value="{{ $filters['per_page'] }}"
                                min="5"
                                max="100"
-                               onchange="location.href='{{ request()->fullUrlWithQuery(['per_page' => '']) }}' + this.value">
+                               data-base-url="{{ request()->fullUrlWithQuery(['per_page' => '']) }}"
+                               onchange="location.href = this.dataset.baseUrl + this.value">
                     </div>
                 </div>
 
@@ -1143,7 +1185,8 @@
         if (modal) modal.classList.remove('open');
     }
 
-    var totalMatchingQuestions = {{ (int) $questions->total() }};
+    var qbankJsConfig = document.getElementById('qbank-js-config');
+    var totalMatchingQuestions = Number(qbankJsConfig ? qbankJsConfig.dataset.totalMatching : 0);
     var isAllMatchingSelected = false;
 
     function getSelectedCount() {
@@ -1301,7 +1344,8 @@
     // Mở modal Edit câu hỏi
     function openEditQuestionModal(q) {
         var form = document.getElementById('form-edit-question');
-        form.action = '{{ url('/admin/questions') }}/' + q.question_id;
+        var baseQuestionsUrl = qbankJsConfig ? qbankJsConfig.dataset.baseUrl : '/admin/questions';
+        form.action = baseQuestionsUrl + '/' + q.question_id;
         document.getElementById('edit-modal-title').innerText = 'Cập nhật câu hỏi #Q-' + q.question_id;
         document.getElementById('edit_question_id').value = q.question_id;
         document.getElementById('edit_section_id').value = q.section_id || '5';
@@ -1342,7 +1386,8 @@
         }
         if (statusEl) statusEl.textContent = 'Đang gọi TextToSpeechService...';
 
-        fetch('{{ url('/api/admin/questions/generate-tts') }}', {
+        var genTtsUrl = qbankJsConfig ? qbankJsConfig.dataset.genTtsUrl : '/api/admin/questions/generate-tts';
+        fetch(genTtsUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify({ question_id: Number(qId) })
@@ -1405,7 +1450,8 @@
         for (var i = 0; i < selectedIds.length; i += chunkSize) {
             var chunk = selectedIds.slice(i, i + chunkSize);
             try {
-                var resp = await fetch('{{ url('/api/admin/questions/batch-generate-tts') }}', {
+                var batchTtsUrl = qbankJsConfig ? qbankJsConfig.dataset.batchTtsUrl : '/api/admin/questions/batch-generate-tts';
+                var resp = await fetch(batchTtsUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify({ question_ids: chunk })

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\QuestionBulkImportController;
 use App\Http\Controllers\Admin\QuestionController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\TestController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\MockTestController;
 use App\Http\Controllers\PersonalTopicController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReadingPracticeController;
+use App\Http\Controllers\SpeakingPracticeController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\StudySettingController;
 use App\Http\Controllers\VocabularyPracticeController;
@@ -38,9 +40,7 @@ Route::get('/luyen-tap/doc', [ReadingPracticeController::class, 'index'])->name(
 
 // Luồng Luyện kỹ năng Nghe (Listening)
 Route::get('/luyen-tap/nghe', [ListeningPracticeController::class, 'index'])->name('luyen-tap.nghe');
-Route::get('/luyen-tap/nghe/mo-ta-hinh', function () {
-    return redirect('/luyen-tap/nghe?part=1');
-})->name('luyen-tap.nghe.mo-ta-hinh');
+
 Route::get('/luyen-tap/nghe/lam-bai', [ListeningPracticeController::class, 'practice'])->name('luyen-tap.nghe.lam-bai');
 Route::post('/luyen-tap/nghe/nop-bai', [ListeningPracticeController::class, 'submit'])->name('luyen-tap.nghe.nop-bai');
 Route::get('/luyen-tap/nghe/ket-qua', [ListeningPracticeController::class, 'result'])->name('luyen-tap.nghe.ket-qua');
@@ -55,14 +55,13 @@ Route::post('/luyen-tap/doc/kiem-tra-nhom', [ReadingPracticeController::class, '
 Route::post('/luyen-tap/doc/nop-bai', [ReadingPracticeController::class, 'submit'])->name('luyen-tap.doc.nop-bai');
 Route::get('/luyen-tap/doc/ket-qua', [ReadingPracticeController::class, 'result'])->name('luyen-tap.doc.ket-qua');
 
-Route::view('/luyen-tap/doc-cau', 'pages.doc-cau')->name('luyen-tap.doc-cau');
-Route::view('/luyen-tap/doc-doan', 'pages.doc-doan')->name('luyen-tap.doc-doan');
+Route::get('/luyen-tap/doc-cau', [SpeakingPracticeController::class, 'indexSentences'])->name('luyen-tap.doc-cau');
+Route::get('/luyen-tap/doc-doan', [SpeakingPracticeController::class, 'indexPassages'])->name('luyen-tap.doc-doan');
 Route::view('/luyen-tap/noi', 'pages.luyen-tap-noi')->name('luyen-tap.noi');
-Route::view('/luyen-tap/noi/phat-am', 'pages.luyen-noi')->name('luyen-tap.noi.phat-am');
-Route::view('/luyen-tap/phat-am', 'pages.luyen-noi')->name('luyen-tap.phat-am');
-Route::view('/luyen-tap/viet', 'pages.luyen-tap-viet')->name('luyen-tap.viet');
-Route::view('/luyen-tap/viet-cau', 'pages.viet-cau')->name('luyen-tap.viet-cau');
-Route::view('/luyen-tap/viet-doan', 'pages.viet-doan')->name('luyen-tap.viet-doan');
+Route::get('/luyen-tap/noi/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.noi.phat-am');
+Route::get('/luyen-tap/phat-am', [SpeakingPracticeController::class, 'practice'])->name('luyen-tap.phat-am');
+Route::post('/luyen-tap/noi/danh-gia', [SpeakingPracticeController::class, 'evaluate'])->name('luyen-tap.noi.danh-gia');
+require __DIR__.'/writing-practice.php';
 
 // Luồng Thi Thử TOEIC (Mock Test)
 Route::get('/thi-thu', [MockTestController::class, 'index'])->name('thi-thu');
@@ -78,6 +77,9 @@ Route::get('/thi-thu/gioi-thieu-de', function () {
 })->name('thi-thu-gioi-thieu-de');
 
 Route::post('/thi-thu/bat-dau/{id}', [MockTestController::class, 'start'])->name('thi-thu.bat-dau');
+Route::post('/thi-thu/tao-de-moi', [MockTestController::class, 'createDynamicTest'])->name('thi-thu.tao-de-moi');
+Route::post('/thi-thu/luu-va-thoat/{attemptId}', [MockTestController::class, 'saveAndExit'])->name('thi-thu.luu-va-thoat');
+Route::post('/thi-thu/thoat-khong-luu/{attemptId}', [MockTestController::class, 'discardAttempt'])->name('thi-thu.thoat-khong-luu');
 
 Route::get('/thi-thu/giao-dien-thi/{attemptId}', [MockTestController::class, 'exam'])->name('thi-thu.giao-dien-thi');
 Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
@@ -266,14 +268,16 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/questions/bulk-action', fn () => redirect()->route('admin.questions.index'));
         Route::match(['post', 'delete', 'patch'], '/questions/bulk-action', [QuestionController::class, 'bulkAction'])->name('questions.bulk-action');
         Route::get('/questions/export', [QuestionController::class, 'export'])->name('questions.export');
-        Route::get('/questions/sample-docx', [QuestionController::class, 'sampleDocx'])->name('questions.sample-docx');
-        Route::get('/questions/bulk-import', [QuestionController::class, 'importView'])->name('questions.bulk-import');
-        Route::post('/questions/import/preview', [QuestionController::class, 'previewStagingImport'])->name('questions.import.preview');
-        Route::post('/questions/import/pdf-preview', [QuestionController::class, 'previewPdfStagingImport'])->name('questions.import.pdf-preview');
-        Route::get('/questions/import/review/{batchId}', [QuestionController::class, 'showStagingReview'])->name('questions.import.review');
-        Route::get('/questions/import/review/{batchId}/xml', [QuestionController::class, 'downloadStagingXml'])->name('questions.import.xml');
-        Route::post('/questions/import/review/{batchId}/commit', [QuestionController::class, 'commitStagingImport'])->name('questions.import.commit');
-        Route::post('/questions/import', [QuestionController::class, 'import'])->name('questions.import');
+        Route::get('/questions/sample-docx', [QuestionBulkImportController::class, 'sampleDocx'])->name('questions.sample-docx');
+        Route::get('/questions/bulk-import', [QuestionBulkImportController::class, 'importView'])->name('questions.bulk-import');
+        Route::post('/questions/import/preview', [QuestionBulkImportController::class, 'previewUnifiedStagingImport'])->name('questions.import.preview');
+        Route::post('/questions/import/unified-preview', [QuestionBulkImportController::class, 'previewUnifiedStagingImport'])->name('questions.import.unified-preview');
+        Route::post('/questions/import/pdf-preview', [QuestionBulkImportController::class, 'previewPdfStagingImport'])->name('questions.import.pdf-preview');
+        Route::get('/questions/import/review/{batchId}', [QuestionBulkImportController::class, 'showStagingReview'])->name('questions.import.review');
+        Route::post('/questions/import/review/{batchId}/upload-image', [QuestionBulkImportController::class, 'uploadStagingImage'])->name('questions.import.upload-image');
+        Route::get('/questions/import/review/{batchId}/xml', [QuestionBulkImportController::class, 'downloadStagingXml'])->name('questions.import.xml');
+        Route::post('/questions/import/review/{batchId}/commit', [QuestionBulkImportController::class, 'commitStagingImport'])->name('questions.import.commit');
+        Route::post('/questions/import', [QuestionBulkImportController::class, 'import'])->name('questions.import');
         Route::put('/questions/{question}', [QuestionController::class, 'update'])->whereNumber('question')->name('questions.update');
         Route::patch('/questions/{question}/status', [QuestionController::class, 'toggleStatus'])->whereNumber('question')->name('questions.toggle-status');
         Route::delete('/questions/{question}', [QuestionController::class, 'destroy'])->whereNumber('question')->name('questions.destroy');
@@ -290,6 +294,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('/vocabularies/import', [VocabularyController::class, 'importView'])->name('vocabularies.import-view');
         Route::get('/vocabularies/sample-csv', [VocabularyController::class, 'sampleCsv'])->name('vocabularies.sample-csv');
         Route::post('/vocabularies/import', [VocabularyController::class, 'import'])->name('vocabularies.import');
+        Route::get('/vocabularies/import/review/{batchId}', [VocabularyController::class, 'reviewImport'])->name('vocabularies.import.review');
+        Route::post('/vocabularies/import/commit/{batchId}', [VocabularyController::class, 'commitImport'])->name('vocabularies.import.commit');
         Route::post('/vocabularies/import-confirm', [VocabularyController::class, 'confirmImport'])->name('vocabularies.import-confirm');
         Route::post('/vocabularies/topics', [VocabularyController::class, 'storeTopic'])->name('vocabularies.topics.store');
         Route::put('/vocabularies/topics/{topic}', [VocabularyController::class, 'updateTopic'])->name('vocabularies.topics.update');
@@ -334,3 +340,4 @@ Route::redirect('/admin/login', '/login')->name('admin.login');
 Route::view('/forgot-password', 'auth.forgot-password')
     ->name('password.request');
 require __DIR__.'/auth.php';
+require __DIR__ . '/listening-practice.php';

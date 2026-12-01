@@ -2,512 +2,656 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AttemptResponse;
-use App\Models\Question;
-use App\Models\ScoreResult;
 use App\Models\TestAttempt;
 use App\Services\HistoryService;
-use App\Services\TextToSpeechService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ListeningPracticeController extends Controller
 {
-    public function __construct(
-        public HistoryService $historyService
-    ) {}
+    private const PARTS = [
+        1 => 'Part 1 · Mô tả hình',
+        2 => 'Part 2 · Hỏi và đáp',
+        3 => 'Part 3 · Hội thoại',
+        4 => 'Part 4 · Bài nói ngắn',
+    ];
 
-    /**
-     * Màn hình danh sách luyện tập kỹ năng Nghe (Part 1, 2, 3, 4).
-     */
-    public function index(Request $request): View
+    public function __construct(public HistoryService $historyService) {}
+
+    public function index(\Illuminate\Http\Request $request): \Illuminate\View\View
     {
-        $wrongCountsByPart = [
-            1 => 0,
-            2 => 0,
-            3 => 0,
-            4 => 0,
+        $partCodes = [
+            1 => 'PART1',
+            2 => 'PART2',
+            3 => 'PART3',
+            4 => 'PART4',
         ];
 
-        if (auth()->check()) {
-            $userId = (int) auth()->id();
-            $wrongCountsByPart = [
-                1 => $this->historyService->countAccumulatedWrongQuestions($userId, sectionCode: 'PART1'),
-                2 => $this->historyService->countAccumulatedWrongQuestions($userId, sectionCode: 'PART2'),
-                3 => $this->historyService->countAccumulatedWrongQuestions($userId, sectionCode: 'PART3'),
-                4 => $this->historyService->countAccumulatedWrongQuestions($userId, sectionCode: 'PART4'),
-            ];
-        }
+        $wrongCountsByPart = array_fill_keys(array_keys($partCodes), 0);
 
-        return view('pages.luyen-tap-nghe', compact('wrongCountsByPart'));
-    }
-
-    /**
-     * Lấy danh sách câu hỏi Listening trạng thái ACTIVE từ Database (kèm resolved_media_url & resolved_audio_url).
-     * Nếu DB chưa có dữ liệu Listening ACTIVE thì fallback về bộ mẫu để không gián đoạn giao diện.
-     *
-     * @param  array<int>|null  $specificIds
-     * @return array<int, array<string, mixed>>
-     */
-    private function loadListeningQuestions(?int $partFilter = null, int $limit = 20, ?array $specificIds = null): array
-    {
-        if (! Schema::hasTable('questions') || ! Schema::hasTable('exam_section')) {
-            return $this->getSampleQuestionBank();
-        }
-
-        $targetCodes = $partFilter && in_array($partFilter, [1, 2, 3, 4], true)
-            ? ['PART'.$partFilter]
-            : ['PART1', 'PART2', 'PART3', 'PART4'];
-
-        $query = Question::query()
-            ->with(['section', 'questionSet', 'options'])
-            ->where('status', Question::STATUS_ACTIVE)
-            ->whereHas('section', fn ($q) => $q->whereIn('code', $targetCodes));
-
-        if (! empty($specificIds)) {
-            $query->whereIn('question_id', $specificIds)->orderBy('question_id');
-        } else {
-            $query->orderBy('section_id')->orderBy('question_id')->limit($limit);
-        }
-
-        $dbQuestions = $query->get();
-        if ($dbQuestions->isEmpty()) {
-            return $this->getSampleQuestionBank();
-        }
-
-        $ttsService = app(TextToSpeechService::class);
-        $mapped = [];
-
-        foreach ($dbQuestions as $idx => $q) {
-            $partCode = strtoupper((string) ($q->section?->code ?? 'PART1'));
-            $partNumber = (int) preg_replace('/[^0-9]/', '', $partCode);
-            if ($partNumber < 1 || $partNumber > 4) {
-                $partNumber = 1;
-            }
-
-            $qSet = $q->questionSet;
-            $imageUrl = null;
-            $audioUrl = null;
-            $rawTranscript = '';
-
-            if ($qSet) {
-                $mediaUrl = $qSet->resolved_media_url;
-                $isImage = $mediaUrl !== null && (
-                    strtoupper((string) $qSet->media_type) === 'IMAGE'
-                    || preg_match('/\.(png|jpe?g|gif|webp|bmp)$/i', $mediaUrl) === 1
+        if ($request->user()) {
+            $answers = \Illuminate\Support\Facades\DB::table('attempt_response as r')
+                ->join('attempts as a', 'a.attempt_id', '=', 'r.attempt_id')
+                ->join('questions as q', 'q.question_id', '=', 'r.question_id')
+                ->join('exam_section as s', 's.section_id', '=', 'q.section_id')
+                ->where('a.user_id', $request->user()->getAuthIdentifier())
+                ->where('a.session_type', 'PRACTICE')
+                ->whereNotNull('a.submitted_at')
+                ->where('q.status', 'ACTIVE')
+                ->whereIn('s.code', array_values($partCodes))
+                ->whereNotNull('r.score')
+                ->whereRaw("TRIM(r.text_response) <> ''")
+                ->select('s.code as part_code', 'r.score')
+                ->selectRaw(
+                    'ROW_NUMBER() OVER (
+                        PARTITION BY r.question_id
+                        ORDER BY a.submitted_at DESC, r.response_id DESC
+                    ) AS answer_rank'
                 );
-                if ($isImage) {
-                    $imageUrl = $mediaUrl;
-                }
-                $audioUrl = $qSet->resolved_audio_url;
-                $rawTranscript = trim((string) ($qSet->transcript ?? ''));
+
+            $countsByCode = \Illuminate\Support\Facades\DB::query()
+                ->fromSub($answers, 'ranked_answers')
+                ->where('answer_rank', 1)
+                ->where('score', 0)
+                ->groupBy('part_code')
+                ->select('part_code')
+                ->selectRaw('COUNT(*) AS wrong_count')
+                ->pluck('wrong_count', 'part_code');
+
+            foreach ($partCodes as $part => $code) {
+                $wrongCountsByPart[$part] = (int) $countsByCode->get($code, 0);
             }
-
-            $optionsMap = [];
-            $correctLabel = 'A';
-            foreach ($q->options->sortBy('label') as $opt) {
-                $lbl = strtoupper((string) $opt->label);
-                $optionsMap[$lbl] = (string) $opt->content;
-                if ($opt->is_correct) {
-                    $correctLabel = $lbl;
-                }
-            }
-            if (empty($optionsMap)) {
-                $optionsMap = $partNumber === 2
-                    ? ['A' => 'Option A', 'B' => 'Option B', 'C' => 'Option C']
-                    : ['A' => 'Option A', 'B' => 'Option B', 'C' => 'Option C', 'D' => 'Option D'];
-            }
-
-            // Kịch bản audio_text chuẩn TOEIC (cho fallback TTS nếu chưa có MP3)
-            $audioText = $qSet ? $ttsService->buildToeicListeningScript($qSet) : '';
-            if ($audioText === '') {
-                $optLines = [];
-                foreach ($optionsMap as $lbl => $txt) {
-                    $optLines[] = "({$lbl}) {$txt}";
-                }
-                $audioText = ($partNumber === 2 ? $q->content.' ' : '').implode('. ', $optLines);
-            }
-
-            $wordCount = max(1, str_word_count($audioText));
-            $durationSeconds = max(6, (int) round(($wordCount / 130) * 60));
-            $durationFormatted = sprintf('%02d:%02d', intdiv($durationSeconds, 60), $durationSeconds % 60);
-
-            // Transcript lines
-            if ($rawTranscript !== '') {
-                $transcriptLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $rawTranscript) ?: [])));
-            } else {
-                $transcriptLines = [];
-                if ($partNumber >= 2) {
-                    $transcriptLines[] = (string) $q->content;
-                }
-                foreach ($optionsMap as $lbl => $txt) {
-                    $transcriptLines[] = "({$lbl}) {$txt}";
-                }
-            }
-
-            $explanationText = trim((string) ($q->explanation ?? ''));
-            $translationLines = $explanationText !== ''
-                ? array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $explanationText) ?: [])))
-                : ['Chưa có bản dịch chi tiết cho câu hỏi này.'];
-
-            $partNames = [
-                1 => 'Part 1: Mô tả hình',
-                2 => 'Part 2: Hỏi & Đáp',
-                3 => 'Part 3: Hội thoại ngắn',
-                4 => 'Part 4: Bài nói ngắn',
-            ];
-
-            $mapped[] = [
-                'id' => $q->question_id,
-                'question_number' => $idx + 1,
-                'part_code' => $partCode,
-                'part_number' => $partNumber,
-                'part' => $partNames[$partNumber] ?? 'Listening',
-                'content' => (string) $q->content,
-                'image' => $imageUrl,
-                'audio_url' => $audioUrl,
-                'audio_duration' => $durationFormatted,
-                'audio_duration_seconds' => $durationSeconds,
-                'audio_text' => $audioText,
-                'options' => $optionsMap,
-                'correct' => $correctLabel,
-                'transcript' => $transcriptLines,
-                'translation' => $translationLines,
-                'explanation' => $explanationText !== '' ? nl2br(e($explanationText)) : 'Đáp án đúng là <strong>('.$correctLabel.')</strong>.',
-            ];
         }
 
-        return $mapped;
+        return view('pages.luyen-tap-nghe', [
+            'wrongCountsByPart' => $wrongCountsByPart,
+        ]);
     }
 
-    /**
-     * Dữ liệu mẫu dự phòng khi Database chưa có câu hỏi Listening ACTIVE.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function getSampleQuestionBank(): array
-    {
-        return [
-            [
-                'id' => 6,
-                'question_number' => 6,
-                'part_code' => 'PART1',
-                'part_number' => 1,
-                'part' => 'Part 1: Mô tả hình',
-                'content' => 'Look at the picture and choose the statement that best describes what you see.',
-                'image' => asset('images/listening/part1_supermarket.jpg'),
-                'audio_url' => null,
-                'audio_duration' => '00:29',
-                'audio_duration_seconds' => 29,
-                'audio_text' => '(A) She is at the supermarket. (B) She is selecting a flowerpot. (C) She is with her best friend. (D) She is paying for a flowerpot.',
-                'options' => [
-                    'A' => 'She is at the supermarket.',
-                    'B' => 'She is selecting a flowerpot.',
-                    'C' => 'She is with her best friend.',
-                    'D' => 'She is paying for a flowerpot.',
-                ],
-                'correct' => 'B',
-                'transcript' => [
-                    '(A) She is at the supermarket.',
-                    '(B) She is selecting a flowerpot.',
-                    '(C) She is with her best friend.',
-                    '(D) She is paying for a flowerpot.',
-                ],
-                'translation' => [
-                    '(A) Cô ấy đang ở siêu thị.',
-                    '(B) Cô ấy đang lựa chọn một chậu hoa.',
-                    '(C) Cô ấy đang đi cùng bạn thân.',
-                    '(D) Cô ấy đang thanh toán tiền chậu hoa.',
-                ],
-                'explanation' => '(B) là đáp án đúng vì trong hình người phụ nữ đang cầm và lựa chọn một chậu hoa nhỏ trong giỏ/quầy cây.',
-            ],
-            [
-                'id' => 4,
-                'question_number' => 4,
-                'part_code' => 'PART2',
-                'part_number' => 2,
-                'part' => 'Part 2: Hỏi & Đáp',
-                'content' => 'Where is the marketing meeting going to be held?',
-                'image' => null,
-                'audio_url' => null,
-                'audio_duration' => '00:21',
-                'audio_duration_seconds' => 21,
-                'audio_text' => 'Where is the marketing meeting going to be held? (A) At 10:00 AM. (B) In Conference Room B. (C) Yes, I received the report.',
-                'options' => [
-                    'A' => 'At 10:00 AM.',
-                    'B' => 'In Conference Room B.',
-                    'C' => 'Yes, I received the report.',
-                ],
-                'correct' => 'B',
-                'transcript' => [
-                    'Where is the marketing meeting going to be held?',
-                    '(A) At 10:00 AM.',
-                    '(B) In Conference Room B.',
-                    '(C) Yes, I received the report.',
-                ],
-                'translation' => [
-                    'Cuộc họp tiếp thị sẽ được tổ chức ở đâu?',
-                    '(A) Vào lúc 10 giờ sáng.',
-                    '(B) Tại Phòng hội nghị B.',
-                    '(C) Vâng, tôi đã nhận được bản báo cáo.',
-                ],
-                'explanation' => 'Câu hỏi bắt đầu bằng "Where" hỏi địa điểm. Phương án (B) "In Conference Room B" trả lời chính xác nơi tổ chức.',
-            ],
-        ];
-    }
-
-    /**
-     * Màn hình làm bài nghe (nối dữ liệu thật từ DB).
-     */
     public function practice(Request $request): View|RedirectResponse
     {
-        $rawPart = (string) $request->query('part', '');
-        $partFilter = null;
-        if (preg_match('/(\d)/', $rawPart, $m) === 1) {
-            $partFilter = (int) $m[1];
-        }
+        $filters = $request->validate([
+            'part' => ['nullable', 'regex:/^(?:part\s*)?[1-4]$/i'],
+            'count' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
 
-        $isReviewMode = ($request->query('mode') === 'review');
-        $specificIds = null;
+        $part = isset($filters['part'])
+            ? (int) substr((string) $filters['part'], -1)
+            : null;
 
-        if ($isReviewMode) {
-            if (! auth()->check()) {
-                return redirect()->route('login')
+        $isReview = $request->query('mode') === 'review';
+        $userId = $request->user()?->getAuthIdentifier();
+        $count = (int) ($filters['count'] ?? ($part === null ? 10 : ($part >= 3 ? 21 : 20)));
+        $ids = null;
+
+        if ($isReview) {
+            if ($userId === null) {
+                return redirect()->guest(route('login'))
                     ->with('error', 'Vui lòng đăng nhập để ôn lại câu sai.');
             }
 
-            $userId = (int) auth()->id();
             $wrongIds = $this->historyService->getAccumulatedWrongQuestionIds(
-                $userId,
-                sectionCode: $partFilter ? 'PART'.$partFilter : null
+                (int) $userId,
+                sectionCode: $part === null ? null : 'PART'.$part,
             );
 
             if (empty($wrongIds)) {
-                return redirect()->to(url('/cai-thien'))
-                    ->with('practice_error', 'Bạn không có câu sai nào trong Part '.$partFilter.' để ôn lại.');
+                return redirect('/cai-thien')
+                    ->with('practice_error', 'Bạn chưa có câu sai để ôn lại.');
             }
 
-            $rawCount = $request->query('count');
-            $requestedCount = ($rawCount !== null && trim((string) $rawCount) !== '')
-                ? (int) trim((string) $rawCount)
-                : count($wrongIds);
-
-            if ($requestedCount < 1) {
-                return redirect()->to(url('/luyen-tap/nghe?part='.$partFilter.'&mode=review'))
-                    ->with('practice_error', 'Số lượng câu hỏi phải lớn hơn 0.');
-            }
-
-            if ($requestedCount > count($wrongIds)) {
-                return redirect()->to(url('/luyen-tap/nghe?part='.$partFilter.'&mode=review'))
-                    ->with('practice_error', 'Số câu ôn lại không được vượt quá số câu sai hiện có ('.count($wrongIds).' câu).');
-            }
-
-            $specificIds = collect($wrongIds)->shuffle()->take($requestedCount)->values()->all();
-            $count = count($specificIds);
-        } else {
-            $count = (int) $request->query('count', 10);
-            if ($count <= 0) {
-                $count = 10;
-            }
+            $ids = collect($wrongIds)
+                ->unique()
+                ->shuffle()
+                ->take($filters['count'] ?? 100)
+                ->values()
+                ->all();
         }
 
-        $allQuestions = $this->loadListeningQuestions($partFilter, $count, $specificIds);
-        $selectedQuestions = array_map(static function (array $q): array {
-            unset($q['correct'], $q['explanation'], $q['translation'], $q['transcript']);
+        $questions = $isReview
+            ? $this->loadQuestions($part, $ids)
+            : $this->selectListeningPracticeQuestions(
+                $this->loadQuestions($part, null, PHP_INT_MAX),
+                $count,
+                $request->user()?->getAuthIdentifier(),
+        );
 
-            return $q;
-        }, array_slice($allQuestions, 0, min($count, count($allQuestions))));
+        $runId = (string) Str::uuid();
+
+        if ($questions !== []) {
+            $runs = $request->session()->get('listening_practice_runs', []);
+            $runs[$runId] = [
+                'ids' => array_column($questions, 'id'),
+                'started_at' => now()->timestamp,
+                'user_id' => $userId,
+                'part' => $part,
+            ];
+
+            $request->session()->put(
+                'listening_practice_runs',
+                array_slice($runs, -5, null, true),
+            );
+        }
 
         return view('pages.nghe-lam-bai', [
-            'questions' => $selectedQuestions,
-            'totalCount' => count($selectedQuestions),
-            'targetCount' => $count,
-            'isReview' => $isReviewMode,
-            'userAnswers' => [],
+            'questions' => $this->questionsForView($questions),
+            'partTitle' => $part === null ? 'Luyện nghe TOEIC' : self::PARTS[$part],
+            'isReview' => $isReview,
+            'runId' => $runId,
+            'userAnswers' => $request->old('answers', []),
         ]);
     }
 
-    /**
-     * Xử lý nộp bài nghe.
-     */
     public function submit(Request $request): RedirectResponse
     {
-        $submittedAnswers = $request->input('answers', []);
-        $questionIds = array_values(array_filter(array_map('intval', (array) $request->input('question_ids', []))));
-        $count = (int) $request->input('total_count', 10);
-        $timeSpentSeconds = max(0, (int) $request->input('time_spent', 0));
+        $input = $request->validate([
+            'run_id' => ['required', 'uuid'],
+            'answers' => ['sometimes', 'array'],
+            'answers.*' => ['required', 'string', Rule::in(['A', 'B', 'C', 'D'])],
+        ]);
 
-        $bank = ! empty($questionIds)
-            ? $this->loadListeningQuestions(null, count($questionIds), $questionIds)
-            : $this->loadListeningQuestions(null, $count);
-        $questions = array_slice($bank, 0, min(max(1, $count), count($bank)));
+        $runId = $input['run_id'];
+        $session = $request->session();
+        $userId = $request->user()?->getAuthIdentifier();
+        $run = $session->get('listening_practice_runs.'.$runId);
 
-        $correctCount = 0;
-        $incorrectCount = 0;
-        $unansweredCount = 0;
+        if (! $run || (string) $run['user_id'] !== (string) $userId) {
+            if ($session->has('listening_practice_results.'.$runId)) {
+                return redirect()->route('luyen-tap.nghe.ket-qua', ['run' => $runId]);
+            }
+
+            return redirect()->route('luyen-tap.nghe')
+                ->with('practice_error', 'Phiên luyện tập đã hết. Hãy mở một bài nghe mới.');
+        }
+
+        $answers = $input['answers'] ?? [];
+        $questions = $this->loadQuestions(null, $run['ids']);
+        $questionsById = array_column($questions, null, 'id');
+
+        if (count($questionsById) !== count($run['ids'])) {
+            $session->forget('listening_practice_runs.'.$runId);
+
+            return redirect()->route('luyen-tap.nghe')
+                ->with('practice_error', 'Ngân hàng câu hỏi đã thay đổi. Hãy làm lại bài nghe.');
+        }
+
+        foreach ($answers as $id => $choice) {
+            if (! isset($questionsById[$id]['options'][$choice])) {
+                throw ValidationException::withMessages([
+                    'answers' => 'Có lựa chọn không hợp lệ.',
+                ]);
+            }
+        }
+
         $details = [];
+        $correct = $incorrect = $unanswered = 0;
 
-        foreach ($questions as $q) {
-            $qid = (string) $q['id'];
-            $userPick = $submittedAnswers[$qid] ?? null;
+        foreach ($run['ids'] as $id) {
+            $question = $questionsById[$id];
+            $choice = $answers[$id] ?? null;
 
-            if (empty($userPick)) {
-                $status = 'unanswered';
-                $unansweredCount++;
-            } elseif ($userPick === $q['correct']) {
-                $status = 'correct';
-                $correctCount++;
-            } else {
-                $status = 'incorrect';
-                $incorrectCount++;
-            }
+            $status = match (true) {
+                $choice === null => 'unanswered',
+                $choice === $question['correct'] => 'correct',
+                default => 'incorrect',
+            };
 
-            $details[] = array_merge($q, [
-                'user_answer' => $userPick,
-                'correct_answer' => $q['correct'],
+            $correct += (int) ($status === 'correct');
+            $incorrect += (int) ($status === 'incorrect');
+            $unanswered += (int) ($status === 'unanswered');
+
+            $details[] = $question + [
+                'selected' => $choice,
                 'status' => $status,
-            ]);
-        }
-
-        $total = count($details);
-        $minutes = intdiv($timeSpentSeconds, 60);
-        $seconds = $timeSpentSeconds % 60;
-        $resultData = [
-            'part_name' => 'Luyện nghe TOEIC',
-            'total' => $total,
-            'correct_count' => $correctCount,
-            'incorrect_count' => $incorrectCount,
-            'unanswered_count' => $unansweredCount,
-            'score_percent' => $total > 0 ? (int) round(($correctCount / $total) * 100) : 0,
-            'time_spent_seconds' => $timeSpentSeconds,
-            'time_spent_formatted' => sprintf('%02d:%02d', $minutes, $seconds),
-            'time_spent_text' => $minutes > 0 ? $minutes.' phút' : $seconds.' giây',
-            'previous_percent' => '0%',
-            'submitted_at' => now()->format('H:i • d/m/Y'),
-            'answers' => $submittedAnswers,
-            'details' => $details,
-        ];
-
-        if (auth()->check()) {
-            $userId = (int) auth()->id();
-            $attempt = TestAttempt::query()->create([
-                'user_id' => $userId,
-                'test_form_id' => null,
-                'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
-                'started_at' => now()->subSeconds($timeSpentSeconds),
-                'ended_at' => now(),
-                'submitted_at' => now(),
-                'status' => TestAttempt::STATUS_COMPLETED,
-            ]);
-
-            foreach ($details as $detail) {
-                $qid = (int) $detail['id'];
-                $userPick = $detail['user_answer'];
-                $isCorrect = ($detail['status'] === 'correct');
-                $score = $isCorrect ? 1.00 : 0.00;
-
-                AttemptResponse::query()->create([
-                    'attempt_id' => $attempt->attempt_id,
-                    'question_id' => $qid,
-                    'text_response' => $userPick,
-                    'score' => $score,
-                    'is_flagged' => false,
-                ]);
-            }
-
-            ScoreResult::query()->create([
-                'attempt_id' => $attempt->attempt_id,
-                'listening_score' => $correctCount,
-                'reading_score' => null,
-                'speaking_score' => null,
-                'writing_score' => null,
-                'total_score' => $correctCount,
-                'graded_at' => now(),
-            ]);
-
-            $resultData['attempt_id'] = $attempt->attempt_id;
-        }
-
-        session(['listening_practice_result' => $resultData]);
-
-        session(['listening_practice_result' => $resultData]);
-
-        return redirect()->route('luyen-tap.nghe.ket-qua');
-    }
-
-    /**
-     * Màn hình tổng kết kết quả và xem đáp án luyện nghe.
-     */
-    public function result(Request $request): View
-    {
-        $result = session('listening_practice_result');
-        $firstDetail = $result && ! empty($result['details']) ? reset($result['details']) : null;
-
-        if (! is_array($firstDetail) || ! isset($firstDetail['options'])) {
-            $bank = $this->loadListeningQuestions(null, 5);
-            $count = min(max(1, (int) ($result['total'] ?? count($bank))), count($bank));
-            $questions = array_slice($bank, 0, $count);
-            $answers = $result['answers'] ?? [];
-
-            if (! $result) {
-                foreach ($questions as $index => $question) {
-                    $wrongOptions = array_values(array_diff(array_keys($question['options']), [$question['correct']]));
-                    $answers[$question['id']] = $index === 0
-                        ? ($wrongOptions[0] ?? null)
-                        : $question['correct'];
-                }
-            }
-
-            $details = [];
-            $correctCount = 0;
-            $incorrectCount = 0;
-            $unansweredCount = 0;
-
-            foreach ($questions as $question) {
-                $userPick = $answers[$question['id']] ?? null;
-                if (empty($userPick)) {
-                    $status = 'unanswered';
-                    $unansweredCount++;
-                } elseif ($userPick === $question['correct']) {
-                    $status = 'correct';
-                    $correctCount++;
-                } else {
-                    $status = 'incorrect';
-                    $incorrectCount++;
-                }
-
-                $details[] = array_merge($question, [
-                    'user_answer' => $userPick,
-                    'correct_answer' => $question['correct'],
-                    'status' => $status,
-                ]);
-            }
-
-            $total = count($details);
-            $timeSpentSeconds = max(0, (int) ($result['time_spent_seconds'] ?? 0));
-            $minutes = intdiv($timeSpentSeconds, 60);
-            $seconds = $timeSpentSeconds % 60;
-            $result = [
-                'part_name' => 'Luyện nghe TOEIC',
-                'total' => $total,
-                'correct_count' => $correctCount,
-                'incorrect_count' => $incorrectCount,
-                'unanswered_count' => $unansweredCount,
-                'score_percent' => $total > 0 ? (int) round(($correctCount / $total) * 100) : 0,
-                'time_spent_seconds' => $timeSpentSeconds,
-                'time_spent_formatted' => sprintf('%02d:%02d', $minutes, $seconds),
-                'time_spent_text' => $minutes > 0 ? $minutes.' phút' : $seconds.' giây',
-                'previous_percent' => '0%',
-                'submitted_at' => now()->format('H:i • d/m/Y'),
-                'answers' => $answers,
-                'details' => $details,
             ];
         }
 
-        return view('pages.nghe-ket-qua', [
-            'result' => $result,
-        ]);
+        $endedAt = now();
+        $seconds = max(0, $endedAt->timestamp - $run['started_at']);
+        $total = count($details);
+
+        if ($userId !== null) {
+            DB::transaction(function () use ($userId, $endedAt, $seconds, $details, $correct): void {
+                $attemptId = DB::table('attempts')->insertGetId([
+                    'user_id' => $userId,
+                    'test_form_id' => null,
+                    'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+                    'started_at' => $endedAt->copy()->subSeconds($seconds),
+                    'ended_at' => $endedAt,
+                    'submitted_at' => $endedAt,
+                    'status' => TestAttempt::STATUS_COMPLETED,
+                ], 'attempt_id');
+
+                DB::table('attempt_response')->insert(array_map(
+                    static fn (array $item): array => [
+                        'attempt_id' => $attemptId,
+                        'question_id' => $item['id'],
+                        'text_response' => $item['selected'],
+                        'score' => $item['status'] === 'correct' ? 1 : 0,
+                        'submitted_at' => $endedAt,
+                    ],
+                    $details,
+                ));
+
+                DB::table('score_result')->insert([
+                    'attempt_id' => $attemptId,
+                    'listening_score' => $correct,
+                    'total_score' => $correct,
+                    'graded_at' => $endedAt,
+                ]);
+            });
+        }
+
+        $results = $session->get('listening_practice_results', []);
+        $part = $run['part'] ?? null;
+        $previous = '—';
+
+        foreach (array_reverse($results) as $earlier) {
+            if (
+                isset($earlier['score_percent'])
+                && ($earlier['part'] ?? null) === $part
+                && (string) $earlier['user_id'] === (string) $userId
+            ) {
+                $previous = $earlier['score_percent'].'%';
+                break;
+            }
+        }
+
+        $results[$runId] = [
+            'user_id' => $userId,
+            'part' => $part,
+            'part_name' => $part === null ? 'Luyện nghe TOEIC' : self::PARTS[$part],
+            'retry' => array_filter([
+                'part' => $part,
+                'count' => min(100, $total),
+            ], static fn ($value) => $value !== null),
+            'details' => $this->questionsForView($details, showAnswers: true),
+            'total' => $total,
+            'correct_count' => $correct,
+            'incorrect_count' => $incorrect,
+            'unanswered_count' => $unanswered,
+            'time_spent_text' => intdiv($seconds, 60).' phút '.($seconds % 60).' giây',
+            'score_percent' => (int) round($correct * 100 / $total),
+            'previous_percent' => $previous,
+        ];
+
+        $session->put('listening_practice_results', array_slice($results, -3, null, true));
+        $session->put('listening_practice_latest_result', $runId);
+        $session->forget('listening_practice_runs.'.$runId);
+
+        return redirect()->route('luyen-tap.nghe.ket-qua', ['run' => $runId]);
+    }
+
+    public function result(Request $request): View|RedirectResponse
+    {
+        $runId = $request->query(
+            'run',
+            $request->session()->get('listening_practice_latest_result'),
+        );
+
+        $result = is_string($runId) && Str::isUuid($runId)
+            ? $request->session()->get('listening_practice_results.'.$runId)
+            : null;
+
+        $userId = $request->user()?->getAuthIdentifier();
+
+        if (! isset($result['details']) || (string) $result['user_id'] !== (string) $userId) {
+            return redirect()->route('luyen-tap.nghe')
+                ->with('practice_error', 'Hãy nộp bài nghe để xem kết quả.');
+        }
+
+        return view('pages.nghe-ket-qua', compact('result'));
+    }
+
+    /**
+     * @param list<int>|null $ids
+     * @return list<array<string, mixed>>
+     */
+    private function loadQuestions(?int $part, ?array $ids, ?int $limit = null): array
+    {
+        $codes = $part === null
+            ? ['PART1', 'PART2', 'PART3', 'PART4']
+            : ['PART'.$part];
+
+        $query = DB::table('questions as q')
+            ->join('exam_section as s', 's.section_id', '=', 'q.section_id')
+            ->leftJoin('question_set as qs', 'qs.question_set_id', '=', 'q.question_set_id')
+            ->where('q.status', 'ACTIVE')
+            ->whereIn('s.code', $codes)
+            ->select([
+                'q.question_id as id',
+                'q.section_id',
+                'q.question_set_id',
+                's.code',
+                'q.content',
+                'q.explanation',
+                'qs.media_url',
+                'qs.media_type',
+                'qs.audio_url',
+                'qs.transcript',
+            ])
+            ->orderBy('s.sequence_no')
+            ->orderBy('q.section_id')
+            ->orderByRaw('COALESCE(q.question_set_id, q.question_id)')
+            ->orderBy('q.question_id');
+
+        if ($ids !== null) {
+            $rows = (clone $query)->whereIn('q.question_id', $ids)->get();
+        } else {
+            $rows = (clone $query)->limit($limit ?? 20)->get();
+            $last = $rows->last();
+
+            // Lấy hết các câu khi giới hạn rơi giữa một nhóm Part 3 hoặc 4.
+            if (
+                $last
+                && in_array(strtoupper($last->code), ['PART3', 'PART4'], true)
+                && $last->question_set_id !== null
+            ) {
+                $remaining = (clone $query)
+                    ->where('q.section_id', $last->section_id)
+                    ->where('q.question_set_id', $last->question_set_id)
+                    ->where('q.question_id', '>', $last->id)
+                    ->get();
+
+                $rows = $rows->concat($remaining);
+            }
+        }
+
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $choices = DB::table('answer_option')
+            ->whereIn('question_id', $rows->pluck('id')->all())
+            ->orderBy('label')
+            ->get(['question_id', 'label', 'content', 'is_correct'])
+            ->groupBy('question_id');
+
+        $questions = [];
+
+        foreach ($rows as $row) {
+            $partNumber = (int) substr($row->code, -1);
+            $labels = $partNumber === 2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            $options = [];
+            $correct = [];
+
+            foreach ($choices->get($row->id, []) as $option) {
+                $label = strtoupper(trim($option->label));
+                $options[$label] = trim($option->content);
+
+                if ((int) $option->is_correct === 1) {
+                    $correct[] = $label;
+                }
+            }
+
+            if (
+                array_diff($labels, array_keys($options))
+                || count($correct) !== 1
+                || ! in_array($correct[0], $labels, true)
+            ) {
+                continue;
+            }
+
+            $options = array_intersect_key($options, array_flip($labels));
+            ksort($options);
+
+            if ($partNumber >= 3 && in_array('', $options, true)) {
+                continue;
+            }
+
+            $content = trim($row->content);
+            $mediaType = strtoupper(trim((string) $row->media_type));
+
+            $audio = $this->mediaUrl($row->audio_url)
+                ?? ($mediaType === 'AUDIO' ? $this->mediaUrl($row->media_url) : null);
+
+            $image = $mediaType === 'IMAGE' || ($partNumber === 1 && $mediaType !== 'AUDIO')
+                ? $this->mediaUrl($row->media_url)
+                : null;
+
+            $clips = $this->speechClips(
+                $partNumber,
+                $content,
+                $options,
+                (string) $row->transcript,
+            );
+
+            $grouped = $partNumber >= 3 && $row->question_set_id !== null;
+
+            $questions[] = [
+                'id' => (int) $row->id,
+                'part' => $partNumber,
+                'group' => $grouped
+                    ? 'set-'.$row->section_id.'-'.$row->question_set_id
+                    : 'question-'.$row->id,
+                'content' => $content,
+                'options' => $options,
+                'correct' => $correct[0],
+                'explanation' => trim((string) $row->explanation),
+                'audio' => $audio,
+                'image' => $image,
+                'clips' => $clips,
+            ];
+        }
+
+        return $questions;
+    }
+
+    private function speechClips(int $part, string $content, array $options, string $transcript): array
+    {
+        if (trim($transcript) !== '') {
+            $lines = preg_split('/\R/u', trim($transcript), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $clips = [];
+
+            foreach ($lines as $line) {
+                $text = preg_replace(
+                    '/^\s*(?:man|woman|speaker\s+[a-z0-9]+)\s*:\s*/i',
+                    '',
+                    trim($line),
+                );
+
+                if ($text !== '') {
+                    $clips[] = [
+                        'speaker' => $part === 3 ? count($clips) % 2 : 0,
+                        'text' => $text,
+                    ];
+                }
+            }
+
+            if ($clips !== []) {
+                return $clips;
+            }
+        }
+
+        if ($part >= 3 || ($part === 2 && $content === '') || in_array('', $options, true)) {
+            return [];
+        }
+
+        $clips = $part === 2 ? [['speaker' => 0, 'text' => $content]] : [];
+
+        foreach ($options as $letter => $text) {
+            $clips[] = [
+                'speaker' => $part === 2 ? 1 : 0,
+                'text' => 'Option '.$letter.'. '.$text,
+            ];
+        }
+
+        return $clips;
+    }
+
+    private function mediaUrl(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        if ($value === '' || str_starts_with($value, '//')) {
+            return null;
+        }
+
+        if (preg_match('~^https?://~i', $value)) {
+            return $value;
+        }
+
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i', $value)) {
+            return null;
+        }
+
+        $path = ltrim($value, '/');
+
+        if (! str_starts_with($value, '/') && Storage::disk('public')->exists($path)) {
+            return asset('storage/'.$path);
+        }
+
+        return asset($path);
+    }
+
+    private function questionsForView(array $questions, bool $showAnswers = false): array
+    {
+        $readAloudByGroup = [];
+
+        foreach ($questions as $index => $question) {
+            if ($question['part'] < 3) {
+                continue;
+            }
+
+            $group = $question['group'];
+            $number = $index + 1;
+            $readAloudByGroup[$group][] = 'Question '.$number.'. '.$question['content'];
+
+            foreach ($question['options'] as $letter => $text) {
+                $readAloudByGroup[$group][] = 'Option '.$letter.'. '.$text;
+            }
+        }
+
+        $items = [];
+
+        foreach ($questions as $index => $question) {
+            $part = $question['part'];
+
+            $item = [
+                'id' => $question['id'],
+                'question_number' => $index + 1,
+                'part_number' => $part,
+                'part' => self::PARTS[$part],
+                'content' => $showAnswers || $part >= 3 ? $question['content'] : '',
+                'options' => $showAnswers || $part >= 3
+                    ? $question['options']
+                    : array_fill_keys(array_keys($question['options']), ''),
+                'image' => $question['image'],
+                'audio_url' => $question['audio'],
+                'audio_key' => $question['group'],
+                'clips' => $question['clips'],
+                'read_aloud' => $readAloudByGroup[$question['group']] ?? [],
+            ];
+
+            if ($showAnswers) {
+                $item += [
+                    'correct_answer' => $question['correct'],
+                    'user_answer' => $question['selected'],
+                    'status' => $question['status'],
+                    'explanation' => $question['explanation'],
+                    'transcript' => array_column($question['clips'], 'text'),
+                ];
+            }
+
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    private function selectListeningPracticeQuestions(
+        array $bank,
+        int $count,
+        int|string|null $userId
+    ): array {
+        if ($bank === [] || $count < 1) {
+            return [];
+        }
+
+        $history = collect();
+
+        if ($userId !== null) {
+            $history = \Illuminate\Support\Facades\DB::table('attempt_response as r')
+                ->join('attempts as a', 'a.attempt_id', '=', 'r.attempt_id')
+                ->where('a.user_id', $userId)
+                ->where('a.session_type', 'PRACTICE')
+                ->whereNotNull('a.submitted_at')
+                ->whereNotNull('r.score')
+                ->whereRaw("TRIM(r.text_response) <> ''")
+                ->whereIn('r.question_id', array_column($bank, 'id'))
+                ->groupBy('r.question_id')
+                ->select('r.question_id')
+                ->selectRaw(
+                    'SUM(CASE WHEN r.score = 0 THEN 1 ELSE 0 END) AS wrong_count'
+                )
+                ->get()
+                ->keyBy('question_id');
+        }
+
+        $groups = [];
+
+        foreach ($bank as $question) {
+            $questionId = (int) $question['id'];
+            $groupKey = $question['group'] ?? 'question-'.$questionId;
+            $answerHistory = $history->get($questionId);
+
+            $groups[$groupKey] ??= [
+                'questions' => [],
+                'has_new_question' => false,
+                'wrong_count' => 0,
+            ];
+
+            $groups[$groupKey]['questions'][] = $question;
+            $groups[$groupKey]['has_new_question'] =
+                $groups[$groupKey]['has_new_question'] || $answerHistory === null;
+            $groups[$groupKey]['wrong_count'] += (int) ($answerHistory->wrong_count ?? 0);
+        }
+
+        $groups = array_values($groups);
+        shuffle($groups);
+
+        $newGroups = array_values(array_filter(
+            $groups,
+            static fn (array $group): bool => $group['has_new_question']
+        ));
+
+        if ($newGroups !== []) {
+            $groups = $newGroups;
+        } else {
+            $wrongGroups = array_values(array_filter(
+                $groups,
+                static fn (array $group): bool => $group['wrong_count'] > 0
+            ));
+
+            if ($wrongGroups !== []) {
+                usort(
+                    $wrongGroups,
+                    static fn (array $first, array $second): int =>
+                        $second['wrong_count'] <=> $first['wrong_count']
+                );
+
+                $groups = $wrongGroups;
+            }
+        }
+
+        $selected = [];
+
+        foreach ($groups as $group) {
+            foreach ($group['questions'] as $question) {
+                $selected[] = $question;
+            }
+
+            if (count($selected) >= $count) {
+                break;
+            }
+        }
+
+        return $selected;
     }
 }

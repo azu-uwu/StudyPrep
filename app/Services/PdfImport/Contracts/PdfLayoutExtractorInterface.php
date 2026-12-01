@@ -24,5 +24,5 @@ interface PdfLayoutExtractorInterface
      *   }>
      * }
      */
-    public function extract(string $pdfAbsolutePath, string $imageOutputDir, string $relativeImagePrefix): array;
+    public function extract(string $pdfAbsolutePath, string $imageOutputDir, string $relativeImagePrefix, string $importScope = 'AUTO'): array;
 }

@@ -26,6 +26,9 @@
                 <span class="qgrp-badge-part">Part 7: Đọc hiểu (Double Passage)</span>
             </div>
             <div class="qgrp-header-actions">
+                <a href="{{ route('admin.questions.index') }}" class="qgrp-btn-header" style="text-decoration: none; background: #FFFFFF; border-color: #CBD5E1; color: #1E293B;">
+                    <span>&larr; Quay lại</span>
+                </a>
                 <button type="button" class="qgrp-btn-header" onclick="scrollToSim()" title="Xem trước trên màn hình thi">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
