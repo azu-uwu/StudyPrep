@@ -64,12 +64,42 @@
             </div>
 
             {{-- Thẻ 3: Điểm yếu nhất (Viền vàng cam nổi bật) --}}
-            <div class="pt-stat-card pt-stat-card--amber">
+            @php
+                $weakestSkillTitle = 'Chưa xác định';
+                $weakestSkillDesc = 'Dữ liệu phân tích điểm yếu sẽ được cập nhật khi có kết quả đánh giá AI.';
+
+                if (!empty($analysisResult['has_analysis'])) {
+                    $lisMastery = $analysisResult['skill_mastery'][0]['mastery'] ?? null;
+                    $reaMastery = $analysisResult['skill_mastery'][1]['mastery'] ?? null;
+                    $lisParts = $analysisResult['skill_mastery'][0]['evaluated_parts'] ?? 0;
+                    $reaParts = $analysisResult['skill_mastery'][1]['evaluated_parts'] ?? 0;
+
+                    if ($analysisResult['weakest_skill'] === 'LISTENING') {
+                        $weakestSkillTitle = 'Kỹ năng nghe';
+                        $weakestSkillDesc = 'Độ thành thạo: ' . ($lisMastery !== null ? $lisMastery.'%' : '---') . ' · Đã đánh giá ' . $lisParts . '/4 Part';
+                    } elseif ($analysisResult['weakest_skill'] === 'READING') {
+                        $weakestSkillTitle = 'Kỹ năng đọc';
+                        $weakestSkillDesc = 'Độ thành thạo: ' . ($reaMastery !== null ? $reaMastery.'%' : '---') . ' · Đã đánh giá ' . $reaParts . '/3 Part';
+                    } else {
+                        if ($lisParts < 4 || $reaParts < 3) {
+                            $weakestSkillTitle = 'Chưa đủ dữ liệu';
+                            $weakestSkillDesc = 'Cần hoàn thành đủ 7 Part để so sánh hai kỹ năng (Nghe: ' . $lisParts . '/4, Đọc: ' . $reaParts . '/3 Part).';
+                        } elseif ($lisMastery !== null && $reaMastery !== null && $lisMastery >= 60 && $reaMastery >= 60) {
+                            $weakestSkillTitle = 'Không có kỹ năng yếu';
+                            $weakestSkillDesc = 'Cả hai kỹ năng Nghe (' . $lisMastery . '%) và Đọc (' . $reaMastery . '%) đều đạt mức khá/tốt.';
+                        } else {
+                            $weakestSkillTitle = 'Hai kỹ năng cân bằng';
+                            $weakestSkillDesc = 'Độ thành thạo Nghe và Đọc tương đương nhau (Nghe: ' . ($lisMastery ?? '---') . '%, Đọc: ' . ($reaMastery ?? '---') . '%).';
+                        }
+                    }
+                }
+            @endphp
+            <div class="pt-stat-card pt-stat-card--amber" id="cardWeakestSkill">
                 <span class="pt-stat-label">Điểm yếu nhất</span>
                 <div class="pt-stat-val-row">
-                    <span class="pt-stat-big-val pt-stat-big-val--amber" style="font-size: 21px;">{{ $analyticsStats['weakest_skill'] }}</span>
+                    <span class="pt-stat-big-val pt-stat-big-val--amber" id="weakestSkillVal" style="font-size: 21px;">{{ $weakestSkillTitle }}</span>
                 </div>
-                <p class="pt-stat-desc">{{ $analyticsStats['weakest_score_info'] }}</p>
+                <p class="pt-stat-desc" id="weakestSkillDesc">{{ $weakestSkillDesc }}</p>
             </div>
         </div>
 
@@ -304,7 +334,7 @@
     </section>
 
     {{-- =========================================================================
-         PHẦN 3: ĐIỂM YẾU
+         PHẦN 3: ĐIỂM YẾU (KẾT NỐI AI ANALYSIS SNAPSHOT - BE-023.3)
          ========================================================================= --}}
     <section class="pt-section" id="section-diem-yeu">
         <div class="pt-section-header">
@@ -320,75 +350,326 @@
                 </button>
             </div>
             <p class="pt-section-desc" style="margin-top: 6px;">
-                StudyPrep AI đánh giá năng lực thật của bạn trên từng Part và chỉ ra dạng câu cần luyện trước. Part chưa luyện được đánh giá dựa trên dự đoán, hiển thị bằng vạch sọc.
+                StudyPrep AI đánh giá năng lực thật của bạn trên từng Part và chỉ ra dạng câu cần luyện trước. Độ thành thạo phản ánh kết quả các bài thi đã làm và snapshot phân tích gần nhất.
             </p>
         </div>
 
-        {{-- Khung chung danh sách Độ thành thạo các Part --}}
-        <div class="pt-card-box pt-card-box--flush">
-            @foreach($masteryParts as $mPart)
-                <div class="pt-mastery-row">
+        {{-- KHU VỰC ĐIỀU KHIỂN PHÂN TÍCH AI (NÚT PHÂN TÍCH / CẬP NHẬT PHÂN TÍCH AI) --}}
+        @php
+            $hasAnalysis = !empty($analysisResult['has_analysis']);
+            $isEligible = !empty($aiEligibility['eligible']);
+            $reasonCode = (string) ($aiEligibility['reason_code'] ?? '');
+            $cooldownRemaining = (int) ($aiEligibility['cooldown_remaining_seconds'] ?? 0);
+            $newResponses = (int) ($aiEligibility['new_question_responses'] ?? 0);
+            $requiredResponses = (int) ($aiEligibility['required_new_question_responses'] ?? 50);
+
+            $analyzedAtFormatted = $hasAnalysis && !empty($analysisResult['analyzed_at'])
+                ? \Carbon\Carbon::parse($analysisResult['analyzed_at'])->format('d/m/Y H:i')
+                : null;
+            $dataCutoffFormatted = $hasAnalysis && !empty($analysisResult['data_cutoff_at'])
+                ? \Carbon\Carbon::parse($analysisResult['data_cutoff_at'])->format('d/m/Y H:i')
+                : null;
+        @endphp
+
+        <div class="pt-ai-card" id="ptAiControlCard">
+            <div class="pt-ai-header-row">
+                <div class="pt-ai-header-left">
+                    <div class="pt-ai-icon-badge">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                        </svg>
+                    </div>
+                    <div class="pt-ai-title-wrap">
+                        <h3 class="pt-ai-card-title">
+                            Phân tích năng lực AI
+                            <span class="pt-ai-badge-ai">StudyPrep AI</span>
+                        </h3>
+                        <p class="pt-ai-card-desc" id="ptAiCardDesc">
+                            @if($hasAnalysis)
+                                Phân tích gần nhất: <strong id="ptAnalyzedAtText">{{ $analyzedAtFormatted }}</strong>
+                                @if($dataCutoffFormatted)
+                                    · Dữ liệu chốt: <span id="ptDataCutoffText">{{ $dataCutoffFormatted }}</span>
+                                @endif
+                            @else
+                                Phân tích kết quả luyện tập và thi thử để nhận diện điểm mạnh, điểm yếu và đề xuất hướng cải thiện phù hợp.
+                            @endif
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pt-ai-action-wrap">
+                    <button type="button"
+                            class="pt-ai-btn"
+                            id="btnAiAnalyze"
+                            onclick="triggerAiAnalysis()"
+                            {{ !$isEligible ? 'disabled' : '' }}>
+                        <span class="pt-ai-btn-spinner" id="btnAiAnalyzeSpinner" style="display: none;"></span>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" id="btnAiAnalyzeIcon">
+                            <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>
+                        </svg>
+                        <span id="btnAiAnalyzeText">{{ $hasAnalysis ? 'Cập nhật phân tích AI' : 'Phân tích AI' }}</span>
+                    </button>
+                </div>
+            </div>
+
+            {{-- Thông báo trạng thái / điều kiện cập nhật --}}
+            <div id="aiStatusNotice" class="pt-ai-notice-box {{ $isEligible ? 'pt-ai-notice-box--success' : ($reasonCode === 'COOLDOWN_ACTIVE' || $reasonCode === 'MOCK_TEST_REQUIRED' || $reasonCode === 'INSUFFICIENT_DATA' ? 'pt-ai-notice-box--warning' : 'pt-ai-notice-box--info') }}"
+                 style="{{ ($hasAnalysis && $reasonCode === 'NO_NEW_DATA' && !$isEligible) || $isEligible || $reasonCode ? '' : 'display: none;' }}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;" id="aiStatusNoticeIcon">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                <div id="aiStatusNoticeContent">
+                    @if($reasonCode === 'COOLDOWN_ACTIVE')
+                        Thời gian giãn cách: còn <strong id="cooldownCountdown" data-remaining="{{ $cooldownRemaining }}">...</strong> trước khi có thể cập nhật phân tích mới.
+                    @elseif($reasonCode === 'MOCK_TEST_REQUIRED')
+                        Cần hoàn thành ít nhất một bài Luyện từng phần hoặc Thi thử hợp lệ trước khi phân tích AI. <a href="{{ route('thi-thu') }}">Làm bài thi thử ngay &rarr;</a>
+                    @elseif($reasonCode === 'INSUFFICIENT_DATA')
+                        Cần có ít nhất một Part hoàn thành tối thiểu 5 câu hỏi để đủ dữ liệu đánh giá độ thành thạo. <a href="{{ route('luyen-tap') }}">Luyện tập ngay &rarr;</a>
+                    @elseif($reasonCode === 'INSUFFICIENT_NEW_RESPONSES')
+                        Cần hoàn thành thêm ít nhất 1 bài thi thử mới hoặc tối thiểu {{ $requiredResponses }} lượt câu hỏi mới để cập nhật phân tích (Hiện có {{ $newResponses }}/{{ $requiredResponses }} câu mới).
+                    @elseif($reasonCode === 'NO_NEW_DATA')
+                        Dữ liệu học tập chưa có sự thay đổi kể từ lần phân tích gần nhất.
+                    @elseif($reasonCode === 'USER_DAILY_LIMIT_EXCEEDED')
+                        Đã đạt giới hạn số lần phân tích AI trong ngày. Vui lòng quay lại vào ngày mai.
+                    @elseif($reasonCode === 'GLOBAL_RPM_LIMIT_EXCEEDED' || $reasonCode === 'GLOBAL_RPD_LIMIT_EXCEEDED' || $reasonCode === 'GLOBAL_TPM_LIMIT_EXCEEDED')
+                        Hạn mức hệ thống AI đang tạm thời đạt giới hạn, vui lòng thử lại sau giây lát.
+                    @elseif($isEligible && $hasAnalysis)
+                        Có dữ liệu học tập mới. Bạn có thể cập nhật phân tích AI để xem kết quả mới nhất.
+                    @elseif($isEligible && !$hasAnalysis)
+                        Bạn đã đủ điều kiện để thực hiện phân tích năng lực lần đầu!
+                    @else
+                        {{ $aiEligibility['message'] ?? 'Trạng thái phân tích AI' }}
+                    @endif
+                </div>
+            </div>
+        </div>
+
+        {{-- TỔNG QUAN ĐỘ THÀNH THẠO 2 KỸ NĂNG NGHE & ĐỌC --}}
+        @php
+            $listeningSkill = collect($analysisResult['skill_mastery'] ?? [])->firstWhere('skill_code', 'LISTENING')
+                ?? ($analysisResult['skill_mastery'][0] ?? null);
+            $readingSkill = collect($analysisResult['skill_mastery'] ?? [])->firstWhere('skill_code', 'READING')
+                ?? ($analysisResult['skill_mastery'][1] ?? null);
+            $listeningMastery = $listeningSkill['mastery'] ?? null;
+            $listeningEvaluated = (int) ($listeningSkill['evaluated_parts'] ?? 0);
+            $readingMastery = $readingSkill['mastery'] ?? null;
+            $readingEvaluated = (int) ($readingSkill['evaluated_parts'] ?? 0);
+        @endphp
+        <div class="pt-skill-summary-grid" id="ptSkillSummaryGrid">
+            <div class="pt-skill-summary-card">
+                <div class="pt-skill-summary-left">
+                    <span class="pt-skill-summary-title">Kỹ năng nghe (Listening)</span>
+                    <span class="pt-skill-summary-meta" id="listeningEvaluatedMeta">Đã đánh giá {{ $listeningEvaluated }}/4 Part</span>
+                </div>
+                <div class="pt-skill-summary-score pt-skill-summary-score--listening" id="listeningMasteryVal">
+                    {{ $listeningMastery !== null ? round($listeningMastery, 1).'%' : 'Chưa đủ dữ liệu' }}
+                </div>
+            </div>
+
+            <div class="pt-skill-summary-card">
+                <div class="pt-skill-summary-left">
+                    <span class="pt-skill-summary-title">Kỹ năng đọc (Reading)</span>
+                    <span class="pt-skill-summary-meta" id="readingEvaluatedMeta">Đã đánh giá {{ $readingEvaluated }}/3 Part</span>
+                </div>
+                <div class="pt-skill-summary-score pt-skill-summary-score--reading" id="readingMasteryVal">
+                    {{ $readingMastery !== null ? round($readingMastery, 1).'%' : 'Chưa đủ dữ liệu' }}
+                </div>
+            </div>
+        </div>
+
+        {{-- DANH SÁCH 7 PART THỂ HIỆN ĐỘ THÀNH THẠO --}}
+        @php
+            $partNames = [
+                1 => 'Part 1: Mô tả tranh',
+                2 => 'Part 2: Hỏi & Đáp',
+                3 => 'Part 3: Hội thoại',
+                4 => 'Part 4: Bài nói ngắn',
+                5 => 'Part 5: Hoàn thành câu',
+                6 => 'Part 6: Hoàn thành đoạn văn',
+                7 => 'Part 7: Đọc hiểu',
+            ];
+
+            // Ánh xạ part insights theo part number
+            $insightsByPart = [];
+            if (!empty($analysisResult['part_insights'])) {
+                foreach ($analysisResult['part_insights'] as $pi) {
+                    $insightsByPart[(int) $pi['part']] = $pi;
+                }
+            }
+
+            // Danh sách 7 Part thực tế từ snapshot hoặc fallback cấu trúc chuẩn
+            $partsList = [];
+            if ($hasAnalysis && !empty($analysisResult['part_mastery']) && count($analysisResult['part_mastery']) === 7) {
+                $partsList = $analysisResult['part_mastery'];
+            } else {
+                for ($pNum = 1; $pNum <= 7; $pNum++) {
+                    $partsList[] = [
+                        'part' => $pNum,
+                        'skill_code' => $pNum <= 4 ? 'LISTENING' : 'READING',
+                        'mastery' => null,
+                        'mastery_level' => null,
+                        'confidence' => 'NO_DATA',
+                        'unique_questions' => 0,
+                    ];
+                }
+            }
+        @endphp
+
+        <div class="pt-card-box pt-card-box--flush" id="ptPartMasteryBox">
+            @foreach($partsList as $pItem)
+                @php
+                    $pNum = (int) $pItem['part'];
+                    $pMastery = $pItem['mastery'] ?? null;
+                    $pLevel = $pItem['mastery_level'] ?? null;
+                    $pConf = $pItem['confidence'] ?? 'NO_DATA';
+                    $pUnique = (int) ($pItem['unique_questions'] ?? 0);
+
+                    $pillClass = 'pt-status-pill--neutral';
+                    $pillText = 'Chưa có dữ liệu';
+                    $fillClass = 'pt-mastery-fill--striped';
+                    $fillWidth = '100%';
+
+                    if ($pMastery !== null) {
+                        $fillWidth = max(0, min(100, round((float) $pMastery, 1))) . '%';
+                        if ($pLevel === 'WEAK') {
+                            $pillClass = 'pt-status-pill--red';
+                            $pillText = 'Yếu';
+                            $fillClass = 'pt-mastery-fill--red';
+                        } elseif ($pLevel === 'NEEDS_IMPROVEMENT') {
+                            $pillClass = 'pt-status-pill--orange';
+                            $pillText = 'Cần cải thiện';
+                            $fillClass = 'pt-mastery-fill--orange';
+                        } elseif ($pLevel === 'AVERAGE') {
+                            $pillClass = 'pt-status-pill--orange';
+                            $pillText = 'Trung bình';
+                            $fillClass = 'pt-mastery-fill--orange';
+                        } elseif ($pLevel === 'GOOD') {
+                            $pillClass = 'pt-status-pill--green';
+                            $pillText = 'Khá';
+                            $fillClass = 'pt-mastery-fill--green';
+                        } elseif ($pLevel === 'EXCELLENT') {
+                            $pillClass = 'pt-status-pill--green';
+                            $pillText = 'Tốt';
+                            $fillClass = 'pt-mastery-fill--green';
+                        }
+                    } else {
+                        if ($pConf === 'INSUFFICIENT') {
+                            $pillText = 'Chưa đủ dữ liệu';
+                        }
+                    }
+
+                    $partInsight = $insightsByPart[$pNum] ?? null;
+                @endphp
+                <div class="pt-mastery-row" data-part="{{ $pNum }}">
                     <div class="pt-mastery-left">
-                        <span class="pt-mastery-part-title">{{ $mPart['part'] }}</span>
-                        @if($mPart['has_data'])
-                            <span class="pt-status-pill pt-status-pill--{{ $mPart['status_type'] }}">{{ $mPart['status'] }}</span>
-                        @else
-                            <span class="pt-status-pill pt-status-pill--neutral">Chưa đánh giá</span>
+                        <span class="pt-mastery-part-title">{{ $partNames[$pNum] ?? "Part {$pNum}" }}</span>
+                        <span class="pt-status-pill {{ $pillClass }}">{{ $pillText }}</span>
+                        @if($pUnique > 0)
+                            <span style="font-size: 11.5px; color: #94A3B8; font-weight: 600;">(Đã đánh giá {{ $pUnique }} câu)</span>
                         @endif
                     </div>
                     <div class="pt-mastery-mid">
                         <span class="pt-mastery-label">Độ thành thạo</span>
                         <div class="pt-mastery-track">
-                            @if($mPart['has_data'])
-                                <div class="pt-mastery-fill pt-mastery-fill--{{ $mPart['status_type'] }}" style="width: {{ $mPart['rate'] }}%;"></div>
-                            @else
-                                <div class="pt-mastery-fill pt-mastery-fill--striped" style="width: 100%;"></div>
-                            @endif
+                            <div class="pt-mastery-fill {{ $fillClass }}" style="width: {{ $fillWidth }};"></div>
                         </div>
                     </div>
                     <div class="pt-mastery-percent">
-                        @if($mPart['has_data'])
-                            {{ $mPart['rate'] }}%
+                        @if($pMastery !== null)
+                            {{ round((float) $pMastery, 1) }}%
                         @else
                             <span class="pt-mastery-percent--unrated">---</span>
                         @endif
                     </div>
+
+                    @if(!empty($partInsight['comment']))
+                        <div style="grid-column: 1 / -1; margin-top: 4px;">
+                            <div class="pt-part-insight-comment">
+                                <span class="pt-badge-level {{ ($partInsight['analysis_level'] ?? '') === 'DETAILED' ? 'pt-badge-level--detailed' : 'pt-badge-level--general' }}">
+                                    {{ ($partInsight['analysis_level'] ?? '') === 'DETAILED' ? 'Chi tiết' : 'Tổng quan' }}
+                                </span>
+                                <span>{{ $partInsight['comment'] }}</span>
+                            </div>
+                        </div>
+                    @endif
                 </div>
             @endforeach
         </div>
 
-        {{-- Top 3 điểm yếu ảnh hưởng đến độ thành thạo --}}
+        {{-- NHẬN XÉT TỔNG QUAN TỪ AI (NẾU CÓ) --}}
+        @if(!empty($analysisResult['summary']))
+            <div class="pt-ai-summary-card" id="ptAiSummaryCard">
+                <div class="pt-ai-summary-header">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                    </svg>
+                    <span>Nhận xét tổng quan từ AI</span>
+                </div>
+                <p class="pt-ai-summary-text" id="ptAiSummaryText">{{ $analysisResult['summary'] }}</p>
+            </div>
+        @else
+            <div class="pt-ai-summary-card" id="ptAiSummaryCard" style="display: none;">
+                <div class="pt-ai-summary-header">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                    </svg>
+                    <span>Nhận xét tổng quan từ AI</span>
+                </div>
+                <p class="pt-ai-summary-text" id="ptAiSummaryText"></p>
+            </div>
+        @endif
+
+        {{-- TOP 3 ĐIỂM YẾU ẢNH HƯỞNG ĐẾN ĐỘ THÀNH THẠO --}}
         <div style="margin-top: 32px;">
             <h2 class="pt-section-title" style="font-size: 19px;">Top 3 điểm yếu ảnh hưởng đến Độ thành thạo của bạn</h2>
 
-            @if(empty($topWeaknesses))
-                <div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px; padding: 28px 16px; text-align: center;">
-                    <p style="font-size: 14.5px; font-weight: 700; margin: 0 0 4px; color: var(--sp-text-main, #111C2D);">Chưa có dữ liệu phân tích điểm yếu</p>
-                    <p style="font-size: 13px; margin: 0; color: var(--sp-text-light, #94A3B8);">StudyPrep AI sẽ phân tích các dạng câu còn yếu sau khi bạn hoàn thành thêm bài thi thử.</p>
-                </div>
-            @else
-                <div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px;">
-                    @foreach($topWeaknesses as $weakness)
-                        <div class="pt-weakness-row">
-                            <div class="pt-weakness-rank-badge">{{ $weakness['rank'] }}</div>
-                            <div class="pt-weakness-info">
-                                <div class="pt-weakness-meta">{{ $weakness['meta'] }}</div>
-                                <div class="pt-weakness-name-row">
-                                    <h3 class="pt-weakness-name">{{ $weakness['title'] }}</h3>
-                                    @if(!empty($weakness['practiced_count']))
-                                        <span class="pt-weakness-practiced">• Đã luyện {{ $weakness['practiced_count'] }} câu</span>
+            @php
+                $topWeakPoints = $analysisResult['top_weak_points'] ?? [];
+            @endphp
+
+            <div id="ptTopWeaknessesContainer">
+                @if(empty($topWeakPoints))
+                    <div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px; padding: 28px 16px; text-align: center;">
+                        <p style="font-size: 14.5px; font-weight: 700; margin: 0 0 4px; color: var(--sp-text-main, #111C2D);">
+                            {{ $hasAnalysis ? 'Không có điểm yếu dưới ngưỡng cần cải thiện' : 'Chưa có dữ liệu phân tích điểm yếu' }}
+                        </p>
+                        <p style="font-size: 13px; margin: 0; color: var(--sp-text-light, #94A3B8);">
+                            {{ $hasAnalysis ? 'Bạn đang duy trì độ thành thạo tốt trên các phần thi đã làm (đều từ 60% trở lên).' : 'StudyPrep AI sẽ phân tích các dạng câu còn yếu sau khi bạn hoàn thành thêm bài thi thử hoặc nhấn nút Phân tích AI.' }}
+                        </p>
+                    </div>
+                @else
+                    <div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px;">
+                        @foreach($topWeakPoints as $twp)
+                            <div class="pt-weakness-row">
+                                <div class="pt-weakness-rank-badge">{{ $twp['rank'] ?? ($loop->index + 1) }}</div>
+                                <div class="pt-weakness-info">
+                                    <div class="pt-weakness-meta">
+                                        {{ ($twp['skill_code'] ?? '') === 'LISTENING' ? 'NGHE' : 'ĐỌC' }} · PART {{ $twp['part'] ?? '' }}
+                                        <span class="pt-badge-level {{ ($twp['analysis_level'] ?? '') === 'DETAILED' ? 'pt-badge-level--detailed' : 'pt-badge-level--general' }}" style="margin-left: 6px;">
+                                            {{ ($twp['analysis_level'] ?? '') === 'DETAILED' ? 'Chi tiết' : 'Tổng quan' }}
+                                        </span>
+                                    </div>
+                                    <div class="pt-weakness-name-row">
+                                        <h3 class="pt-weakness-name">{{ $twp['title'] ?? 'Điểm yếu' }}</h3>
+                                    </div>
+                                    @if(!empty($twp['reason']))
+                                        <p style="font-size: 13px; color: #64748B; margin: 2px 0 4px; line-height: 1.45;">{{ $twp['reason'] }}</p>
                                     @endif
+                                    <p class="pt-weakness-rate-text">
+                                        Độ thành thạo Part {{ $twp['part'] ?? '' }}: {{ isset($twp['part_mastery']) && $twp['part_mastery'] !== null ? round((float) $twp['part_mastery'], 1).'%' : '---' }}
+                                    </p>
                                 </div>
-                                <p class="pt-weakness-rate-text">Độ thành thạo {{ $weakness['mastery_rate'] }}%</p>
                             </div>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
+                        @endforeach
+                    </div>
+                @endif
+            </div>
 
             <div style="margin-top: 18px;">
-                <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/cai-thien')">
-                    Xem tất cả
+                <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/cai-thien?tab=weakness')">
+                    Xem tất cả điểm yếu &amp; Đề xuất luyện tập
                 </x-button>
             </div>
         </div>
@@ -848,6 +1129,471 @@
         if (e.key === 'Escape') {
             closeMasteryModal();
         }
+    });
+
+    /**
+     * =========================================================================
+     * AI ANALYSIS CONTROLLER (BE-023.3)
+     * Xử lý luồng Phân tích AI, countdown cooldown, cập nhật UI và xử lý lỗi
+     * =========================================================================
+     */
+    let isAiAnalyzing = false;
+    let cooldownTimerInterval = null;
+
+    const PART_NAMES = {
+        1: 'Part 1: Mô tả tranh',
+        2: 'Part 2: Hỏi & Đáp',
+        3: 'Part 3: Hội thoại',
+        4: 'Part 4: Bài nói ngắn',
+        5: 'Part 5: Hoàn thành câu',
+        6: 'Part 6: Hoàn thành đoạn văn',
+        7: 'Part 7: Đọc hiểu'
+    };
+
+    /**
+     * Định dạng số giây thành chuỗi hh:mm:ss hoặc mm:ss
+     */
+    function formatCooldownSeconds(totalSec) {
+        if (totalSec <= 0) return '00:00';
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        if (h > 0) {
+            return `${h} giờ ${m.toString().padStart(2, '0')} phút ${s.toString().padStart(2, '0')} giây`;
+        }
+        return `${m} phút ${s.toString().padStart(2, '0')} giây`;
+    }
+
+    /**
+     * Khởi tạo bộ đếm ngược Cooldown
+     */
+    function initCooldownCountdown() {
+        const timerEl = document.getElementById('cooldownCountdown');
+        if (!timerEl) return;
+
+        let remainingSec = parseInt(timerEl.getAttribute('data-remaining') || '0', 10);
+        if (remainingSec <= 0) return;
+
+        timerEl.textContent = formatCooldownSeconds(remainingSec);
+
+        clearInterval(cooldownTimerInterval);
+        cooldownTimerInterval = setInterval(() => {
+            remainingSec -= 1;
+            if (remainingSec <= 0) {
+                clearInterval(cooldownTimerInterval);
+                timerEl.textContent = '00:00';
+                // Kiểm tra lại điều kiện thực tế từ Backend khi hết countdown
+                checkAiEligibilityStatus();
+            } else {
+                timerEl.textContent = formatCooldownSeconds(remainingSec);
+            }
+        }, 1000);
+    }
+
+    /**
+     * Kiểm tra điều kiện phân tích AI từ Backend (GET chỉ đọc)
+     */
+    function checkAiEligibilityStatus() {
+        fetch('{{ route('phan-tich.ai-status') }}', {
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success && data.eligibility) {
+                applyEligibilityState(data.eligibility);
+            }
+        })
+        .catch(err => {
+            console.error('Lỗi kiểm tra điều kiện AI:', err);
+        });
+    }
+
+    /**
+     * Áp dụng trạng thái điều kiện phân tích lên giao diện
+     */
+    function applyEligibilityState(eligibility) {
+        const btn = document.getElementById('btnAiAnalyze');
+        const noticeBox = document.getElementById('aiStatusNotice');
+        const noticeContent = document.getElementById('aiStatusNoticeContent');
+
+        if (!btn || !noticeBox || !noticeContent) return;
+
+        if (eligibility.eligible) {
+            btn.disabled = false;
+            noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--success';
+            noticeBox.style.display = 'flex';
+            if (eligibility.is_first_analysis) {
+                noticeContent.textContent = 'Bạn đã đủ điều kiện để thực hiện phân tích năng lực lần đầu!';
+            } else {
+                noticeContent.textContent = 'Có dữ liệu học tập mới. Bạn có thể cập nhật phân tích AI để xem kết quả mới nhất.';
+            }
+        } else {
+            btn.disabled = true;
+            const code = eligibility.reason_code;
+            if (code === 'COOLDOWN_ACTIVE') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.innerHTML = `Thời gian giãn cách: còn <strong id="cooldownCountdown" data-remaining="${eligibility.cooldown_remaining_seconds}">...</strong> trước khi có thể cập nhật phân tích mới.`;
+                initCooldownCountdown();
+            } else if (code === 'MOCK_TEST_REQUIRED') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.innerHTML = 'Cần hoàn thành ít nhất một bài Luyện từng phần hoặc Thi thử hợp lệ trước khi phân tích AI. <a href="{{ route('thi-thu') }}">Làm bài thi thử ngay &rarr;</a>';
+            } else if (code === 'INSUFFICIENT_DATA') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.innerHTML = 'Cần có ít nhất một Part hoàn thành tối thiểu 5 câu hỏi để đủ dữ liệu đánh giá độ thành thạo. <a href="{{ route('luyen-tap') }}">Luyện tập ngay &rarr;</a>';
+            } else if (code === 'INSUFFICIENT_NEW_RESPONSES') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--info';
+                noticeBox.style.display = 'flex';
+                const cur = eligibility.new_question_responses || 0;
+                const req = eligibility.required_new_question_responses || 50;
+                noticeContent.textContent = `Cần hoàn thành thêm ít nhất 1 bài thi thử mới hoặc tối thiểu ${req} lượt câu hỏi mới để cập nhật phân tích (Hiện có ${cur}/${req} câu mới).`;
+            } else if (code === 'NO_NEW_DATA') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--info';
+                noticeBox.style.display = 'flex';
+                noticeContent.textContent = 'Dữ liệu học tập chưa có sự thay đổi kể từ lần phân tích gần nhất.';
+            } else if (code === 'USER_DAILY_LIMIT_EXCEEDED') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.textContent = 'Bạn đã đạt giới hạn số lần phân tích AI trong ngày. Vui lòng quay lại vào ngày mai.';
+            } else if (code === 'GLOBAL_RPM_LIMIT_EXCEEDED' || code === 'GLOBAL_RPD_LIMIT_EXCEEDED' || code === 'GLOBAL_TPM_LIMIT_EXCEEDED') {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.textContent = 'Hạn mức hệ thống AI đang tạm thời đạt giới hạn, vui lòng thử lại sau giây lát.';
+            } else {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--warning';
+                noticeBox.style.display = 'flex';
+                noticeContent.textContent = eligibility.message || 'Chưa đủ điều kiện phân tích AI.';
+            }
+        }
+    }
+
+    /**
+     * Kích hoạt tiến trình phân tích AI khi người dùng chủ động nhấn nút
+     */
+    function triggerAiAnalysis() {
+        if (isAiAnalyzing) return;
+
+        const btn = document.getElementById('btnAiAnalyze');
+        const btnText = document.getElementById('btnAiAnalyzeText');
+        const btnSpinner = document.getElementById('btnAiAnalyzeSpinner');
+        const btnIcon = document.getElementById('btnAiAnalyzeIcon');
+        const noticeBox = document.getElementById('aiStatusNotice');
+        const noticeContent = document.getElementById('aiStatusNoticeContent');
+
+        isAiAnalyzing = true;
+        btn.disabled = true;
+        if (btnSpinner) btnSpinner.style.display = 'inline-block';
+        if (btnIcon) btnIcon.style.display = 'none';
+        if (btnText) btnText.textContent = 'Đang phân tích...';
+
+        if (noticeBox && noticeContent) {
+            noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--info';
+            noticeBox.style.display = 'flex';
+            noticeContent.textContent = 'StudyPrep AI đang tổng hợp kết quả học tập và phân tích điểm mạnh, điểm yếu... Vui lòng không đóng trình duyệt.';
+        }
+
+        fetch('{{ route('phan-tich.ai-analysis') }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            }
+        })
+        .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, data: data };
+        })
+        .then(res => {
+            const data = res.data;
+            if (res.ok && data.success && data.result) {
+                // Phân tích thành công -> Cập nhật kết quả trên giao diện ngay lập tức
+                handleAiAnalysisSuccess(data.result);
+                if (noticeBox && noticeContent) {
+                    noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--success';
+                    noticeBox.style.display = 'flex';
+                    noticeContent.textContent = 'Phân tích năng lực bằng AI thành công!';
+                }
+                // Sau 2 giây, cập nhật trạng thái điều kiện (bật cooldown)
+                setTimeout(() => {
+                    checkAiEligibilityStatus();
+                }, 1500);
+            } else {
+                handleAiAnalysisFailure(data, res.status);
+            }
+        })
+        .catch(err => {
+            console.error('Lỗi gửi yêu cầu phân tích AI:', err);
+            if (noticeBox && noticeContent) {
+                noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--danger';
+                noticeBox.style.display = 'flex';
+                noticeContent.textContent = 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra đường truyền và thử lại.';
+            }
+            checkAiEligibilityStatus();
+        })
+        .finally(() => {
+            isAiAnalyzing = false;
+            if (btnSpinner) btnSpinner.style.display = 'none';
+            if (btnIcon) btnIcon.style.display = 'inline-block';
+            if (btnText) btnText.textContent = 'Cập nhật phân tích AI';
+        });
+    }
+
+    /**
+     * Xử lý cập nhật DOM khi phân tích thành công
+     */
+    function handleAiAnalysisSuccess(result) {
+        // 1. Cập nhật ngày giờ phân tích
+        const descEl = document.getElementById('ptAiCardDesc');
+        if (descEl && result.analyzed_at) {
+            const d = new Date(result.analyzed_at);
+            const dStr = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+            descEl.innerHTML = `Phân tích gần nhất: <strong id="ptAnalyzedAtText">${dStr}</strong>`;
+        }
+
+        // 2. Cập nhật Thẻ KPI Kỹ năng yếu nhất
+        const valEl = document.getElementById('weakestSkillVal');
+        const descWeakEl = document.getElementById('weakestSkillDesc');
+        if (valEl && descWeakEl) {
+            const smLis = (result.skill_mastery || []).find(s => s.skill_code === 'LISTENING') || (result.skill_mastery && result.skill_mastery[0]);
+            const smRea = (result.skill_mastery || []).find(s => s.skill_code === 'READING') || (result.skill_mastery && result.skill_mastery[1]);
+            const lisM = smLis ? smLis.mastery : null;
+            const reaM = smRea ? smRea.mastery : null;
+            const lisP = smLis ? (smLis.evaluated_parts || 0) : 0;
+            const reaP = smRea ? (smRea.evaluated_parts || 0) : 0;
+
+            if (result.weakest_skill === 'LISTENING') {
+                valEl.textContent = 'Kỹ năng nghe';
+                descWeakEl.textContent = `Độ thành thạo: ${lisM !== null ? Math.round(lisM * 10) / 10 + '%' : '---'} · Đã đánh giá ${lisP}/4 Part`;
+            } else if (result.weakest_skill === 'READING') {
+                valEl.textContent = 'Kỹ năng đọc';
+                descWeakEl.textContent = `Độ thành thạo: ${reaM !== null ? Math.round(reaM * 10) / 10 + '%' : '---'} · Đã đánh giá ${reaP}/3 Part`;
+            } else {
+                if (lisP < 4 || reaP < 3) {
+                    valEl.textContent = 'Chưa đủ dữ liệu';
+                    descWeakEl.textContent = `Cần đánh giá đủ 7 Part để so sánh kỹ năng (Nghe: ${lisP}/4, Đọc: ${reaP}/3 Part).`;
+                } else if (lisM !== null && reaM !== null && lisM >= 60 && reaM >= 60) {
+                    valEl.textContent = 'Không có kỹ năng yếu';
+                    descWeakEl.textContent = `Cả hai kỹ năng Nghe (${Math.round(lisM * 10) / 10}%) và Đọc (${Math.round(reaM * 10) / 10}%) đều đạt mức khá/tốt.`;
+                } else {
+                    valEl.textContent = 'Hai kỹ năng cân bằng';
+                    descWeakEl.textContent = `Độ thành thạo Nghe và Đọc tương đương nhau (Nghe: ${lisM !== null ? Math.round(lisM * 10) / 10 + '%' : '---'}, Đọc: ${reaM !== null ? Math.round(reaM * 10) / 10 + '%' : '---'}).`;
+                }
+            }
+        }
+
+        // 3. Cập nhật Thẻ Kỹ năng Nghe & Đọc
+        const lisValEl = document.getElementById('listeningMasteryVal');
+        const lisMetaEl = document.getElementById('listeningEvaluatedMeta');
+        const reaValEl = document.getElementById('readingMasteryVal');
+        const reaMetaEl = document.getElementById('readingEvaluatedMeta');
+
+        const smLis = (result.skill_mastery || []).find(s => s.skill_code === 'LISTENING') || (result.skill_mastery && result.skill_mastery[0]);
+        const smRea = (result.skill_mastery || []).find(s => s.skill_code === 'READING') || (result.skill_mastery && result.skill_mastery[1]);
+
+        if (smLis) {
+            if (lisValEl) lisValEl.textContent = smLis.mastery !== null ? Math.round(smLis.mastery * 10) / 10 + '%' : 'Chưa đủ dữ liệu';
+            if (lisMetaEl) lisMetaEl.textContent = `Đã đánh giá ${smLis.evaluated_parts || 0}/4 Part`;
+        }
+        if (smRea) {
+            if (reaValEl) reaValEl.textContent = smRea.mastery !== null ? Math.round(smRea.mastery * 10) / 10 + '%' : 'Chưa đủ dữ liệu';
+            if (reaMetaEl) reaMetaEl.textContent = `Đã đánh giá ${smRea.evaluated_parts || 0}/3 Part`;
+        }
+
+        // 4. Cập nhật Bảng 7 Part Mastery
+        const boxEl = document.getElementById('ptPartMasteryBox');
+        if (boxEl && result.part_mastery && result.part_mastery.length === 7) {
+            const insightsMap = {};
+            if (result.part_insights) {
+                result.part_insights.forEach(pi => { insightsMap[pi.part] = pi; });
+            }
+
+            let newHtml = '';
+            result.part_mastery.forEach(p => {
+                const pNum = p.part;
+                const m = p.mastery;
+                const lvl = p.mastery_level;
+                const conf = p.confidence;
+                const uq = p.unique_questions || 0;
+
+                let pillClass = 'pt-status-pill--neutral';
+                let pillText = conf === 'INSUFFICIENT' ? 'Chưa đủ dữ liệu' : 'Chưa có dữ liệu';
+                let fillClass = 'pt-mastery-fill--striped';
+                let fillWidth = '100%';
+                let pctText = '<span class="pt-mastery-percent--unrated">---</span>';
+
+                if (m !== null) {
+                    const roundedM = Math.round(m * 10) / 10;
+                    fillWidth = Math.max(0, Math.min(100, roundedM)) + '%';
+                    pctText = roundedM + '%';
+
+                    if (lvl === 'WEAK') {
+                        pillClass = 'pt-status-pill--red';
+                        pillText = 'Yếu';
+                        fillClass = 'pt-mastery-fill--red';
+                    } else if (lvl === 'NEEDS_IMPROVEMENT') {
+                        pillClass = 'pt-status-pill--orange';
+                        pillText = 'Cần cải thiện';
+                        fillClass = 'pt-mastery-fill--orange';
+                    } else if (lvl === 'AVERAGE') {
+                        pillClass = 'pt-status-pill--orange';
+                        pillText = 'Trung bình';
+                        fillClass = 'pt-mastery-fill--orange';
+                    } else if (lvl === 'GOOD') {
+                        pillClass = 'pt-status-pill--green';
+                        pillText = 'Khá';
+                        fillClass = 'pt-mastery-fill--green';
+                    } else if (lvl === 'EXCELLENT') {
+                        pillClass = 'pt-status-pill--green';
+                        pillText = 'Tốt';
+                        fillClass = 'pt-mastery-fill--green';
+                    }
+                }
+
+                const pi = insightsMap[pNum];
+                let insightHtml = '';
+                if (pi && pi.comment) {
+                    const isDet = (pi.analysis_level === 'DETAILED');
+                    insightHtml = `
+                        <div style="grid-column: 1 / -1; margin-top: 4px;">
+                            <div class="pt-part-insight-comment">
+                                <span class="pt-badge-level ${isDet ? 'pt-badge-level--detailed' : 'pt-badge-level--general'}">
+                                    ${isDet ? 'Chi tiết' : 'Tổng quan'}
+                                </span>
+                                <span>${escapeHtml(pi.comment)}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                newHtml += `
+                    <div class="pt-mastery-row" data-part="${pNum}">
+                        <div class="pt-mastery-left">
+                            <span class="pt-mastery-part-title">${PART_NAMES[pNum] || 'Part ' + pNum}</span>
+                            <span class="pt-status-pill ${pillClass}">${pillText}</span>
+                            ${uq > 0 ? `<span style="font-size: 11.5px; color: #94A3B8; font-weight: 600;">(Đã đánh giá ${uq} câu)</span>` : ''}
+                        </div>
+                        <div class="pt-mastery-mid">
+                            <span class="pt-mastery-label">Độ thành thạo</span>
+                            <div class="pt-mastery-track">
+                                <div class="pt-mastery-fill ${fillClass}" style="width: ${fillWidth};"></div>
+                            </div>
+                        </div>
+                        <div class="pt-mastery-percent">${pctText}</div>
+                        ${insightHtml}
+                    </div>
+                `;
+            });
+            boxEl.innerHTML = newHtml;
+        }
+
+        // 5. Cập nhật AI Summary Card
+        const sumCard = document.getElementById('ptAiSummaryCard');
+        const sumText = document.getElementById('ptAiSummaryText');
+        if (sumCard && sumText) {
+            if (result.summary) {
+                sumText.textContent = result.summary;
+                sumCard.style.display = 'block';
+            } else {
+                sumCard.style.display = 'none';
+            }
+        }
+
+        // 6. Cập nhật Top 3 Điểm yếu
+        const topWeakContainer = document.getElementById('ptTopWeaknessesContainer');
+        if (topWeakContainer) {
+            const twp = result.top_weak_points || [];
+            if (twp.length === 0) {
+                topWeakContainer.innerHTML = `
+                    <div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px; padding: 28px 16px; text-align: center;">
+                        <p style="font-size: 14.5px; font-weight: 700; margin: 0 0 4px; color: var(--sp-text-main, #111C2D);">Không có điểm yếu dưới ngưỡng cần cải thiện</p>
+                        <p style="font-size: 13px; margin: 0; color: var(--sp-text-light, #94A3B8);">Bạn đang duy trì độ thành thạo tốt trên các phần thi đã làm (đều từ 60% trở lên).</p>
+                    </div>
+                `;
+            } else {
+                let weakHtml = '<div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px;">';
+                twp.forEach((item, idx) => {
+                    const r = item.rank || (idx + 1);
+                    const sk = item.skill_code === 'LISTENING' ? 'NGHE' : 'ĐỌC';
+                    const pt = item.part || '';
+                    const isDet = (item.analysis_level === 'DETAILED');
+                    const pm = item.part_mastery !== null ? Math.round(item.part_mastery * 10) / 10 + '%' : '---';
+
+                    weakHtml += `
+                        <div class="pt-weakness-row">
+                            <div class="pt-weakness-rank-badge">${r}</div>
+                            <div class="pt-weakness-info">
+                                <div class="pt-weakness-meta">
+                                    ${sk} · PART ${pt}
+                                    <span class="pt-badge-level ${isDet ? 'pt-badge-level--detailed' : 'pt-badge-level--general'}" style="margin-left: 6px;">
+                                        ${isDet ? 'Chi tiết' : 'Tổng quan'}
+                                    </span>
+                                </div>
+                                <div class="pt-weakness-name-row">
+                                    <h3 class="pt-weakness-name">${escapeHtml(item.title || 'Điểm yếu')}</h3>
+                                </div>
+                                ${item.reason ? `<p style="font-size: 13px; color: #64748B; margin: 2px 0 4px; line-height: 1.45;">${escapeHtml(item.reason)}</p>` : ''}
+                                <p class="pt-weakness-rate-text">Độ thành thạo Part ${pt}: ${pm}</p>
+                            </div>
+                        </div>
+                    `;
+                });
+                weakHtml += '</div>';
+                topWeakContainer.innerHTML = weakHtml;
+            }
+        }
+    }
+
+    /**
+     * Xử lý khi yêu cầu phân tích thất bại
+     */
+    function handleAiAnalysisFailure(data, status) {
+        const noticeBox = document.getElementById('aiStatusNotice');
+        const noticeContent = document.getElementById('aiStatusNoticeContent');
+
+        if (!noticeBox || !noticeContent) return;
+
+        noticeBox.className = 'pt-ai-notice-box pt-ai-notice-box--danger';
+        noticeBox.style.display = 'flex';
+
+        const code = data ? data.reason_code : '';
+        let msg = (data && data.message) ? data.message : 'Yêu cầu phân tích AI không thành công. Vui lòng thử lại sau.';
+
+        if (code === 'ANALYSIS_IN_PROGRESS') {
+            msg = 'Tiến trình phân tích đang được xử lý bởi một phiên khác. Vui lòng chờ trong giây lát.';
+        } else if (code === 'COOLDOWN_ACTIVE') {
+            msg = 'Bạn cần chờ hết thời gian giãn cách trước khi cập nhật phân tích mới.';
+        } else if (code === 'USER_DAILY_LIMIT_EXCEEDED') {
+            msg = 'Bạn đã đạt giới hạn số lần phân tích AI trong ngày. Vui lòng quay lại vào ngày mai.';
+        } else if (code === 'GLOBAL_RPM_LIMIT_EXCEEDED' || code === 'GLOBAL_RPD_LIMIT_EXCEEDED' || code === 'GLOBAL_TPM_LIMIT_EXCEEDED') {
+            msg = 'Hệ thống AI đang tạm thời đạt giới hạn xử lý. Vui lòng thử lại sau giây lát.';
+        }
+
+        noticeContent.textContent = msg;
+
+        // Khôi phục trạng thái nút dựa trên điều kiện hiện tại
+        checkAiEligibilityStatus();
+    }
+
+    /**
+     * Escape HTML an toàn
+     */
+    function escapeHtml(str) {
+        if (!str) return '';
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    // Khởi tạo trạng thái ban đầu khi tải trang
+    document.addEventListener('DOMContentLoaded', () => {
+        initCooldownCountdown();
     });
 </script>
 @endpush

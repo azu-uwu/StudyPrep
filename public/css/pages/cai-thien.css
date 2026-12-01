@@ -565,6 +565,23 @@
     flex: none;
 }
 
+.ct-weakness-reason {
+    font-size: 13px;
+    color: #64748B;
+    margin: 3px 0 2px;
+    line-height: 1.45;
+}
+
+.ct-weakness-rec-box {
+    font-size: 12.5px;
+    color: #1E40AF;
+    background: #EFF6FF;
+    border-radius: 8px;
+    padding: 6px 12px;
+    margin-top: 5px;
+    line-height: 1.45;
+}
+
 /* ===== 6. TRẠNG THÁI CHƯA CÓ DỮ LIỆU (EMPTY STATE THEO YC 5) ===== */
 .ct-empty-state-box {
     border: 2px dashed #CBD5E1;

@@ -182,6 +182,9 @@ Route::redirect('/chon-tu', '/tu-vung');
 Route::middleware('auth')->group(function () {
     Route::get('/phan-tich', [StatisticsController::class, 'index'])->name('phan-tich');
     Route::get('/phan-tich/chart-data', [StatisticsController::class, 'chartData'])->name('phan-tich.chart-data');
+    Route::post('/phan-tich/ai-analysis', [StatisticsController::class, 'analyze'])->name('phan-tich.ai-analysis');
+    Route::get('/phan-tich/ai-status', [StatisticsController::class, 'checkEligibility'])->name('phan-tich.ai-status');
+    Route::get('/phan-tich/ai-result', [StatisticsController::class, 'latestResult'])->name('phan-tich.ai-result');
     Route::redirect('/phan-tich/chi-tiet', '/phan-tich');
     Route::get('/lich-su', [HistoryController::class, 'index'])->name('lich-su');
     Route::get('/lich-su/{attemptId}', [HistoryController::class, 'show'])->name('lich-su.show')->whereNumber('attemptId');

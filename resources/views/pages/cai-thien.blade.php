@@ -31,12 +31,32 @@
     </div>
 
     {{-- Thẻ 2: Điểm yếu nhất --}}
+    @php
+        $weakestPointName = 'Chưa xác định';
+        $weakestPointBadge = 'Chưa có dữ liệu phân tích';
+        $weakestBadgeClass = 'ct-stat-badge--neutral';
+
+        if (!empty($analysisResult['has_analysis'])) {
+            $allWeak = $analysisResult['weak_points'] ?? [];
+            if (!empty($allWeak)) {
+                $top1 = $allWeak[0];
+                $weakestPointName = $top1['title'] ?? 'Điểm yếu';
+                $pmStr = $top1['part_mastery'] !== null ? round((float)$top1['part_mastery'], 1).'%' : '---';
+                $weakestPointBadge = 'Part ' . ($top1['part'] ?? '') . ' · ' . $pmStr;
+                $weakestBadgeClass = 'ct-stat-badge--danger';
+            } else {
+                $weakestPointName = 'Không có điểm yếu';
+                $weakestPointBadge = 'Độ thành thạo >= 60%';
+                $weakestBadgeClass = 'ct-stat-badge--success';
+            }
+        }
+    @endphp
     <div class="ct-stat-card ct-stat-card--danger" id="ctStatCardWeakness">
         <div class="ct-stat-content">
             <p class="ct-stat-label">Điểm yếu nhất</p>
             <div class="ct-stat-value-wrap">
-                <span class="ct-stat-number ct-stat-number--danger" id="statWeaknessName" style="font-size: 20px;">Chưa xác định</span>
-                <span class="ct-stat-badge ct-stat-badge--neutral" id="statWeaknessBadge">Chưa có dữ liệu phân tích</span>
+                <span class="ct-stat-number ct-stat-number--danger" id="statWeaknessName" style="font-size: 20px;">{{ $weakestPointName }}</span>
+                <span class="ct-stat-badge {{ $weakestBadgeClass }}" id="statWeaknessBadge">{{ $weakestPointBadge }}</span>
             </div>
         </div>
         <div class="ct-stat-icon-wrap ct-stat-icon-wrap--red" id="statWeaknessIconWrap">
@@ -123,13 +143,33 @@
 </div>
 
 {{-- =========================================================================
-     TAB CONTENT 2: ĐIỂM YẾU (BỐ CỤC CHUẨN XÁC THEO ẢNH 2)
+     TAB CONTENT 2: ĐIỂM YẾU (KẾT NỐI AI ANALYSIS SNAPSHOT - BE-023.3)
      ========================================================================= --}}
+@php
+    $hasAnalysis = !empty($analysisResult['has_analysis']);
+    $allWeakPoints = $hasAnalysis ? ($analysisResult['weak_points'] ?? []) : [];
+    $allRecommendations = $hasAnalysis ? ($analysisResult['recommendations'] ?? []) : [];
+
+    // Ánh xạ recommendations theo part, skill_code, weakness_code (Section 10.2)
+    $recsMap = [];
+    foreach ($allRecommendations as $rec) {
+        $mapKey = ($rec['part'] ?? '') . '_' . ($rec['skill_code'] ?? '') . '_' . ($rec['weakness_code'] ?? '');
+        $recsMap[$mapKey] = $rec;
+    }
+
+    $totalWeakCount = count($allWeakPoints);
+    $listeningWeakCount = count(array_filter($allWeakPoints, fn($w) => ($w['skill_code'] ?? '') === 'LISTENING'));
+    $readingWeakCount = count(array_filter($allWeakPoints, fn($w) => ($w['skill_code'] ?? '') === 'READING'));
+
+    $priorityWeak = $totalWeakCount > 0 ? $allWeakPoints[0] : null;
+    $remainingWeak = $totalWeakCount > 1 ? array_slice($allWeakPoints, 1) : [];
+@endphp
+
 <div id="view-weakness" class="ct-tab-view" style="display: none;">
 
-    {{-- 1. Hàng bộ lọc kỹ năng: Tất cả 11 | Nghe 6 (Active mặc định như ảnh 2) | Đọc 5 --}}
+    {{-- 1. Hàng bộ lọc kỹ năng: Tất cả | Nghe | Đọc --}}
     <div class="ct-filter-pills-row" id="ctWeaknessFilterRow">
-        <button type="button" class="ct-filter-pill" data-filter="all" onclick="filterWeakness('all', this)">
+        <button type="button" class="ct-filter-pill is-active" data-filter="all" onclick="filterWeakness('all', this)">
             <svg viewBox="0 0 24 24" fill="currentColor">
                 <rect x="3" y="3" width="7" height="7" rx="1.5"/>
                 <rect x="14" y="3" width="7" height="7" rx="1.5"/>
@@ -137,16 +177,16 @@
                 <rect x="14" y="14" width="7" height="7" rx="1.5"/>
             </svg>
             <span>Tất cả</span>
-            <span class="ct-pill-badge" id="badgeCountAll">11</span>
+            <span class="ct-pill-badge" id="badgeCountAll">{{ $totalWeakCount }}</span>
         </button>
 
-        <button type="button" class="ct-filter-pill is-active" data-filter="listen" onclick="filterWeakness('listen', this)">
+        <button type="button" class="ct-filter-pill" data-filter="listen" onclick="filterWeakness('listen', this)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
                 <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
             </svg>
             <span>Nghe</span>
-            <span class="ct-pill-badge" id="badgeCountListen">6</span>
+            <span class="ct-pill-badge" id="badgeCountListen">{{ $listeningWeakCount }}</span>
         </button>
 
         <button type="button" class="ct-filter-pill" data-filter="read" onclick="filterWeakness('read', this)">
@@ -155,7 +195,7 @@
                 <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
             </svg>
             <span>Đọc</span>
-            <span class="ct-pill-badge" id="badgeCountRead">5</span>
+            <span class="ct-pill-badge" id="badgeCountRead">{{ $readingWeakCount }}</span>
         </button>
     </div>
 
@@ -165,7 +205,7 @@
             <svg viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
-            <span>Điểm yếu cần được cải thiện | <span class="ct-top-highlight" id="ctWeaknessTopLabel">TOP 6</span></span>
+            <span>Điểm yếu cần được cải thiện | <span class="ct-top-highlight" id="ctWeaknessTopLabel">TOP {{ $totalWeakCount }}</span></span>
         </h2>
         <a href="javascript:void(0)" class="ct-learn-more-link" onclick="openLearnMoreModal()" data-sp-modal-open="ct-info-modal">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -177,248 +217,159 @@
         </a>
     </div>
 
-    {{-- Khung chứa dữ liệu Điểm yếu --}}
-    <div id="ctWeaknessDataContainer">
-
-        {{-- 3. Điểm yếu cần ưu tiên nhất (Rank 1): Hiển thị riêng trong Card nền đỏ viền đỏ nhẹ --}}
-        <div class="ct-weakness-priority-card" id="ctWeaknessPriorityWrap">
-            <div class="ct-weakness-left">
-                <div class="ct-rank-circle ct-rank-circle--red" id="priorityRankNum">1</div>
-                <div class="ct-weakness-details">
-                    <span class="ct-weakness-tag" id="priorityMetaTag">NGHE · PART 4</span>
-                    <h3 class="ct-weakness-title" id="priorityTitle">Lời nói</h3>
-                    <p class="ct-weakness-proficiency" id="priorityProficiency">Độ thành thạo 18%</p>
-                </div>
+    {{-- Trạng thái 1: CHƯA TỪNG PHÂN TÍCH AI (Section 11) --}}
+    @if(!$hasAnalysis)
+        <div class="ct-empty-state-box" id="ctWeaknessEmptyState">
+            <div class="ct-empty-state-icon">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                </svg>
             </div>
-            <div class="ct-weakness-actions">
-                <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=4') }}" id="priorityActionBtn">
-                    Luyện ngay &rarr;
+            <h3 class="ct-empty-state-title">Chưa có kết quả phân tích năng lực AI</h3>
+            <p class="ct-empty-state-desc">Bạn chưa có kết quả phân tích năng lực AI. Hãy thực hiện phân tích để nhận diện các điểm yếu và nhận đề xuất luyện tập phù hợp.</p>
+            <div class="ct-empty-state-actions">
+                <x-button variant="primary" size="medium" href="{{ url('/phan-tich#section-diem-yeu') }}">
+                    Đến trang Phân tích &rarr;
                 </x-button>
             </div>
         </div>
 
-        {{-- 4. Các điểm yếu còn lại (Rank 2 trở đi): Đặt chung trong một Card có đường phân cách nhẹ --}}
-        <div class="ct-weakness-grouped-card" id="ctWeaknessGroupedCard">
-
-            {{-- Rank 2: Hội thoại 2 người --}}
-            <div class="ct-weakness-row" data-skill="listen" data-part="3">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">2</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">NGHE · PART 3</span>
-                        <h3 class="ct-weakness-title">
-                            Hội thoại 2 người
-                            <span class="ct-tag-practiced">• Đã luyện 36 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 19%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=3') }}">
-                        Luyện
-                    </x-button>
-                </div>
+    {{-- Trạng thái 2: ĐÃ PHÂN TÍCH NHƯNG KHÔNG CÓ ĐIỂM YẾU DƯỚI NGƯỠNG (M < 60) --}}
+    @elseif($totalWeakCount === 0)
+        <div class="ct-empty-state-box" id="ctWeaknessNoWeakState" style="border-color: #86EFAC; background: #F0FDF4;">
+            <div class="ct-empty-state-icon" style="color: #16A34A;">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                    <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
             </div>
-
-            {{-- Rank 3: Câu hỏi Yes/No --}}
-            <div class="ct-weakness-row" data-skill="listen" data-part="2">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">3</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">NGHE · PART 2</span>
-                        <h3 class="ct-weakness-title">
-                            Câu hỏi Yes/No
-                            <span class="ct-tag-practiced">• Đã luyện 8 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 29%</p>
-                    </div>
+            <h3 class="ct-empty-state-title" style="color: #166534;">Không có điểm yếu dưới ngưỡng cần cải thiện</h3>
+            <p class="ct-empty-state-desc" style="color: #15803D;">Độ thành thạo của bạn trên các phần thi đã làm đều đạt từ 60% trở lên. Bạn đang có nền tảng kiến thức khá vững vàng!</p>
+            @if(!empty($allRecommendations))
+                <div style="margin: 16px auto 20px; max-width: 600px; text-align: left; background: #FFFFFF; border-radius: 12px; padding: 16px; border: 1px solid #BBF7D0;">
+                    <div style="font-size: 13.5px; font-weight: 800; color: #166534; margin-bottom: 8px;">Đề xuất duy trì &amp; củng cố kiến thức:</div>
+                    @foreach($allRecommendations as $rec)
+                        <div style="font-size: 13px; color: #374151; margin-bottom: 6px; line-height: 1.45;">
+                            • Part {{ $rec['part'] }}: {{ $rec['suggestion'] }}
+                        </div>
+                    @endforeach
                 </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=2') }}">
-                        Luyện
-                    </x-button>
-                </div>
+            @endif
+            <div class="ct-empty-state-actions">
+                <x-button variant="primary" size="medium" href="{{ url('/luyen-tap') }}">
+                    Tiếp tục luyện tập &rarr;
+                </x-button>
             </div>
-
-            {{-- Rank 4: Câu hỏi có từ để hỏi --}}
-            <div class="ct-weakness-row" data-skill="listen" data-part="2">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">4</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">NGHE · PART 2</span>
-                        <h3 class="ct-weakness-title">
-                            Câu hỏi có từ để hỏi
-                            <span class="ct-tag-practiced">• Đã luyện 11 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 42%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=2') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Rank 5: Sự vật và bối cảnh trong ảnh --}}
-            <div class="ct-weakness-row" data-skill="listen" data-part="1">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">5</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">NGHE · PART 1</span>
-                        <h3 class="ct-weakness-title">
-                            Sự vật và bối cảnh trong ảnh
-                            <span class="ct-tag-predicted">• Dự đoán</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 21%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=1') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Rank 6: Lời nói + câu hỏi hình ảnh --}}
-            <div class="ct-weakness-row" data-skill="listen" data-part="4">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">6</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">NGHE · PART 4</span>
-                        <h3 class="ct-weakness-title">
-                            Lời nói + câu hỏi hình ảnh
-                            <span class="ct-tag-predicted">• Dự đoán</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 22%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/nghe?part=4') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Mục Đọc 1 (Part 5: Từ loại và cấu trúc) --}}
-            <div class="ct-weakness-row" data-skill="read" data-part="5" style="display: none;">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">7</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">ĐỌC · PART 5</span>
-                        <h3 class="ct-weakness-title">
-                            Từ loại và cấu trúc ngữ pháp
-                            <span class="ct-tag-practiced">• Đã luyện 20 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 25%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/doc?part=5') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Mục Đọc 2 (Part 5: Liên từ & Giới từ) --}}
-            <div class="ct-weakness-row" data-skill="read" data-part="5" style="display: none;">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">8</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">ĐỌC · PART 5</span>
-                        <h3 class="ct-weakness-title">
-                            Liên từ &amp; Giới từ chỉ thời gian
-                            <span class="ct-tag-practiced">• Đã luyện 14 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 28%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/doc?part=5') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Mục Đọc 3 (Part 6: Điền câu vào ngữ cảnh) --}}
-            <div class="ct-weakness-row" data-skill="read" data-part="6" style="display: none;">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">9</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">ĐỌC · PART 6</span>
-                        <h3 class="ct-weakness-title">
-                            Điền câu hoàn chỉnh vào ngữ cảnh
-                            <span class="ct-tag-practiced">• Đã luyện 8 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 34%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/doc?part=6') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Mục Đọc 4 (Part 7: Đọc hiểu văn bản đơn) --}}
-            <div class="ct-weakness-row" data-skill="read" data-part="7" style="display: none;">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">10</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">ĐỌC · PART 7</span>
-                        <h3 class="ct-weakness-title">
-                            Đọc hiểu Email &amp; Thư báo nội bộ
-                            <span class="ct-tag-practiced">• Đã luyện 16 câu</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 38%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/doc?part=7') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
-            {{-- Mục Đọc 5 (Part 7: Văn bản chéo đa đoạn) --}}
-            <div class="ct-weakness-row" data-skill="read" data-part="7" style="display: none;">
-                <div class="ct-weakness-left">
-                    <div class="ct-rank-circle ct-rank-circle--red">11</div>
-                    <div class="ct-weakness-details">
-                        <span class="ct-weakness-tag">ĐỌC · PART 7</span>
-                        <h3 class="ct-weakness-title">
-                            Tìm thông tin đối chiếu văn bản kép
-                            <span class="ct-tag-predicted">• Dự đoán</span>
-                        </h3>
-                        <p class="ct-weakness-proficiency">Độ thành thạo 42%</p>
-                    </div>
-                </div>
-                <div class="ct-weakness-actions">
-                    <x-button variant="danger" size="small" href="{{ url('/luyen-tap/doc?part=7') }}">
-                        Luyện
-                    </x-button>
-                </div>
-            </div>
-
         </div>
 
-    </div>
+    {{-- Trạng thái 3: CÓ ĐIỂM YẾU HỢP LỆ (Section 10.1) --}}
+    @else
+        <div id="ctWeaknessDataContainer">
 
-    {{-- Trạng thái CHƯA CÓ DỮ LIỆU ĐIỂM YẾU (EMPTY STATE) --}}
-    <div class="ct-empty-state-box" id="ctWeaknessEmptyState" style="display: none;">
-        <div class="ct-empty-state-icon">
-            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
+            {{-- 3. Điểm yếu cần ưu tiên nhất (Rank 1): Hiển thị trong Card nền đỏ viền đỏ nhẹ --}}
+            @if($priorityWeak)
+                @php
+                    $pSkill = ($priorityWeak['skill_code'] ?? '') === 'LISTENING' ? 'listen' : 'read';
+                    $pSkillLabel = ($priorityWeak['skill_code'] ?? '') === 'LISTENING' ? 'NGHE' : 'ĐỌC';
+                    $pPart = (int) ($priorityWeak['part'] ?? 1);
+                    $pRank = (int) ($priorityWeak['rank'] ?? 1);
+                    $pRecKey = $pPart . '_' . ($priorityWeak['skill_code'] ?? '') . '_' . ($priorityWeak['weakness_code'] ?? '');
+                    $pRec = $recsMap[$pRecKey] ?? null;
+                    $pPracticeUrl = $pSkill === 'listen' ? url('/luyen-tap/nghe?part=' . $pPart) : url('/luyen-tap/doc?part=' . $pPart);
+                    $pMasteryStr = $priorityWeak['part_mastery'] !== null ? round((float) $priorityWeak['part_mastery'], 1) . '%' : '---';
+                @endphp
+                <div class="ct-weakness-priority-card" id="ctWeaknessPriorityWrap" data-skill="{{ $pSkill }}" data-part="{{ $pPart }}">
+                    <div class="ct-weakness-left">
+                        <div class="ct-rank-circle ct-rank-circle--red" id="priorityRankNum">{{ $pRank }}</div>
+                        <div class="ct-weakness-details">
+                            <span class="ct-weakness-tag" id="priorityMetaTag">
+                                {{ $pSkillLabel }} · PART {{ $pPart }}
+                                <span class="pt-badge-level {{ ($priorityWeak['analysis_level'] ?? '') === 'DETAILED' ? 'pt-badge-level--detailed' : 'pt-badge-level--general' }}" style="margin-left: 6px;">
+                                    {{ ($priorityWeak['analysis_level'] ?? '') === 'DETAILED' ? 'Chi tiết' : 'Tổng quan' }}
+                                </span>
+                            </span>
+                            <h3 class="ct-weakness-title" id="priorityTitle">{{ $priorityWeak['title'] ?? 'Điểm yếu' }}</h3>
+                            @if(!empty($priorityWeak['reason']))
+                                <p class="ct-weakness-reason">{{ $priorityWeak['reason'] }}</p>
+                            @endif
+                            <p class="ct-weakness-proficiency" id="priorityProficiency">Độ thành thạo Part {{ $pPart }}: {{ $pMasteryStr }}</p>
+                            @if(!empty($pRec['suggestion']))
+                                <div class="ct-weakness-rec-box">
+                                    <strong>💡 Đề xuất:</strong> {{ $pRec['suggestion'] }}
+                                    @if(!empty($pRec['recommended_count']))
+                                        (Gợi ý: {{ $pRec['recommended_count'] }} câu)
+                                    @endif
+                                </div>
+                            @else
+                                <div class="ct-weakness-rec-box">
+                                    <strong>💡 Hướng dẫn luyện tập:</strong> Luyện tập thêm các câu hỏi thuộc Part {{ $pPart }} để củng cố kiến thức và cải thiện độ thành thạo.
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="ct-weakness-actions">
+                        <x-button variant="danger" size="small" href="{{ $pPracticeUrl }}" id="priorityActionBtn">
+                            Luyện ngay &rarr;
+                        </x-button>
+                    </div>
+                </div>
+            @endif
+
+            {{-- 4. Các điểm yếu còn lại (Rank 2 trở đi): Đặt chung trong Card có đường phân cách nhẹ --}}
+            @if(!empty($remainingWeak))
+                <div class="ct-weakness-grouped-card" id="ctWeaknessGroupedCard">
+                    @foreach($remainingWeak as $rWeak)
+                        @php
+                            $rSkill = ($rWeak['skill_code'] ?? '') === 'LISTENING' ? 'listen' : 'read';
+                            $rSkillLabel = ($rWeak['skill_code'] ?? '') === 'LISTENING' ? 'NGHE' : 'ĐỌC';
+                            $rPart = (int) ($rWeak['part'] ?? 1);
+                            $rRank = (int) ($rWeak['rank'] ?? ($loop->index + 2));
+                            $rRecKey = $rPart . '_' . ($rWeak['skill_code'] ?? '') . '_' . ($rWeak['weakness_code'] ?? '');
+                            $rRec = $recsMap[$rRecKey] ?? null;
+                            $rPracticeUrl = $rSkill === 'listen' ? url('/luyen-tap/nghe?part=' . $rPart) : url('/luyen-tap/doc?part=' . $rPart);
+                            $rMasteryStr = $rWeak['part_mastery'] !== null ? round((float) $rWeak['part_mastery'], 1) . '%' : '---';
+                        @endphp
+                        <div class="ct-weakness-row" data-skill="{{ $rSkill }}" data-part="{{ $rPart }}">
+                            <div class="ct-weakness-left">
+                                <div class="ct-rank-circle ct-rank-circle--red">{{ $rRank }}</div>
+                                <div class="ct-weakness-details">
+                                    <span class="ct-weakness-tag">
+                                        {{ $rSkillLabel }} · PART {{ $rPart }}
+                                        <span class="pt-badge-level {{ ($rWeak['analysis_level'] ?? '') === 'DETAILED' ? 'pt-badge-level--detailed' : 'pt-badge-level--general' }}" style="margin-left: 6px;">
+                                            {{ ($rWeak['analysis_level'] ?? '') === 'DETAILED' ? 'Chi tiết' : 'Tổng quan' }}
+                                        </span>
+                                    </span>
+                                    <h3 class="ct-weakness-title">{{ $rWeak['title'] ?? 'Điểm yếu' }}</h3>
+                                    @if(!empty($rWeak['reason']))
+                                        <p class="ct-weakness-reason">{{ $rWeak['reason'] }}</p>
+                                    @endif
+                                    <p class="ct-weakness-proficiency">Độ thành thạo Part {{ $rPart }}: {{ $rMasteryStr }}</p>
+                                    @if(!empty($rRec['suggestion']))
+                                        <div class="ct-weakness-rec-box">
+                                            <strong>💡 Đề xuất:</strong> {{ $rRec['suggestion'] }}
+                                            @if(!empty($rRec['recommended_count']))
+                                                (Gợi ý: {{ $rRec['recommended_count'] }} câu)
+                                            @endif
+                                        </div>
+                                    @else
+                                        <div class="ct-weakness-rec-box">
+                                            <strong>💡 Hướng dẫn luyện tập:</strong> Luyện tập thêm các câu hỏi thuộc Part {{ $rPart }} để củng cố kiến thức và cải thiện độ thành thạo.
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="ct-weakness-actions">
+                                <x-button variant="danger" size="small" href="{{ $rPracticeUrl }}">
+                                    Luyện
+                                </x-button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
         </div>
-        <h3 class="ct-empty-state-title">Chưa có dữ liệu phân tích điểm yếu</h3>
-        <p class="ct-empty-state-desc">Hãy hoàn thành một bài thi thử để hệ thống phân tích kết quả và xác định những điểm bạn cần cải thiện.</p>
-        <div class="ct-empty-state-actions">
-            <x-button variant="primary" size="medium" href="{{ url('/thi-thu') }}">
-                Thi thử ngay
-            </x-button>
-        </div>
-    </div>
+    @endif
 
 </div>
 
@@ -865,7 +816,7 @@
     }
 
     /**
-     * Lọc danh sách điểm yếu (Tất cả 11 / Nghe 6 / Đọc 5)
+     * Lọc danh sách điểm yếu (Tất cả / Nghe / Đọc)
      */
     function filterWeakness(skill, btn) {
         document.querySelectorAll('.ct-filter-pill').forEach(function(el) { el.classList.remove('is-active'); });
@@ -876,33 +827,47 @@
         var topLabel = document.getElementById('ctWeaknessTopLabel');
         var rows = document.querySelectorAll('.ct-weakness-row');
 
+        var prioritySkill = priorityWrap ? priorityWrap.getAttribute('data-skill') : null;
+        var visibleCount = 0;
+
         if (skill === 'all') {
-            if (priorityWrap) priorityWrap.style.display = 'flex';
-            if (groupedCard) groupedCard.style.display = 'block';
-            rows.forEach(function(r) { r.style.display = 'flex'; });
-            if (topLabel) topLabel.textContent = 'TOP 11';
-        } else if (skill === 'listen') {
-            if (priorityWrap) priorityWrap.style.display = 'flex';
-            if (groupedCard) groupedCard.style.display = 'block';
+            if (priorityWrap) {
+                priorityWrap.style.display = 'flex';
+                visibleCount++;
+            }
+            var hasAnyRows = false;
             rows.forEach(function(r) {
-                if (r.getAttribute('data-skill') === 'listen') {
+                r.style.display = 'flex';
+                hasAnyRows = true;
+                visibleCount++;
+            });
+            if (groupedCard) groupedCard.style.display = hasAnyRows ? 'block' : 'none';
+        } else {
+            if (priorityWrap) {
+                if (prioritySkill === skill) {
+                    priorityWrap.style.display = 'flex';
+                    visibleCount++;
+                } else {
+                    priorityWrap.style.display = 'none';
+                }
+            }
+            var hasGroupedVisible = false;
+            rows.forEach(function(r) {
+                if (r.getAttribute('data-skill') === skill) {
                     r.style.display = 'flex';
+                    hasGroupedVisible = true;
+                    visibleCount++;
                 } else {
                     r.style.display = 'none';
                 }
             });
-            if (topLabel) topLabel.textContent = 'TOP 6';
-        } else if (skill === 'read') {
-            if (priorityWrap) priorityWrap.style.display = 'none';
-            if (groupedCard) groupedCard.style.display = 'block';
-            rows.forEach(function(r) {
-                if (r.getAttribute('data-skill') === 'read') {
-                    r.style.display = 'flex';
-                } else {
-                    r.style.display = 'none';
-                }
-            });
-            if (topLabel) topLabel.textContent = 'TOP 5';
+            if (groupedCard) {
+                groupedCard.style.display = hasGroupedVisible ? 'block' : 'none';
+            }
+        }
+
+        if (topLabel) {
+            topLabel.textContent = 'TOP ' + visibleCount;
         }
     }
 

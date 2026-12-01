@@ -1281,3 +1281,307 @@
         flex-direction: column;
     }
 }
+
+/* ==========================================================================
+   13. KHU VỰC PHÂN TÍCH NĂNG LỰC AI (BE-023.3)
+   ========================================================================== */
+.pt-ai-card {
+    background: linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1.5px solid #E2E8F0;
+    border-radius: var(--sp-radius-xl, 20px);
+    padding: 24px;
+    margin-bottom: 24px;
+    box-shadow: var(--sp-shadow-xs, 0 1px 3px rgba(17, 28, 45, 0.04));
+    position: relative;
+    overflow: hidden;
+}
+
+.pt-ai-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 4px;
+    height: 100%;
+    background: linear-gradient(180deg, #0076FE 0%, #6366F1 100%);
+}
+
+.pt-ai-header-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.pt-ai-header-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    flex: 1;
+    min-width: 280px;
+}
+
+.pt-ai-icon-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #EEF2FF 100%);
+    color: var(--sp-primary, #0076FE);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(0, 118, 254, 0.12);
+}
+
+.pt-ai-title-wrap {
+    flex: 1;
+}
+
+.pt-ai-card-title {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--sp-text-main, #111C2D);
+    margin: 0 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pt-ai-badge-ai {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #0076FE 0%, #6366F1 100%);
+    color: #FFFFFF;
+    letter-spacing: 0.04em;
+}
+
+.pt-ai-card-desc {
+    font-size: 13.5px;
+    color: var(--sp-text-muted, #64748B);
+    margin: 0;
+    line-height: 1.5;
+}
+
+.pt-ai-action-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.pt-ai-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #0076FE 0%, #4F46E5 100%);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 10px 22px;
+    border-radius: 12px;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+    box-shadow: 0 4px 12px rgba(0, 118, 254, 0.25);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.pt-ai-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 118, 254, 0.35);
+}
+
+.pt-ai-btn:disabled {
+    background: #E2E8F0;
+    color: #94A3B8;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}
+
+.pt-ai-btn-spinner {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 50%;
+    border-top-color: #FFFFFF;
+    animation: ptSpin 0.7s linear infinite;
+}
+
+@keyframes ptSpin {
+    to { transform: rotate(360deg); }
+}
+
+.pt-ai-notice-box {
+    margin-top: 16px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pt-ai-notice-box--warning {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    color: #92400E;
+}
+
+.pt-ai-notice-box--info {
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    color: #1E40AF;
+}
+
+.pt-ai-notice-box--success {
+    background: #F0FDF4;
+    border: 1px solid #BBF7D0;
+    color: #166534;
+}
+
+.pt-ai-notice-box--danger {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #991B1B;
+}
+
+.pt-ai-notice-box a {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+/* Skills 2-Column Overview */
+.pt-skill-summary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.pt-skill-summary-card {
+    background: #FFFFFF;
+    border: 1px solid var(--sp-border, #EEF1F7);
+    border-radius: 14px;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.pt-skill-summary-left {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.pt-skill-summary-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--sp-text-main, #111C2D);
+}
+
+.pt-skill-summary-meta {
+    font-size: 12.5px;
+    color: var(--sp-text-muted, #64748B);
+    font-weight: 600;
+}
+
+.pt-skill-summary-score {
+    font-size: 22px;
+    font-weight: 800;
+}
+
+.pt-skill-summary-score--listening {
+    color: #6366F1;
+}
+
+.pt-skill-summary-score--reading {
+    color: #06B6D4;
+}
+
+.pt-skill-summary-score--unrated {
+    color: #94A3B8;
+    font-size: 18px;
+}
+
+/* Badge mức phân tích */
+.pt-badge-level {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.pt-badge-level--detailed {
+    background: #EEF2FF;
+    color: #4F46E5;
+}
+
+.pt-badge-level--general {
+    background: #F1F5F9;
+    color: #64748B;
+}
+
+/* Nhận xét AI summary box */
+.pt-ai-summary-card {
+    background: #FFFFFF;
+    border: 1px solid var(--sp-border, #EEF1F7);
+    border-radius: 14px;
+    padding: 18px 22px;
+    margin-top: 20px;
+    margin-bottom: 20px;
+}
+
+.pt-ai-summary-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--sp-primary, #0076FE);
+    margin-bottom: 8px;
+}
+
+.pt-ai-summary-text {
+    font-size: 14px;
+    color: var(--sp-text-main, #111C2D);
+    line-height: 1.6;
+    margin: 0;
+}
+
+.pt-part-insight-comment {
+    font-size: 12.5px;
+    color: #475569;
+    background: #F8FAFC;
+    padding: 6px 12px;
+    border-radius: 8px;
+    margin-top: 6px;
+    line-height: 1.45;
+}
+
+@media (max-width: 767.98px) {
+    .pt-ai-header-row {
+        flex-direction: column;
+    }
+    .pt-ai-action-wrap {
+        align-items: stretch;
+        width: 100%;
+    }
+    .pt-ai-btn {
+        width: 100%;
+    }
+    .pt-skill-summary-grid {
+        grid-template-columns: 1fr;
+    }
+}

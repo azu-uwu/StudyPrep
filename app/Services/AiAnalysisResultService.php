@@ -336,6 +336,29 @@ class AiAnalysisResultService
     }
 
     /**
+     * Chuẩn hóa mảng skills từ analysis_input thành mảng tra cứu theo skill_code.
+     * Hỗ trợ cả 2 định dạng:
+     * - List tuần tự: [['skill_code' => 'LISTENING', ...], ['skill_code' => 'READING', ...]]
+     * - Keyed map: ['LISTENING' => [...], 'READING' => [...]]
+     *
+     * @param  array<mixed>  $skills
+     * @return array<string, array<string, mixed>>
+     */
+    public function extractSkillsMap(array $skills): array
+    {
+        $map = [];
+        foreach ($skills as $key => $item) {
+            if (is_array($item) && isset($item['skill_code'])) {
+                $map[strtoupper((string) $item['skill_code'])] = $item;
+            } elseif (is_string($key) && is_array($item)) {
+                $map[strtoupper($key)] = $item;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
      * Xác định Kỹ năng yếu nhất theo quy tắc Section 22:
      * - Phải có đủ dữ liệu đánh giá cả 4 Part Listening và cả 3 Part Reading.
      * - Nếu chưa đủ độ phủ, trả về null.
@@ -345,9 +368,9 @@ class AiAnalysisResultService
      */
     public function determineWeakestSkill(array $analysisInput): ?string
     {
-        $skills = $analysisInput['skills'] ?? [];
-        $listening = $skills['LISTENING'] ?? null;
-        $reading = $skills['READING'] ?? null;
+        $skillsMap = $this->extractSkillsMap($analysisInput['skills'] ?? []);
+        $listening = $skillsMap['LISTENING'] ?? null;
+        $reading = $skillsMap['READING'] ?? null;
 
         if ($listening === null || $reading === null) {
             return null;
@@ -419,6 +442,64 @@ class AiAnalysisResultService
             'items' => array_values($validatedData['strengths'] ?? []),
         ];
 
+        // Chuẩn hóa skill_mastery từ analysis_input
+        $skillsMap = $this->extractSkillsMap($analysisInput['skills'] ?? []);
+        $listeningData = $skillsMap['LISTENING'] ?? null;
+        $readingData = $skillsMap['READING'] ?? null;
+
+        // Nếu thiếu hoặc chưa tính, tự tính từ analysisInput['parts']
+        $partsByNum = [];
+        foreach ($analysisInput['parts'] ?? [] as $p) {
+            if (isset($p['part'])) {
+                $partsByNum[(int) $p['part']] = $p['mastery'] ?? null;
+            }
+        }
+        $calculator = app(MasteryCalculator::class);
+
+        if ($listeningData === null || (! isset($listeningData['evaluated_parts']) && ! isset($listeningData['mastery']))) {
+            $calcL = $calculator->calculateSkillMastery([
+                1 => $partsByNum[1] ?? null,
+                2 => $partsByNum[2] ?? null,
+                3 => $partsByNum[3] ?? null,
+                4 => $partsByNum[4] ?? null,
+            ], 4);
+            $listeningData = [
+                'skill_code' => 'LISTENING',
+                'mastery' => $calcL['mastery'] !== null ? round($calcL['mastery'], 2) : null,
+                'evaluated_parts' => $calcL['evaluated_parts'],
+                'total_parts' => 4,
+            ];
+        }
+
+        if ($readingData === null || (! isset($readingData['evaluated_parts']) && ! isset($readingData['mastery']))) {
+            $calcR = $calculator->calculateSkillMastery([
+                5 => $partsByNum[5] ?? null,
+                6 => $partsByNum[6] ?? null,
+                7 => $partsByNum[7] ?? null,
+            ], 3);
+            $readingData = [
+                'skill_code' => 'READING',
+                'mastery' => $calcR['mastery'] !== null ? round($calcR['mastery'], 2) : null,
+                'evaluated_parts' => $calcR['evaluated_parts'],
+                'total_parts' => 3,
+            ];
+        }
+
+        $skillMasteryPayload = [
+            [
+                'skill_code' => 'LISTENING',
+                'mastery' => $listeningData['mastery'] !== null ? (float) $listeningData['mastery'] : null,
+                'evaluated_parts' => (int) ($listeningData['evaluated_parts'] ?? 0),
+                'total_parts' => 4,
+            ],
+            [
+                'skill_code' => 'READING',
+                'mastery' => $readingData['mastery'] !== null ? (float) $readingData['mastery'] : null,
+                'evaluated_parts' => (int) ($readingData['evaluated_parts'] ?? 0),
+                'total_parts' => 3,
+            ],
+        ];
+
         // 2. Cấu trúc trường weaknesses (Snapshot phân tích chính)
         $weaknessesPayload = [
             'schema_version' => $schemaVersion,
@@ -434,20 +515,7 @@ class AiAnalysisResultService
             ],
             'overview' => $analysisInput['overview'] ?? [],
             'summary' => $validatedData['summary'] ?? '',
-            'skill_mastery' => [
-                [
-                    'skill_code' => 'LISTENING',
-                    'mastery' => $analysisInput['skills']['LISTENING']['mastery'] ?? null,
-                    'evaluated_parts' => $analysisInput['skills']['LISTENING']['evaluated_parts'] ?? 0,
-                    'total_parts' => 4,
-                ],
-                [
-                    'skill_code' => 'READING',
-                    'mastery' => $analysisInput['skills']['READING']['mastery'] ?? null,
-                    'evaluated_parts' => $analysisInput['skills']['READING']['evaluated_parts'] ?? 0,
-                    'total_parts' => 3,
-                ],
-            ],
+            'skill_mastery' => $skillMasteryPayload,
             'part_mastery' => array_values($analysisInput['parts'] ?? []),
             'weakest_skill' => $weakestSkill,
             'weakest_part' => $weakestPart,
@@ -641,6 +709,58 @@ class AiAnalysisResultService
         $weakPoints = array_values($weaknesses['weak_points']);
         $topWeakPoints = array_slice($weakPoints, 0, 3);
 
+        $partMastery = array_values($weaknesses['part_mastery']);
+        $skillMastery = array_values($weaknesses['skill_mastery'] ?? []);
+
+        // Đồng bộ và bảo đảm tính chính xác của skill_mastery dựa trên các Part thực tế trong snapshot
+        $skillsMap = $this->extractSkillsMap($skillMastery);
+        $partsByNum = [];
+        foreach ($partMastery as $p) {
+            if (isset($p['part'])) {
+                $partsByNum[(int) $p['part']] = $p['mastery'] ?? null;
+            }
+        }
+
+        $calculator = app(MasteryCalculator::class);
+        $listeningItem = $skillsMap['LISTENING'] ?? null;
+        $readingItem = $skillsMap['READING'] ?? null;
+
+        $readingEvaluatedParts = count(array_filter([$partsByNum[5] ?? null, $partsByNum[6] ?? null, $partsByNum[7] ?? null], fn ($m) => $m !== null));
+        if ($readingItem === null || (($readingItem['evaluated_parts'] ?? 0) === 0 && $readingEvaluatedParts > 0)) {
+            $calcR = $calculator->calculateSkillMastery([
+                5 => $partsByNum[5] ?? null,
+                6 => $partsByNum[6] ?? null,
+                7 => $partsByNum[7] ?? null,
+            ], 3);
+            $readingItem = [
+                'skill_code' => 'READING',
+                'mastery' => $calcR['mastery'],
+                'evaluated_parts' => $calcR['evaluated_parts'],
+                'total_parts' => 3,
+            ];
+        }
+
+        $listeningEvaluatedParts = count(array_filter([$partsByNum[1] ?? null, $partsByNum[2] ?? null, $partsByNum[3] ?? null, $partsByNum[4] ?? null], fn ($m) => $m !== null));
+        if ($listeningItem === null || (($listeningItem['evaluated_parts'] ?? 0) === 0 && $listeningEvaluatedParts > 0)) {
+            $calcL = $calculator->calculateSkillMastery([
+                1 => $partsByNum[1] ?? null,
+                2 => $partsByNum[2] ?? null,
+                3 => $partsByNum[3] ?? null,
+                4 => $partsByNum[4] ?? null,
+            ], 4);
+            $listeningItem = [
+                'skill_code' => 'LISTENING',
+                'mastery' => $calcL['mastery'],
+                'evaluated_parts' => $calcL['evaluated_parts'],
+                'total_parts' => 4,
+            ];
+        }
+
+        $resolvedSkillMastery = [
+            $listeningItem ?? ['skill_code' => 'LISTENING', 'mastery' => null, 'evaluated_parts' => 0, 'total_parts' => 4],
+            $readingItem ?? ['skill_code' => 'READING', 'mastery' => null, 'evaluated_parts' => 0, 'total_parts' => 3],
+        ];
+
         return [
             'has_analysis' => true,
             'status' => self::STATUS_ANALYSIS_COMPLETED,
@@ -652,8 +772,8 @@ class AiAnalysisResultService
             'model_name' => (string) $snapshot['model_name'],
             'summary' => $weaknesses['summary'] ?? null,
             'overview' => $weaknesses['overview'] ?? null,
-            'skill_mastery' => array_values($weaknesses['skill_mastery'] ?? []),
-            'part_mastery' => array_values($weaknesses['part_mastery']),
+            'skill_mastery' => $resolvedSkillMastery,
+            'part_mastery' => $partMastery,
             'weakest_skill' => $weaknesses['weakest_skill'] ?? null,
             'weakest_part' => $weaknesses['weakest_part'] ?? null,
             'part_insights' => array_values($weaknesses['part_insights'] ?? []),

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AiAnalysisResultService;
+use App\Services\AiAnalysisService;
 use App\Services\HistoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,7 +12,9 @@ use Illuminate\View\View;
 class ImprovementController extends Controller
 {
     public function __construct(
-        public HistoryService $historyService
+        public HistoryService $historyService,
+        public AiAnalysisResultService $aiAnalysisResultService,
+        public AiAnalysisService $aiAnalysisService,
     ) {}
 
     /**
@@ -24,12 +28,17 @@ class ImprovementController extends Controller
         $wrongParts = $this->historyService->getAccumulatedWrongParts($userId);
         $wrongPartsDetails = $this->historyService->getAccumulatedWrongPartsWithQuestions($userId);
 
+        $analysisResult = $this->aiAnalysisResultService->getLatestAnalysisResult($userId);
+        $aiEligibility = $this->aiAnalysisService->checkEligibility($userId);
+
         if ($request->wantsJson() || $request->query('format') === 'json') {
             return response()->json([
                 'success' => true,
                 'total_wrong_count' => $totalWrongCount,
                 'parts' => $wrongParts,
                 'details' => $wrongPartsDetails,
+                'analysisResult' => $analysisResult,
+                'aiEligibility' => $aiEligibility,
             ]);
         }
 
@@ -37,6 +46,8 @@ class ImprovementController extends Controller
             'totalWrongCount' => $totalWrongCount,
             'wrongParts' => $wrongParts,
             'wrongPartsDetails' => $wrongPartsDetails,
+            'analysisResult' => $analysisResult,
+            'aiEligibility' => $aiEligibility,
         ]);
     }
 
