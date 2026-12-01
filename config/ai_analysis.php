@@ -32,7 +32,7 @@ return [
         // Trọng số theo session_type
         'session_types' => [
             'FULL_TEST' => 1.0,
-            'PRACTICE_PART' => 0.8,
+            'PARTIAL' => 0.8,
             'PRACTICE' => 0.6,
         ],
 

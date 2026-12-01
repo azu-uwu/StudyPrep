@@ -11,7 +11,7 @@ class MasteryCalculator
     {
         $weights = config('ai_analysis.weights.session_types', [
             'FULL_TEST' => 1.0,
-            'PRACTICE_PART' => 0.8,
+            'PARTIAL' => 0.8,
             'PRACTICE' => 0.6,
         ]);
 

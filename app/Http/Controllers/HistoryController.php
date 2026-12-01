@@ -132,7 +132,7 @@ class HistoryController extends Controller
                 ->with('practice_error', 'Lượt làm bài này chưa hoàn thành.');
         }
 
-        if (in_array($attempt->session_type, [TestAttempt::SESSION_TYPE_FULL_TEST, TestAttempt::SESSION_TYPE_PRACTICE_PART, TestAttempt::SESSION_TYPE_EXAM], true)) {
+        if (in_array($attempt->session_type, [TestAttempt::SESSION_TYPE_FULL_TEST, TestAttempt::SESSION_TYPE_PARTIAL, TestAttempt::SESSION_TYPE_EXAM], true)) {
             return redirect()->route('thi-thu.ket-qua', ['attemptId' => $attemptId]);
         }
 
@@ -177,7 +177,7 @@ class HistoryController extends Controller
                 ->with('practice_error', 'Lượt làm bài này chưa hoàn thành.');
         }
 
-        if (in_array($attempt->session_type, [TestAttempt::SESSION_TYPE_FULL_TEST, TestAttempt::SESSION_TYPE_PRACTICE_PART, TestAttempt::SESSION_TYPE_EXAM], true)) {
+        if (in_array($attempt->session_type, [TestAttempt::SESSION_TYPE_FULL_TEST, TestAttempt::SESSION_TYPE_PARTIAL, TestAttempt::SESSION_TYPE_EXAM], true)) {
             return redirect()->route('thi-thu.gioi-thieu-de', [
                 'id' => $attempt->test_form_id,
             ]);

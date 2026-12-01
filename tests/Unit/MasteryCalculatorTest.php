@@ -21,7 +21,7 @@ class MasteryCalculatorTest extends TestCase
     public function test_session_and_repeat_weights(): void
     {
         $this->assertEquals(1.0, $this->calculator->getSessionWeight('FULL_TEST'));
-        $this->assertEquals(0.8, $this->calculator->getSessionWeight('PRACTICE_PART'));
+        $this->assertEquals(0.8, $this->calculator->getSessionWeight('PARTIAL'));
         $this->assertEquals(0.6, $this->calculator->getSessionWeight('PRACTICE'));
 
         $this->assertEquals(1.0, $this->calculator->getRepeatWeight(1));
@@ -130,7 +130,7 @@ class MasteryCalculatorTest extends TestCase
                 'response_id' => $i,
                 'attempt_id' => 10,
                 'question_id' => 100 + $i,
-                'session_type' => 'PRACTICE_PART',
+                'session_type' => 'PARTIAL',
                 'is_correct' => true,
                 'unanswered' => false,
                 'encounter_number' => 1,

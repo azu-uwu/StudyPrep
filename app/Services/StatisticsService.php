@@ -68,7 +68,7 @@ class StatisticsService
             $highestTestDate = $bestAttempt->started_at ? $bestAttempt->started_at->format('d/m') : null;
         }
 
-        // 2. Tỉ lệ đúng trung bình trắc nghiệm (LC & RC từ PRACTICE, PRACTICE_PART, FULL_TEST)
+        // 2. Tỉ lệ đúng trung bình trắc nghiệm (LC & RC từ PRACTICE, PARTIAL, FULL_TEST)
         $mcqStats = DB::table('attempt_response')
             ->join('attempts', 'attempt_response.attempt_id', '=', 'attempts.attempt_id')
             ->join('questions', 'attempt_response.question_id', '=', 'questions.question_id')
@@ -83,7 +83,7 @@ class StatisticsService
             ->whereIn('attempts.status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
             ->whereIn('attempts.session_type', [
                 TestAttempt::SESSION_TYPE_PRACTICE,
-                TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                TestAttempt::SESSION_TYPE_PARTIAL,
                 TestAttempt::SESSION_TYPE_FULL_TEST,
                 TestAttempt::SESSION_TYPE_EXAM,
             ])
@@ -144,7 +144,7 @@ class StatisticsService
             ->whereIn('attempts.status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
             ->whereIn('attempts.session_type', [
                 TestAttempt::SESSION_TYPE_PRACTICE,
-                TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                TestAttempt::SESSION_TYPE_PARTIAL,
                 TestAttempt::SESSION_TYPE_FULL_TEST,
                 TestAttempt::SESSION_TYPE_EXAM,
             ])

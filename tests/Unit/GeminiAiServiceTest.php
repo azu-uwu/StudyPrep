@@ -86,7 +86,7 @@ class GeminiAiServiceTest extends TestCase
                 'overall_accuracy' => 60.0,
                 'session_counts' => [
                     'PRACTICE' => 12,
-                    'PRACTICE_PART' => 2,
+                    'PARTIAL' => 2,
                     'FULL_TEST' => 1,
                 ],
             ],
@@ -132,7 +132,7 @@ class GeminiAiServiceTest extends TestCase
                     'is_correct' => false,
                     'explanation' => 'Cần liên từ nguyên nhân kết quả.',
                     'encounter_number' => 2,
-                    'session_type' => 'PRACTICE_PART',
+                    'session_type' => 'PARTIAL',
                     'unanswered' => false,
                     'encounter_summary' => ['total' => 2, 'correct' => 0, 'wrong' => 2, 'unanswered' => 0],
                 ],

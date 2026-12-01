@@ -21,7 +21,7 @@ class TestAttempt extends Model
 {
     public const SESSION_TYPE_PRACTICE = 'PRACTICE';
 
-    public const SESSION_TYPE_PRACTICE_PART = 'PRACTICE_PART';
+    public const SESSION_TYPE_PARTIAL = 'PARTIAL';
 
     public const SESSION_TYPE_FULL_TEST = 'FULL_TEST';
 

@@ -231,7 +231,7 @@ class AiAnalysisDataServiceTest extends TestCase
     }
 
     /**
-     * Test tổng hợp dữ liệu với nhiều phiên làm bài (PRACTICE, PRACTICE_PART, FULL_TEST)
+     * Test tổng hợp dữ liệu với nhiều phiên làm bài (PRACTICE, PARTIAL, FULL_TEST)
      * và tính toán đúng các chỉ số A, R, F, M.
      */
     public function test_full_cumulative_aggregation_and_mastery(): void
@@ -247,10 +247,10 @@ class AiAnalysisDataServiceTest extends TestCase
             );
         }
 
-        // Lượt 1: PRACTICE_PART làm 5 câu đầu (1..5), làm đúng hết
+        // Lượt 1: PARTIAL làm 5 câu đầu (1..5), làm đúng hết
         $att1 = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'status' => TestAttempt::STATUS_COMPLETED,
             'started_at' => Carbon::parse('2026-11-20 10:00:00'),
             'submitted_at' => Carbon::parse('2026-11-20 10:15:00'),
@@ -309,7 +309,7 @@ class AiAnalysisDataServiceTest extends TestCase
         $this->assertEquals(7, $input['overview']['total_question_responses']); // 5 + 2 = 7
         $this->assertEquals(6, $input['overview']['total_unique_questions']); // 6 câu khác nhau
         $this->assertEquals(6, $input['overview']['total_correct']); // 5 đúng lượt 1 + 1 đúng lượt 2
-        $this->assertEquals(1, $input['overview']['session_counts']['PRACTICE_PART']);
+        $this->assertEquals(1, $input['overview']['session_counts']['PARTIAL']);
         $this->assertEquals(1, $input['overview']['session_counts']['FULL_TEST']);
         $this->assertEquals($att2->attempt_id, $input['metadata']['anchor_attempt_id']);
 
@@ -715,7 +715,7 @@ class AiAnalysisDataServiceTest extends TestCase
 
         $att = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'status' => TestAttempt::STATUS_COMPLETED,
             'started_at' => now(),
             'submitted_at' => now(),
@@ -830,9 +830,9 @@ class AiAnalysisDataServiceTest extends TestCase
         // 1. Chưa làm bài nào
         $check1 = $this->service->checkFirstAnalysisEligibility($this->user1->user_id);
         $this->assertFalse($check1['eligible']);
-        $this->assertStringContainsString('PRACTICE_PART', $check1['reason']);
+        $this->assertStringContainsString('PARTIAL', $check1['reason']);
 
-        // 2. Làm PRACTICE nhưng không phải PRACTICE_PART / FULL_TEST
+        // 2. Làm PRACTICE nhưng không phải PARTIAL / FULL_TEST
         $q = $this->createQuestion($this->part5Section, 'Eligible Q', 'A');
         $att = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
@@ -852,10 +852,10 @@ class AiAnalysisDataServiceTest extends TestCase
         $check2 = $this->service->checkFirstAnalysisEligibility($this->user1->user_id);
         $this->assertFalse($check2['eligible']);
 
-        // 3. Làm 5 câu PRACTICE_PART => Đủ điều kiện!
+        // 3. Làm 5 câu PARTIAL => Đủ điều kiện!
         $attPart = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'status' => TestAttempt::STATUS_COMPLETED,
             'started_at' => now(),
             'submitted_at' => now(),
@@ -895,7 +895,7 @@ class AiAnalysisDataServiceTest extends TestCase
             $q = $this->createQuestion($this->part1Section, "P1 Q{$i}", 'A', 'EASY', 'P1 explanation');
             $att = TestAttempt::query()->create([
                 'user_id' => $this->user1->user_id,
-                'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
                 'status' => TestAttempt::STATUS_COMPLETED,
                 'started_at' => now()->subHours(5),
                 'submitted_at' => now()->subHours(5),

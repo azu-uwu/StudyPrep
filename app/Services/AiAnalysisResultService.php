@@ -111,7 +111,7 @@ class AiAnalysisResultService
             ];
         }
 
-        $validSessionTypes = ['PRACTICE', 'PRACTICE_PART', 'FULL_TEST'];
+        $validSessionTypes = ['PRACTICE', 'PARTIAL', 'FULL_TEST'];
         if (! in_array($attemptRow->session_type, $validSessionTypes, true)) {
             return [
                 'success' => false,

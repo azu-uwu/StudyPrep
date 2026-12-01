@@ -289,14 +289,14 @@ class AiAnalysisService
         // TRƯỜNG HỢP 1: PHÂN TÍCH LẦN ĐẦU (Chưa có snapshot phân tích tích lũy L&R thành công trước đó)
         if ($snapshot === null) {
             $sessionCounts = $input['overview']['session_counts'] ?? [];
-            $hasMockTest = (($sessionCounts[TestAttempt::SESSION_TYPE_PRACTICE_PART] ?? 0) > 0)
+            $hasMockTest = (($sessionCounts[TestAttempt::SESSION_TYPE_PARTIAL] ?? 0) > 0)
                 || (($sessionCounts[TestAttempt::SESSION_TYPE_FULL_TEST] ?? 0) > 0);
 
             if (! $hasMockTest) {
                 return $this->buildEligibilityResult(
                     eligible: false,
                     reasonCode: self::STATUS_MOCK_TEST_REQUIRED,
-                    message: 'Cần hoàn thành ít nhất một bài Luyện từng phần (PRACTICE_PART) hoặc Thi thử (FULL_TEST) trước khi phân tích AI.',
+                    message: 'Cần hoàn thành ít nhất một bài Luyện từng phần (PARTIAL) hoặc Thi thử (FULL_TEST) trước khi phân tích AI.',
                     isFirstAnalysis: true,
                     lastAnalysisAt: null,
                     nextAnalysisAt: null,

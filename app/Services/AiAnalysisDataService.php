@@ -214,7 +214,7 @@ class AiAnalysisDataService
         $totalCorrect = 0;
         $sessionCounts = [
             'PRACTICE' => 0,
-            'PRACTICE_PART' => 0,
+            'PARTIAL' => 0,
             'FULL_TEST' => 0,
         ];
 
@@ -406,7 +406,7 @@ class AiAnalysisDataService
             $qid = (int) $resp['question_id'];
             $st = strtoupper((string) $resp['session_type']);
 
-            if (in_array($st, [TestAttempt::SESSION_TYPE_PRACTICE_PART, TestAttempt::SESSION_TYPE_FULL_TEST], true)) {
+            if (in_array($st, [TestAttempt::SESSION_TYPE_PARTIAL, TestAttempt::SESSION_TYPE_FULL_TEST], true)) {
                 $mockTestAttemptIds[$attId] = true;
             }
 
@@ -472,7 +472,7 @@ class AiAnalysisDataService
             ->whereIn('attempts.status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
             ->whereIn('attempts.session_type', [
                 TestAttempt::SESSION_TYPE_PRACTICE,
-                TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                TestAttempt::SESSION_TYPE_PARTIAL,
                 TestAttempt::SESSION_TYPE_FULL_TEST,
             ])
             ->where('question_type.response_mode', 'SINGLE_CHOICE')
@@ -499,11 +499,11 @@ class AiAnalysisDataService
                                 ->orWhereNotNull('score_result.reading_score');
                         });
                 })
-                // 2. PRACTICE_PART & PRACTICE: phải có score_result đã chấm HOẶC attempt_response đã được chấm điểm
+                // 2. PARTIAL & PRACTICE: phải có score_result đã chấm HOẶC attempt_response đã được chấm điểm
                     ->orWhere(function ($sub): void {
                         $sub->whereIn('attempts.session_type', [
                             TestAttempt::SESSION_TYPE_PRACTICE,
-                            TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                            TestAttempt::SESSION_TYPE_PARTIAL,
                         ])
                             ->where(function ($s): void {
                                 $s->where(function ($s1): void {
@@ -1045,7 +1045,7 @@ class AiAnalysisDataService
 
     /**
      * Kiểm tra điều kiện yêu cầu phân tích lần đầu (Section 3 of spec).
-     * Có ít nhất một PRACTICE_PART hoặc FULL_TEST L&R hợp lệ đã chấm, và ít nhất một Part đủ dữ liệu đánh giá (>= 5 câu).
+     * Có ít nhất một PARTIAL hoặc FULL_TEST L&R hợp lệ đã chấm, và ít nhất một Part đủ dữ liệu đánh giá (>= 5 câu).
      *
      * @return array{eligible: bool, reason: ?string}
      */
@@ -1054,11 +1054,11 @@ class AiAnalysisDataService
         $input = $this->buildAnalysisInput($userId);
         $sessionCounts = $input['overview']['session_counts'] ?? [];
 
-        $hasTestOrPart = (($sessionCounts['PRACTICE_PART'] ?? 0) > 0) || (($sessionCounts['FULL_TEST'] ?? 0) > 0);
+        $hasTestOrPart = (($sessionCounts['PARTIAL'] ?? 0) > 0) || (($sessionCounts['FULL_TEST'] ?? 0) > 0);
         if (! $hasTestOrPart) {
             return [
                 'eligible' => false,
-                'reason' => 'Cần hoàn thành ít nhất một bài Luyện từng phần (PRACTICE_PART) hoặc Thi thử (FULL_TEST) trước khi phân tích AI.',
+                'reason' => 'Cần hoàn thành ít nhất một bài Luyện từng phần (PARTIAL) hoặc Thi thử (FULL_TEST) trước khi phân tích AI.',
             ];
         }
 

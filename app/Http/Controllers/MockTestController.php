@@ -343,10 +343,10 @@ class MockTestController extends Controller
             ->with(['section']);
 
         $durationMinutes = 120;
-        $sessionType = 'FULL_TEST';
+        $sessionType = TestAttempt::SESSION_TYPE_FULL_TEST;
 
         if ($examMode === 'skill') {
-            $sessionType = 'PARTIAL';
+            $sessionType = TestAttempt::SESSION_TYPE_PARTIAL;
             if ($selectedSkill === 'listening') {
                 $questionQuery->whereHas('section', fn ($q) => $q->whereIn('code', ['PART1', 'PART2', 'PART3', 'PART4']));
                 $durationMinutes = 45;
@@ -361,7 +361,7 @@ class MockTestController extends Controller
                 $durationMinutes = 60;
             }
         } elseif ($examMode === 'selected_parts') {
-            $sessionType = 'PARTIAL';
+            $sessionType = TestAttempt::SESSION_TYPE_PARTIAL;
             if (empty($selectedParts)) {
                 return back()->with('error', 'Vui lòng chọn ít nhất một phần thi (Part) để bắt đầu.');
             }

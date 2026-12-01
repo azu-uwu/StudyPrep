@@ -585,11 +585,11 @@ class HistoryTest extends TestCase
         );
         TestAttempt::query()->latest('attempt_id')->first()->update(['test_form_id' => $testForm->test_form_id]);
 
-        // Attempt 2: PRACTICE_PART với test_form_id = null -> Phải vào tab Luyện đề và có nhãn 'Luyện từng phần'
+        // Attempt 2: PARTIAL với test_form_id = null -> Phải vào tab Luyện đề và có nhãn 'Luyện từng phần'
         $attemptPart = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
             'test_form_id' => null,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'started_at' => now()->subHours(3),
             'ended_at' => now()->subHours(2)->subMinutes(45),
             'submitted_at' => now()->subHours(2)->subMinutes(45),
@@ -647,7 +647,7 @@ class HistoryTest extends TestCase
         $respLesson->assertDontSee('Luyện từng phần');
         $respLesson->assertDontSee('Full Test');
 
-        // Kiểm tra tab Luyện đề (type=exam): Có 2 attempt (PRACTICE_PART và FULL_TEST)
+        // Kiểm tra tab Luyện đề (type=exam): Có 2 attempt (PARTIAL và FULL_TEST)
         $respExam = $this->actingAs($this->user1)->get('/lich-su?type=exam');
         $respExam->assertStatus(200);
         $respExam->assertSee('Hiển thị 2 trong 2 hoạt động');
@@ -684,7 +684,7 @@ class HistoryTest extends TestCase
         $examAttempt = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
             'test_form_id' => 77,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'started_at' => now()->subHour(),
             'ended_at' => now()->subMinutes(10),
             'submitted_at' => now()->subMinutes(10),

@@ -305,7 +305,7 @@ class AiAnalysisServiceTest extends TestCase
 
         $this->createAttemptWithResponses(
             $this->user1,
-            TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            TestAttempt::SESSION_TYPE_PARTIAL,
             $questions,
             isCompleted: false,
             isGraded: false
@@ -344,7 +344,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Part 5 Q{$i}");
         }
 
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertFalse($res['eligible']);
@@ -358,7 +358,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Part 5 Q{$i}");
         }
 
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($res['eligible']);
@@ -379,7 +379,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Part 5 Q{$i}");
         }
 
-        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot created 25 hours ago with the exact current fingerprint
@@ -406,7 +406,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Part 5 Q{$i}");
         }
 
-        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot created 10 hours ago
@@ -432,7 +432,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $initialQuestions[] = $this->createQuestion($this->part5Section, "Initial Q{$i}");
         }
-        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $initialQuestions);
+        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $initialQuestions);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot created 25 hours ago
@@ -464,7 +464,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $initialQuestions[] = $this->createQuestion($this->part5Section, "Initial Q{$i}");
         }
-        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $initialQuestions);
+        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $initialQuestions);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -494,7 +494,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $initialQuestions[] = $this->createQuestion($this->part5Section, "Initial Q{$i}");
         }
-        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $initialQuestions);
+        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $initialQuestions);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -505,12 +505,12 @@ class AiAnalysisServiceTest extends TestCase
             $dataset1['internal_metadata']
         );
 
-        // Add only 3 questions, but in a new PRACTICE_PART (mock test)
+        // Add only 3 questions, but in a new PARTIAL (mock test)
         $newQuestions = [];
         for ($i = 1; $i <= 3; $i++) {
             $newQuestions[] = $this->createQuestion($this->part5Section, "Part 5 New Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $newQuestions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $newQuestions);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($res['eligible']);
@@ -525,7 +525,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $initialQuestions[] = $this->createQuestion($this->part5Section, "Initial Q{$i}");
         }
-        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $initialQuestions);
+        $attempt1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $initialQuestions);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot created 2 hours ago
@@ -558,7 +558,7 @@ class AiAnalysisServiceTest extends TestCase
         $q5 = $this->createQuestion($this->part5Section, 'Q5');
         $qExtra = $this->createQuestion($this->part5Section, 'QExtra');
 
-        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$q1, $q2, $q3, $q4, $q5]);
+        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$q1, $q2, $q3, $q4, $q5]);
         $att2 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE, [$qExtra]);
 
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
@@ -588,7 +588,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
 
-        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -616,7 +616,7 @@ class AiAnalysisServiceTest extends TestCase
         }
 
         // User 2 has snapshot
-        $attUser2 = $this->createAttemptWithResponses($this->user2, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $attUser2 = $this->createAttemptWithResponses($this->user2, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $datasetUser2 = $this->dataService->buildAnalysisInputWithMetadata($this->user2->user_id);
 
         $this->createCumulativeSnapshot(
@@ -628,7 +628,7 @@ class AiAnalysisServiceTest extends TestCase
         );
 
         // User 1 has attempt but NO snapshot of their own
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($res['eligible']);
@@ -643,7 +643,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
 
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Insert a Speaking snapshot (skill_id = 3, analysis_scope = SPEAKING_TEST)
         DB::table('ai_analysis')->insert([
@@ -673,7 +673,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
 
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -686,7 +686,7 @@ class AiAnalysisServiceTest extends TestCase
 
         // Add 1 more question in mock test
         $qExtra = $this->createQuestion($this->part5Section, 'QExtra');
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$qExtra]);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$qExtra]);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($res['eligible']);
@@ -702,7 +702,7 @@ class AiAnalysisServiceTest extends TestCase
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
 
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot created 10 minutes ago
@@ -715,7 +715,7 @@ class AiAnalysisServiceTest extends TestCase
         );
 
         $qExtra = $this->createQuestion($this->part5Section, 'QExtra');
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$qExtra]);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$qExtra]);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($res['eligible']);
@@ -731,7 +731,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $initialQuestions[] = $this->createQuestion($this->part5Section, "Initial Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $initialQuestions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $initialQuestions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -765,7 +765,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->service->checkEligibility($this->user1->user_id);
         $this->service->checkEligibility($this->user1->user_id);
@@ -781,7 +781,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Exhaust user quota
         $this->quotaService->reserveQuota($this->user1->user_id);
@@ -803,7 +803,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Acquire lock manually to simulate concurrent analysis
         $lockKey = "ai_analysis_lock:user_{$this->user1->user_id}";
@@ -851,7 +851,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $fakeAiData = [
             'schema_version' => '1.0',
@@ -905,7 +905,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -947,7 +947,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Configure max_input_tokens = 5 to force payload overflow
         config(['ai_analysis.gemini.max_input_tokens' => 5]);
@@ -974,7 +974,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1002,7 +1002,7 @@ class AiAnalysisServiceTest extends TestCase
         $q4 = $this->createQuestion($this->part5Section, 'Q4');
         $q5 = $this->createQuestion($this->part5Section, 'Q5');
 
-        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$q1, $q2, $q3, $q4, $q5]);
+        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$q1, $q2, $q3, $q4, $q5]);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -1017,7 +1017,7 @@ class AiAnalysisServiceTest extends TestCase
         $qLate = $this->createQuestion($this->part5Section, 'QLate');
         $att2 = TestAttempt::query()->create([
             'user_id' => $this->user1->user_id,
-            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
             'status' => TestAttempt::STATUS_COMPLETED,
             'started_at' => now()->subHours(30),
             'ended_at' => now()->subHours(29),
@@ -1050,7 +1050,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Snapshot without internal_metadata
         DB::table('ai_analysis')->insert([
@@ -1076,7 +1076,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         // Tạo spy cho AiAnalysisDataService
         $realDataService = app(AiAnalysisDataService::class);
@@ -1116,7 +1116,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Real Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $realGemini = app(GeminiAiService::class);
         $realOrchestrator = new AiAnalysisService(
@@ -1168,7 +1168,7 @@ class AiAnalysisServiceTest extends TestCase
         $q4 = $this->createQuestion($this->part5Section, 'Q4');
         $q5 = $this->createQuestion($this->part5Section, 'Q5');
 
-        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$q1, $q2, $q3, $q4, $q5]);
+        $att1 = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$q1, $q2, $q3, $q4, $q5]);
         $dataset1 = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $this->createCumulativeSnapshot(
@@ -1186,7 +1186,7 @@ class AiAnalysisServiceTest extends TestCase
         // Bây giờ làm 1 bài mock test mới nhưng chỉ có 2 câu hỏi (chưa Part nào đủ 5 câu)
         $qNew1 = $this->createQuestion($this->part5Section, 'QNew1');
         $qNew2 = $this->createQuestion($this->part5Section, 'QNew2');
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, [$qNew1, $qNew2]);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, [$qNew1, $qNew2]);
 
         $res = $this->service->checkEligibility($this->user1->user_id);
         $this->assertFalse($res['eligible']);
@@ -1199,7 +1199,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         // Snapshot có fingerprint không phải 64 hex chars
@@ -1232,7 +1232,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $invalidMeta = $dataset['internal_metadata'];
@@ -1257,7 +1257,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $invalidMeta = $dataset['internal_metadata'];
@@ -1282,7 +1282,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $att = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
         $dataset = $this->dataService->buildAnalysisInputWithMetadata($this->user1->user_id);
 
         $emptyMeta = [
@@ -1312,7 +1312,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1352,7 +1352,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1388,7 +1388,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1439,7 +1439,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')->never();
 
@@ -1463,7 +1463,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1516,7 +1516,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->times(8)
@@ -1601,7 +1601,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')
             ->once()
@@ -1630,7 +1630,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $this->geminiService->shouldReceive('analyzeCapability')->never();
 
@@ -1664,7 +1664,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $eligibility = $this->service->checkEligibility($this->user1->user_id);
         $this->assertTrue($eligibility['eligible']);
@@ -1678,7 +1678,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $attempt = $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
 
@@ -1765,7 +1765,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
 
@@ -1801,7 +1801,7 @@ class AiAnalysisServiceTest extends TestCase
         for ($i = 1; $i <= 5; $i++) {
             $questions[] = $this->createQuestion($this->part5Section, "Q{$i}");
         }
-        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PRACTICE_PART, $questions);
+        $this->createAttemptWithResponses($this->user1, TestAttempt::SESSION_TYPE_PARTIAL, $questions);
 
         $qIds = array_map(fn ($q) => (int) $q->question_id, $questions);
 

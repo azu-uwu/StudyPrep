@@ -786,7 +786,7 @@ class HistoryService
 
         $examCount = (clone $baseQuery)
             ->whereIn('session_type', [
-                TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                TestAttempt::SESSION_TYPE_PARTIAL,
                 TestAttempt::SESSION_TYPE_FULL_TEST,
                 TestAttempt::SESSION_TYPE_EXAM,
             ])
@@ -858,7 +858,7 @@ class HistoryService
             $query->where('session_type', TestAttempt::SESSION_TYPE_PRACTICE);
         } elseif ($type === 'exam') {
             $query->whereIn('session_type', [
-                TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                TestAttempt::SESSION_TYPE_PARTIAL,
                 TestAttempt::SESSION_TYPE_FULL_TEST,
                 TestAttempt::SESSION_TYPE_EXAM,
             ]);
@@ -918,7 +918,7 @@ class HistoryService
     public function formatAttemptCard(TestAttempt $attempt, int $userId): array
     {
         $isExam = in_array($attempt->session_type, [
-            TestAttempt::SESSION_TYPE_PRACTICE_PART,
+            TestAttempt::SESSION_TYPE_PARTIAL,
             TestAttempt::SESSION_TYPE_FULL_TEST,
             TestAttempt::SESSION_TYPE_EXAM,
         ], true);
@@ -936,7 +936,7 @@ class HistoryService
             $title = $attempt->testForm?->title ?: 'Đề thi thử TOEIC';
             $iconClass = 'ls-activity-icon--exam';
             $type = 'exam';
-            $modeLabel = $attempt->session_type === TestAttempt::SESSION_TYPE_PRACTICE_PART ? 'Luyện từng phần' : 'Full Test';
+            $modeLabel = $attempt->session_type === TestAttempt::SESSION_TYPE_PARTIAL ? 'Luyện từng phần' : 'Full Test';
         } else {
             $title = $section?->name ?: ('Luyện tập '.($skill?->skill_name ?? 'kỹ năng'));
             $partLower = strtolower($sectionCode ?? 'part5');
@@ -1071,7 +1071,7 @@ class HistoryService
                 ->where('attempt_id', '<', $attempt->attempt_id)
                 ->whereIn('status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
                 ->whereIn('session_type', [
-                    TestAttempt::SESSION_TYPE_PRACTICE_PART,
+                    TestAttempt::SESSION_TYPE_PARTIAL,
                     TestAttempt::SESSION_TYPE_FULL_TEST,
                     TestAttempt::SESSION_TYPE_EXAM,
                 ])
