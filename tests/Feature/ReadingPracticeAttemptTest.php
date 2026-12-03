@@ -878,4 +878,77 @@ class ReadingPracticeAttemptTest extends TestCase
             ->assertRedirect(route('luyen-tap.doc'))
             ->assertSessionHas('practice_error');
     }
+
+    public function test_review_banner_is_hidden_for_guest_on_reading_page(): void
+    {
+        $response = $this->get(route('luyen-tap.doc'));
+
+        $response->assertOk();
+        $response->assertDontSee('sp-review-banner');
+        $response->assertDontSee('0 câu sai');
+    }
+
+    public function test_review_banner_is_hidden_when_authenticated_user_has_no_wrong_questions(): void
+    {
+        $q = $this->createPart5Question('Q1', 'B');
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'status' => TestAttempt::STATUS_COMPLETED,
+            'submitted_at' => now(),
+        ]);
+
+        AttemptResponse::query()->create([
+            'attempt_id' => $attempt->attempt_id,
+            'question_id' => $q->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'B',
+            'score' => 1.00,
+            'submitted_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->user1)->get(route('luyen-tap.doc'));
+
+        $response->assertOk();
+        $response->assertDontSee('sp-review-banner');
+        $response->assertDontSee('0 câu sai');
+    }
+
+    public function test_review_banner_is_shown_when_authenticated_user_has_wrong_questions(): void
+    {
+        $q1 = $this->createPart5Question('Q1', 'B');
+        $q2 = $this->createPart5Question('Q2', 'C');
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'status' => TestAttempt::STATUS_COMPLETED,
+            'submitted_at' => now(),
+        ]);
+
+        AttemptResponse::query()->create([
+            'attempt_id' => $attempt->attempt_id,
+            'question_id' => $q1->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'A',
+            'score' => 0.00,
+            'submitted_at' => now(),
+        ]);
+
+        AttemptResponse::query()->create([
+            'attempt_id' => $attempt->attempt_id,
+            'question_id' => $q2->question_id,
+            'sequence_no' => 2,
+            'text_response' => 'D',
+            'score' => 0.00,
+            'submitted_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->user1)->get(route('luyen-tap.doc'));
+
+        $response->assertOk();
+        $response->assertSee('sp-review-banner');
+        $response->assertSee('2 câu sai');
+    }
 }
