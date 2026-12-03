@@ -1,5 +1,14 @@
-<x-layouts.app active="thi-thu" title="StudyPrep - Giao diện làm bài thi">
-@push('styles')
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>StudyPrep - Giao diện làm bài thi</title>
+    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.bunny.net">
+    <link rel="stylesheet" href="https://fonts.bunny.net/css?family=nunito:400,600,700,800|instrument-sans:400,500,600,700">
+    <link rel="stylesheet" href="{{ asset('css/studyprep-core.css') }}">
 <style>
     :root {
         --primary: #4f46e5;
@@ -801,8 +810,163 @@
     }
 
     .hidden { display: none !important; }
+
+    /* CHỐNG GIAN LẬN: TOÀN MÀN HÌNH & CẢNH BÁO DI CHUỘT / CHUYỂN TAB */
+    body.exam-fullscreen-body {
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    body.exam-fullscreen-body textarea,
+    body.exam-fullscreen-body input {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+    .anticheat-mouse-banner {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 10020;
+        background: linear-gradient(90deg, #dc2626 0%, #b91c1c 100%);
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 800;
+        text-align: center;
+        padding: 10px 16px;
+        box-shadow: 0 4px 18px rgba(220, 38, 38, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+    .anticheat-mouse-banner[hidden] {
+        display: none !important;
+    }
+    .anticheat-gate-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10010;
+        background: rgba(15, 23, 42, 0.88);
+        backdrop-filter: blur(8px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+    }
+    .anticheat-gate-overlay[hidden] {
+        display: none !important;
+    }
+    .anticheat-gate-card {
+        width: min(100%, 480px);
+        background: #ffffff;
+        border-radius: 16px;
+        padding: 28px 26px;
+        text-align: center;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .anticheat-gate-icon {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        background: #fef2f2;
+        color: #dc2626;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        border: 1.5px solid #fecaca;
+    }
+    .anticheat-gate-title {
+        margin: 0 0 10px;
+        font-size: 18px;
+        font-weight: 850;
+        color: #0f172a;
+    }
+    .anticheat-gate-desc {
+        margin: 0 0 16px;
+        font-size: 13px;
+        line-height: 1.65;
+        color: #475569;
+    }
+    .anticheat-violation-pill {
+        display: inline-block;
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fca5a5;
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 800;
+        margin-bottom: 16px;
+    }
+    .anticheat-violation-pill[hidden] {
+        display: none !important;
+    }
+    .anticheat-gate-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .anticheat-btn-fullscreen {
+        width: 100%;
+        border: none;
+        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 800;
+        padding: 12px 18px;
+        border-radius: 10px;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+    }
+    .anticheat-btn-fullscreen:hover {
+        opacity: 0.95;
+    }
+    .anticheat-btn-exit-alt {
+        width: 100%;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #64748b;
+        font-size: 12.5px;
+        font-weight: 700;
+        padding: 9px 14px;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+    .anticheat-btn-exit-alt:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+    }
 </style>
-@endpush
+</head>
+<body class="exam-fullscreen-body">
+
+<!-- CẢNH BÁO TỨC THÌ KHI DI CHUỘT RA KHỎI MÀN HÌNH -->
+<div class="anticheat-mouse-banner" id="antiCheatMouseBanner" hidden>
+    <span>⚠️</span>
+    <span id="antiCheatMouseText">Cảnh báo chống gian lận: Không được di chuột ra khỏi màn hình làm bài hoặc mở tab khác!</span>
+</div>
+
+<!-- MÀN HÌNH KHÓA TOÀN MÀN HÌNH CHỐNG GIAN LẬN -->
+<div class="anticheat-gate-overlay" id="antiCheatFullscreenGate">
+    <div class="anticheat-gate-card" role="dialog" aria-modal="true" aria-labelledby="antiCheatGateTitle">
+        <div class="anticheat-gate-icon">🔒</div>
+        <h2 class="anticheat-gate-title" id="antiCheatGateTitle">Chế độ thi toàn màn hình chống gian lận</h2>
+        <div class="anticheat-violation-pill" id="antiCheatViolationPill" hidden>Vi phạm: 0/3 lần</div>
+        <p class="anticheat-gate-desc" id="antiCheatGateDesc">
+            Để đảm bảo công bằng, bài thi yêu cầu bật <strong>Toàn màn hình</strong> (ẩn thanh Tab và thanh địa chỉ trình duyệt). Không di chuột ra ngoài màn hình, không chuyển tab hoặc thoát toàn màn hình. Vi phạm quá <strong>3 lần</strong> hệ thống sẽ tự động nộp bài.
+        </p>
+        <div class="anticheat-gate-actions">
+            <button type="button" class="anticheat-btn-fullscreen" id="btnEnterExamFullscreen">
+                🔒 Vào toàn màn hình &amp; Làm bài
+            </button>
+            <button type="button" class="anticheat-btn-exit-alt" id="btnGateExitExam">
+                Thoát bài thi
+            </button>
+        </div>
+    </div>
+</div>
 @if (! empty($examTestForm))
 <header class="topbar">
   <button class="close" id="exitBtn" title="Thoát" aria-label="Thoát">×</button>
@@ -867,9 +1031,9 @@
 <!-- TOP BAR -->
 <header class="exam-topbar">
     <div class="topbar-left">
-        <a href="{{ url('/thi-thu') }}" class="topbar-logo">
+        <div class="topbar-logo" style="cursor: default; user-select: none;" aria-label="StudyPrep">
             <span class="blue-text">Study</span><span class="orange-text">Prep</span>
-        </a>
+        </div>
         <button type="button" class="topbar-btn-close" id="btnExit" title="Thoát bài thi" aria-label="Thoát">×</button>
         <span class="topbar-question-badge" id="topbarQuestionBadge">Q 1/{{ $totalQuestions }}</span>
         <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60), $remainingSeconds % 60) }}</span>
@@ -1076,7 +1240,8 @@
     <div id="formHiddenInputs"></div>
 </form>
 
-@push('scripts')
+<script src="{{ asset('js/toeic-audio-player.js') }}"></script>
+<script src="{{ asset('js/studyprep-audio.js') }}"></script>
 <script>
 (function () {
     const clusters = @json($clustersPayload);
@@ -1776,7 +1941,238 @@
         submitForm();
     });
 
+    let isIntentionalNavigation = false;
+    let suppressAntiCheat = false;
+    let examAntiCheatActive = false;
+    let violationCount = 0;
+    const MAX_VIOLATIONS = 3;
+    let lastViolationAt = 0;
+    let mouseBannerHideTimer = null;
+
+    const antiCheatMouseBanner = document.getElementById('antiCheatMouseBanner');
+    const antiCheatMouseText = document.getElementById('antiCheatMouseText');
+    const antiCheatGate = document.getElementById('antiCheatFullscreenGate');
+    const antiCheatGateTitle = document.getElementById('antiCheatGateTitle');
+    const antiCheatGateDesc = document.getElementById('antiCheatGateDesc');
+    const antiCheatViolationPill = document.getElementById('antiCheatViolationPill');
+    const btnEnterExamFullscreen = document.getElementById('btnEnterExamFullscreen');
+    const btnGateExitExam = document.getElementById('btnGateExitExam');
+
+    function allowExamNavigation() {
+        isIntentionalNavigation = true;
+        suppressAntiCheat = true;
+        try {
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(function () {});
+            }
+        } catch (e) {}
+    }
+
+    function isInFullscreen() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    function requestExamFullscreen() {
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (typeof req === 'function') {
+            try {
+                const promise = req.call(el);
+                if (promise && typeof promise.then === 'function') {
+                    return promise.then(function () {
+                        examAntiCheatActive = true;
+                        if (antiCheatGate) antiCheatGate.hidden = true;
+                        if (antiCheatMouseBanner) antiCheatMouseBanner.hidden = true;
+                    }).catch(function () {
+                        examAntiCheatActive = true;
+                        if (antiCheatGate) antiCheatGate.hidden = true;
+                    });
+                }
+            } catch (e) {}
+        }
+        examAntiCheatActive = true;
+        if (antiCheatGate) antiCheatGate.hidden = true;
+        return Promise.resolve();
+    }
+
+    function showMouseLeaveWarning(msg) {
+        if (!examAntiCheatActive || isIntentionalNavigation || suppressAntiCheat) {
+            return;
+        }
+        if (antiCheatMouseText && msg) {
+            antiCheatMouseText.textContent = msg;
+        }
+        if (antiCheatMouseBanner) {
+            antiCheatMouseBanner.hidden = false;
+        }
+        clearTimeout(mouseBannerHideTimer);
+        mouseBannerHideTimer = setTimeout(function () {
+            if (antiCheatMouseBanner) {
+                antiCheatMouseBanner.hidden = true;
+            }
+        }, 4000);
+    }
+
+    function recordAntiCheatViolation(reasonText) {
+        if (!examAntiCheatActive || isIntentionalNavigation || suppressAntiCheat) {
+            return;
+        }
+        if (!exitConfirmModal.hidden || !submitConfirmModal.hidden) {
+            return;
+        }
+        const now = Date.now();
+        if (now - lastViolationAt < 1500) {
+            return;
+        }
+        lastViolationAt = now;
+        violationCount += 1;
+
+        if (antiCheatViolationPill) {
+            antiCheatViolationPill.hidden = false;
+            antiCheatViolationPill.textContent = 'Cảnh báo vi phạm: ' + violationCount + '/' + MAX_VIOLATIONS + ' lần';
+        }
+        if (antiCheatGateTitle) {
+            antiCheatGateTitle.textContent = 'Phát hiện rời khỏi màn hình thi!';
+        }
+
+        if (violationCount >= MAX_VIOLATIONS) {
+            if (antiCheatGateDesc) {
+                antiCheatGateDesc.innerHTML = '<strong>' + reasonText + '</strong><br>Bạn đã vi phạm quy chế thi <strong>' + violationCount + '/' + MAX_VIOLATIONS + ' lần</strong>. Hệ thống đang tự động nộp bài thi ngay lập tức!';
+            }
+            if (btnEnterExamFullscreen) {
+                btnEnterExamFullscreen.disabled = true;
+                btnEnterExamFullscreen.textContent = 'Đang tự động nộp bài...';
+            }
+            if (antiCheatGate) {
+                antiCheatGate.hidden = false;
+            }
+            setTimeout(function () {
+                submitForm();
+            }, 1200);
+            return;
+        }
+
+        if (antiCheatGateDesc) {
+            antiCheatGateDesc.innerHTML = '<strong>' + reasonText + '</strong><br>Không được di chuột lên thanh tab, chuyển tab hoặc thoát chế độ toàn màn hình. Nếu tiếp tục vi phạm đủ <strong>' + MAX_VIOLATIONS + ' lần</strong>, hệ thống sẽ tự động nộp bài!';
+        }
+        if (btnEnterExamFullscreen) {
+            btnEnterExamFullscreen.textContent = '🔒 Quay lại toàn màn hình & Tiếp tục thi';
+        }
+        if (antiCheatGate) {
+            antiCheatGate.hidden = false;
+        }
+    }
+
+    if (btnEnterExamFullscreen) {
+        btnEnterExamFullscreen.addEventListener('click', function () {
+            requestExamFullscreen();
+        });
+    }
+
+    if (btnGateExitExam) {
+        btnGateExitExam.addEventListener('click', function () {
+            exitConfirmModal.hidden = false;
+        });
+    }
+
+    // 1. Phát hiện di chuột ra khỏi khung màn hình (đặc biệt mép trên lên thanh Tab trình duyệt)
+    document.documentElement.addEventListener('mouseleave', function (e) {
+        if (!examAntiCheatActive || isIntentionalNavigation || suppressAntiCheat) {
+            return;
+        }
+        if (e.clientY <= 4) {
+            showMouseLeaveWarning('⚠️ CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
+            if (!isInFullscreen()) {
+                recordAntiCheatViolation('Bạn đã đưa chuột ra mép trên màn hình để truy cập thanh Tab trình duyệt.');
+            }
+        } else {
+            showMouseLeaveWarning('⚠️ Cảnh báo: Vui lòng giữ con trỏ chuột bên trong khu vực làm bài thi!');
+        }
+    });
+
+    document.documentElement.addEventListener('mouseenter', function () {
+        if (antiCheatMouseBanner) {
+            antiCheatMouseBanner.hidden = true;
+        }
+    });
+
+    // 2. Phát hiện chuyển Tab trình duyệt
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            recordAntiCheatViolation('Hệ thống phát hiện bạn vừa chuyển sang Tab khác hoặc thu nhỏ cửa sổ trình duyệt.');
+        }
+    });
+
+    // 3. Phát hiện rời focus sang cửa sổ / ứng dụng khác (Alt+Tab, click ngoài màn hình)
+    window.addEventListener('blur', function () {
+        setTimeout(function () {
+            if (!document.hasFocus()) {
+                recordAntiCheatViolation('Hệ thống phát hiện bạn đã rời khỏi cửa sổ làm bài thi.');
+            }
+        }, 120);
+    });
+
+    // 4. Phát hiện bấm Esc / F11 thoát chế độ Toàn màn hình
+    function handleFullscreenChange() {
+        if (examAntiCheatActive && !isInFullscreen() && !isIntentionalNavigation && !suppressAntiCheat) {
+            recordAntiCheatViolation('Bạn vừa thoát khỏi chế độ Toàn màn hình khi đang làm bài thi.');
+        }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+    // 5. Chặn chuột phải & các phím tắt gian lận / mở tab / DevTools
+    document.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        showMouseLeaveWarning('⚠️ Chuột phải đã bị vô hiệu hóa trong quá trình làm bài thi.');
+    });
+
+    // Khóa rời màn hình thi: chặn đóng tab / tải lại trang nhầm
+    window.addEventListener('beforeunload', function (e) {
+        if (isIntentionalNavigation) {
+            return;
+        }
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
+    // Khóa nút Back của trình duyệt: mở hộp thoại xác nhận thay vì thoát khỏi phòng thi
+    try {
+        window.history.pushState({ examLocked: true }, '', window.location.href);
+        window.addEventListener('popstate', function () {
+            if (isIntentionalNavigation) {
+                return;
+            }
+            window.history.pushState({ examLocked: true }, '', window.location.href);
+            exitConfirmModal.hidden = false;
+        });
+    } catch (e) {}
+
+    // Chặn phím tắt điều hướng & phím tắt gian lận
+    document.addEventListener('keydown', function (e) {
+        const key = (e.key || '').toLowerCase();
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+        const isTypingField = (tag === 'TEXTAREA' || tag === 'INPUT');
+
+        if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+            e.preventDefault();
+            exitConfirmModal.hidden = false;
+            return;
+        }
+
+        if (
+            e.key === 'F12' ||
+            (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(key)) ||
+            (e.ctrlKey && ['u', 't', 'n'].includes(key)) ||
+            (!isTypingField && e.ctrlKey && ['c', 'v', 'x'].includes(key))
+        ) {
+            e.preventDefault();
+            showMouseLeaveWarning('⚠️ Phím tắt này đã bị khóa trong chế độ thi chống gian lận.');
+        }
+    });
+
     function submitForm() {
+        allowExamNavigation();
         const form = document.getElementById('realSubmitForm');
         const container = document.getElementById('formHiddenInputs');
         container.innerHTML = '';
@@ -1797,6 +2193,13 @@
         exitConfirmModal.hidden = false;
     });
 
+    const legacyExitBtn = document.getElementById('exitBtn');
+    if (legacyExitBtn) {
+        legacyExitBtn.addEventListener('click', function () {
+            exitConfirmModal.hidden = false;
+        });
+    }
+
     btnCancelExit.addEventListener('click', function () {
         exitConfirmModal.hidden = true;
     });
@@ -1804,8 +2207,12 @@
     const btnDiscardExit = document.getElementById('btnDiscardExit');
     if (btnDiscardExit) {
         btnDiscardExit.addEventListener('click', function () {
+            suppressAntiCheat = true;
             if (confirm('Bạn có chắc chắn muốn thoát không lưu? Lượt thi này sẽ được hủy và không làm rác CSDL.')) {
+                allowExamNavigation();
                 document.getElementById('discardForm').submit();
+            } else {
+                suppressAntiCheat = false;
             }
         });
     }
@@ -1813,6 +2220,7 @@
     const btnSaveExit = document.getElementById('btnSaveExit');
     if (btnSaveExit) {
         btnSaveExit.addEventListener('click', function () {
+            allowExamNavigation();
             const form = document.getElementById('saveAndExitForm');
             const container = document.getElementById('saveExitHiddenInputs');
             container.innerHTML = '';
@@ -1833,5 +2241,5 @@
     renderCurrentCluster();
 })();
 </script>
-@endpush
-</x-layouts.app>
+</body>
+</html>

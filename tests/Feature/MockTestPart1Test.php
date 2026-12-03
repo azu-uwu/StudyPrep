@@ -89,5 +89,17 @@ class MockTestPart1Test extends TestCase
         $response->assertSee('audioPlayerBar');
         $response->assertSee('part1_q1.png', false);
         $response->assertSee('part1_q2.jpg', false);
+
+        // Chế độ toàn màn hình khóa thoát: không hiển thị navbar, header, cài đặt hay link thoát trực tiếp
+        $response->assertDontSee('id="sp-sidebar"', false);
+        $response->assertDontSee('class="sp-header"', false);
+        $response->assertDontSee('/cai-dat', false);
+        $response->assertDontSee('<a href="'.url('/thi-thu').'" class="topbar-logo"', false);
+        $response->assertSee('exitConfirmModal', false);
+        $response->assertSee('beforeunload', false);
+        $response->assertSee('antiCheatFullscreenGate', false);
+        $response->assertSee('antiCheatMouseBanner', false);
+        $response->assertSee('visibilitychange', false);
+        $response->assertSee('requestFullscreen', false);
     }
 }

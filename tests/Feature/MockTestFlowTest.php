@@ -223,6 +223,95 @@ class MockTestFlowTest extends TestCase
     }
 
     /**
+     * Test chống chấm điểm ảo: khi không nói gì (im lặng / không có giọng nói) phải chấm đúng 0 điểm
+     */
+    public function test_speaking_evaluation_gives_zero_when_silent_or_no_speech(): void
+    {
+        if (! Schema::hasTable('questions')) {
+            $this->markTestSkipped('Questions table not migrated.');
+        }
+
+        $question = Question::query()->first();
+        if (! $question) {
+            $this->markTestSkipped('No questions in DB.');
+        }
+
+        $file = UploadedFile::fake()->create('silent_audio.webm', 10, 'audio/webm');
+
+        $response = $this->postJson(route('luyen-tap.noi.danh-gia'), [
+            'question_id' => $question->question_id,
+            'audio' => $file,
+            'part' => 1,
+            'type' => 'passage',
+            'target_text' => 'Good morning everyone, please welcome our keynote speaker to the annual conference.',
+            'transcription' => '',
+            'duration_seconds' => 4.0,
+            'speech_seconds' => 0.0,
+            'peak_volume' => 0.002,
+            'has_speech' => 0,
+        ]);
+
+        $response->assertStatus(200);
+        $response->assertJsonPath('evaluation.overall_score', 0);
+        $response->assertJsonPath('evaluation.pronunciation_score', 0);
+        $response->assertJsonPath('evaluation.fluency_score', 0);
+        $response->assertJsonPath('evaluation.accuracy_score', 0);
+        $response->assertJsonPath('evaluation.transcription', '');
+    }
+
+    /**
+     * Test chống chấm điểm ảo: nói rất ít / sai lệch cho bài đọc dài phải có điểm thấp thực tế, không bị ép sàn cao
+     */
+    public function test_speaking_evaluation_scores_proportionally_to_actual_speech(): void
+    {
+        if (! Schema::hasTable('questions')) {
+            $this->markTestSkipped('Questions table not migrated.');
+        }
+
+        $question = Question::query()->first();
+        if (! $question) {
+            $this->markTestSkipped('No questions in DB.');
+        }
+
+        $targetText = 'Good morning everyone, please welcome our keynote speaker to the annual business conference today.';
+        $file = UploadedFile::fake()->create('short_audio.webm', 50, 'audio/webm');
+
+        // Trường hợp 1: Chỉ nói 1 từ không khớp -> điểm phải rất thấp (< 25/200)
+        $poorResponse = $this->postJson(route('luyen-tap.noi.danh-gia'), [
+            'question_id' => $question->question_id,
+            'audio' => $file,
+            'part' => 1,
+            'type' => 'passage',
+            'target_text' => $targetText,
+            'transcription' => 'hello',
+            'duration_seconds' => 3.0,
+            'speech_seconds' => 0.8,
+            'peak_volume' => 0.12,
+            'has_speech' => 1,
+        ]);
+
+        $poorResponse->assertStatus(200);
+        $this->assertLessThanOrEqual(25, (int) $poorResponse->json('evaluation.overall_score'));
+
+        // Trường hợp 2: Đọc chuẩn đầy đủ đúng thứ tự -> điểm phải cao (>= 170/200)
+        $goodResponse = $this->postJson(route('luyen-tap.noi.danh-gia'), [
+            'question_id' => $question->question_id,
+            'audio' => $file,
+            'part' => 1,
+            'type' => 'passage',
+            'target_text' => $targetText,
+            'transcription' => $targetText,
+            'duration_seconds' => 7.0,
+            'speech_seconds' => 6.5,
+            'peak_volume' => 0.25,
+            'has_speech' => 1,
+        ]);
+
+        $goodResponse->assertStatus(200);
+        $this->assertGreaterThanOrEqual(170, (int) $goodResponse->json('evaluation.overall_score'));
+    }
+
+    /**
      * Test nộp bài thi trực tiếp (chưa bấm lưu trước đó) không bị lỗi QueryException created_at
      * và chuyển hướng chính xác đến trang kết quả bài thi với thời gian làm bài dạng HH:mm.
      */
