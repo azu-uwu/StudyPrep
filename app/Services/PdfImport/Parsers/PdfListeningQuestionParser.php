@@ -325,6 +325,36 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
             }
         }
 
+        // Nếu phát hiện ảnh Part 1 ở phần đầu đề (trang 1-4) mà không có text (A)-(D) đi kèm -> tự khởi tạo đủ 6 câu PART1 (seq 1..6)
+        $part1ImagesAll = $this->collectPart1ContentImages($extractedDocument);
+        if (! empty($part1ImagesAll)) {
+            $part1Six = count($part1ImagesAll) > 6 ? array_slice($part1ImagesAll, -6) : $part1ImagesAll;
+            for ($p1Seq = 1; $p1Seq <= 6; $p1Seq++) {
+                if (! isset($questions[$p1Seq])) {
+                    $questions[$p1Seq] = [
+                        'question_number' => $p1Seq,
+                        'part_code' => 'PART1',
+                        'group_key' => null,
+                        'group_title' => null,
+                        'stimulus_text' => null,
+                        'content' => '',
+                        'options' => ['A' => '', 'B' => '', 'C' => '', 'D' => ''],
+                        'correct_answer' => null,
+                        'transcript' => null,
+                        'explanation' => null,
+                        'media_url' => $part1Six[$p1Seq - 1] ?? null,
+                    ];
+                } else {
+                    if (empty($questions[$p1Seq]['options'])) {
+                        $questions[$p1Seq]['options'] = ['A' => '', 'B' => '', 'C' => '', 'D' => ''];
+                    }
+                    if (empty($questions[$p1Seq]['media_url']) && isset($part1Six[$p1Seq - 1])) {
+                        $questions[$p1Seq]['media_url'] = $part1Six[$p1Seq - 1];
+                    }
+                }
+            }
+        }
+
         ksort($questions);
 
         return $this->deduplicateGroupQuestions(array_values($questions));

@@ -480,8 +480,18 @@ class DocxToStandardXmlService
 
         foreach ($flatQuestions as $idx => $q) {
             $partCode = strtoupper((string) ($q['part_code'] ?? 'PART5'));
-            $isGrouped = in_array($partCode, ['PART3', 'PART4', 'PART6', 'PART7', 'SPK_T3', 'SPK_T4'], true);
+            $seqNum = (int) ($q['question_number'] ?? ($idx + 1));
             $rawGroupKey = trim((string) ($q['group_key'] ?? ''));
+
+            if ($partCode === 'PART6' && $seqNum >= 131 && $seqNum <= 146 && $rawGroupKey === '') {
+                $blockIdx = intdiv($seqNum - 131, 4);
+                $gStart = 131 + ($blockIdx * 4);
+                $gEnd = min(146, $gStart + 3);
+                $rawGroupKey = "R_{$gStart}_{$gEnd}";
+                $q['group_title'] = "Questions {$gStart}-{$gEnd}";
+            }
+
+            $isGrouped = in_array($partCode, ['PART3', 'PART4', 'PART6', 'PART7', 'SPK_T3', 'SPK_T4'], true);
 
             if ($isGrouped && $rawGroupKey !== '') {
                 $setKey = $partCode.'_'.$rawGroupKey;
@@ -511,6 +521,19 @@ class DocxToStandardXmlService
                 ];
             } else {
                 $setIdx = $groupKeyMap[$setKey];
+                $newStim = trim((string) ($q['stimulus_text'] ?? ''));
+                $oldStim = trim((string) ($sets[$setIdx]['stimulus'] ?? ''));
+                if ($newStim !== '' && $newStim !== $oldStim && ! str_contains($oldStim, $newStim)) {
+                    $hasMediaNew = str_contains($newStim, '<img') || str_contains($newStim, '<table');
+                    $hasMediaOld = str_contains($oldStim, '<img') || str_contains($oldStim, '<table');
+                    if ($oldStim === '') {
+                        $sets[$setIdx]['stimulus'] = $newStim;
+                    } elseif ($hasMediaNew && ! $hasMediaOld) {
+                        $sets[$setIdx]['stimulus'] = $oldStim."\n".$newStim;
+                    } elseif (mb_strlen($newStim) > mb_strlen($oldStim)) {
+                        $sets[$setIdx]['stimulus'] = $hasMediaOld ? ($newStim."\n".$oldStim) : $newStim;
+                    }
+                }
                 if (empty($sets[$setIdx]['media_url']) && ! empty($qMediaUrl)) {
                     $sets[$setIdx]['media_url'] = $qMediaUrl;
                 }
@@ -538,6 +561,27 @@ class DocxToStandardXmlService
                 'errors' => [],
             ];
         }
+
+        // Sắp xếp câu hỏi con tăng dần theo seq và chuẩn hóa tiêu đề nhóm cho Part 6 / Part 7 nếu chưa có tiêu đề chuẩn
+        foreach ($sets as $i => $set) {
+            usort($sets[$i]['questions'], static fn (array $a, array $b): int => ((int) ($a['seq'] ?? 0)) <=> ((int) ($b['seq'] ?? 0)));
+            if (in_array($sets[$i]['part'] ?? '', ['PART6', 'PART7'], true) && count($sets[$i]['questions']) > 0) {
+                $firstSeq = (int) ($sets[$i]['questions'][0]['seq'] ?? 0);
+                $lastSeq = (int) ($sets[$i]['questions'][count($sets[$i]['questions']) - 1]['seq'] ?? $firstSeq);
+                if ($firstSeq > 0) {
+                    if (empty($sets[$i]['group_key'])) {
+                        $sets[$i]['group_key'] = "R_{$firstSeq}_{$lastSeq}";
+                    }
+                    $currentTitle = trim((string) ($sets[$i]['title'] ?? ''));
+                    if ($currentTitle === '' || ! preg_match('/\b\d+\s*[-–]\s*\d+\b/', $currentTitle)) {
+                        $sets[$i]['title'] = $firstSeq === $lastSeq ? "Question {$firstSeq}" : "Questions {$firstSeq}-{$lastSeq}";
+                    }
+                }
+            }
+        }
+
+        // Gộp các cụm Part 7 bị rớt thành 1 câu đơn lẻ vào cụm Part 7 liền kề (tối đa 5 câu/cụm)
+        $sets = $this->mergeOrphanPart7StandardSets($sets);
 
         // Gắn đoạn raw_source tương ứng từ các block gốc của file Word cho cột đối chiếu bên trái
         foreach ($sets as $i => $set) {
@@ -583,6 +627,93 @@ class DocxToStandardXmlService
         }
 
         return $this->deduplicateSetsBySeq($sets);
+    }
+
+    /**
+     * Gộp các cụm PART7 chỉ có 1 câu đơn lẻ vào cụm PART7 liền kề (ưu tiên cụm trước nếu tổng <= 5 câu).
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @return list<array<string, mixed>>
+     */
+    private function mergeOrphanPart7StandardSets(array $sets): array
+    {
+        $total = count($sets);
+        if ($total < 2) {
+            return $sets;
+        }
+
+        $mergedIndices = [];
+        for ($i = 0; $i < $total; $i++) {
+            if (isset($mergedIndices[$i])) {
+                continue;
+            }
+            $set = $sets[$i];
+            $hasExplicitMultiRange = preg_match('/\b(\d+)\s*[-–]\s*(\d+)\b/', (string) ($set['title'] ?? ''), $rm) === 1
+                && (int) $rm[2] > (int) $rm[1];
+            if (($set['part'] ?? '') !== 'PART7' || count($set['questions'] ?? []) !== 1 || $hasExplicitMultiRange) {
+                continue;
+            }
+
+            $targetIdx = null;
+            for ($p = $i - 1; $p >= 0; $p--) {
+                if (! isset($mergedIndices[$p]) && ($sets[$p]['part'] ?? '') === 'PART7' && count($sets[$p]['questions'] ?? []) <= 4) {
+                    $targetIdx = $p;
+                    break;
+                }
+                if (! isset($mergedIndices[$p]) && ($sets[$p]['part'] ?? '') === 'PART7') {
+                    break;
+                }
+            }
+
+            if ($targetIdx === null) {
+                for ($n = $i + 1; $n < $total; $n++) {
+                    if (! isset($mergedIndices[$n]) && ($sets[$n]['part'] ?? '') === 'PART7' && count($sets[$n]['questions'] ?? []) <= 4) {
+                        $targetIdx = $n;
+                        break;
+                    }
+                    if (! isset($mergedIndices[$n]) && ($sets[$n]['part'] ?? '') === 'PART7') {
+                        break;
+                    }
+                }
+            }
+
+            if ($targetIdx === null) {
+                continue;
+            }
+
+            $sets[$targetIdx]['questions'] = array_merge($sets[$targetIdx]['questions'], $set['questions']);
+            usort($sets[$targetIdx]['questions'], static fn (array $a, array $b): int => ((int) ($a['seq'] ?? 0)) <=> ((int) ($b['seq'] ?? 0)));
+
+            $existingStimulus = trim((string) ($sets[$targetIdx]['stimulus'] ?? ''));
+            $orphanStimulus = trim((string) ($set['stimulus'] ?? ''));
+            if ($orphanStimulus !== '' && ! str_contains($existingStimulus, $orphanStimulus)) {
+                $sets[$targetIdx]['stimulus'] = $existingStimulus === ''
+                    ? $orphanStimulus
+                    : $existingStimulus."\n\n".$orphanStimulus;
+            }
+
+            if (empty($sets[$targetIdx]['media_url']) && ! empty($set['media_url'])) {
+                $sets[$targetIdx]['media_url'] = $set['media_url'];
+            }
+
+            $firstSeq = (int) ($sets[$targetIdx]['questions'][0]['seq'] ?? 0);
+            $lastSeq = (int) ($sets[$targetIdx]['questions'][count($sets[$targetIdx]['questions']) - 1]['seq'] ?? $firstSeq);
+            if ($firstSeq > 0) {
+                $sets[$targetIdx]['group_key'] = "R_{$firstSeq}_{$lastSeq}";
+                $sets[$targetIdx]['title'] = "Questions {$firstSeq}-{$lastSeq}";
+            }
+
+            $mergedIndices[$i] = true;
+        }
+
+        $result = [];
+        foreach ($sets as $idx => $set) {
+            if (! isset($mergedIndices[$idx])) {
+                $result[] = $set;
+            }
+        }
+
+        return $result;
     }
 
     /**

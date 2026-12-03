@@ -48,6 +48,28 @@ class TextToSpeechService
             throw new \InvalidArgumentException('Nội dung văn bản để tạo audio không được rỗng.');
         }
 
+        // Ưu tiên gọi FastAPI AI Worker (/ai/tts -> edge-tts single/dialogue, lưu cache storage/app/public/tts_cache/{md5}.mp3)
+        $hasDialogueLabels = preg_match('/(?:^|\s)(?:W|M|M1|M2|W1|W2|Man|Woman|M\-[A-Za-z]+|W\-[A-Za-z]+)\s*:/u', $text) === 1;
+        $ttsMode = ($partNumber === 3 || $hasDialogueLabels) ? 'dialogue' : 'single';
+        $workerInputText = $ttsMode === 'dialogue' ? trim($text) : $cleanedText;
+        $voices = str_starts_with(strtolower($lang), 'en-gb')
+            ? ['female' => 'en-GB-SoniaNeural', 'male' => 'en-GB-RyanNeural']
+            : ['female' => 'en-US-JennyNeural', 'male' => 'en-US-GuyNeural'];
+
+        $workerTts = app(AiWorkerClientService::class)->synthesizeTts($workerInputText, $ttsMode, 1.0, $voices);
+        if ($workerTts !== null) {
+            $wordCount = str_word_count($cleanedText);
+
+            return [
+                'audio_url' => $workerTts['audio_url'],
+                'relative_path' => $workerTts['relative_path'],
+                'file_path' => $workerTts['file_path'],
+                'file_size' => $workerTts['file_size'],
+                'duration_estimate' => max(2, (int) round(($wordCount / 130) * 60)),
+                'cleaned_text' => $cleanedText,
+            ];
+        }
+
         // Tách văn bản dài thành các đoạn nhỏ dưới 180 ký tự để Google TTS không bị lỗi
         $chunks = $this->splitTextIntoChunks($cleanedText);
 

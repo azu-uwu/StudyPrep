@@ -18,28 +18,53 @@
     var activeElapsed = 0;
     var activeEstimatedDuration = 10;
     var activeCallbacks = {};
-    var cachedEnglishVoice = null;
+    var cachedVoicePair = null;
 
-    function selectBestEnglishVoice() {
+    function getEnglishVoices() {
         if (!('speechSynthesis' in global)) {
-            return null;
+            return [];
         }
         var voices = global.speechSynthesis.getVoices() || [];
-        if (!voices.length) {
+        return voices.filter(function (v) {
+            var lang = String(v.lang || '').toLowerCase();
+            return lang.indexOf('en-us') === 0 || lang.indexOf('en-gb') === 0 || lang.indexOf('en_') === 0 || lang === 'en';
+        });
+    }
+
+    function selectDualEnglishVoices() {
+        var enVoices = getEnglishVoices();
+        if (!enVoices.length) {
             return null;
         }
 
-        var preferredLangs = ['en-US', 'en-GB', 'en_US', 'en_GB', 'en'];
-        for (var i = 0; i < preferredLangs.length; i++) {
-            var target = preferredLangs[i].toLowerCase();
-            for (var j = 0; j < voices.length; j++) {
-                var vLang = String(voices[j].lang || '').toLowerCase();
-                if (vLang === target || vLang.indexOf(target) === 0) {
-                    return voices[j];
-                }
+        var femaleRegex = /\b(zira|samantha|jenny|aria|victoria|karen|susan|hazel|female|woman|google us english)\b/i;
+        var maleRegex = /\b(david|guy|daniel|mark|ryan|george|christopher|alex|male|man|google uk english male)\b/i;
+
+        var femaleVoice = null;
+        var maleVoice = null;
+
+        for (var i = 0; i < enVoices.length; i++) {
+            var name = String(enVoices[i].name || '');
+            if (!femaleVoice && femaleRegex.test(name)) {
+                femaleVoice = enVoices[i];
+            }
+            if (!maleVoice && maleRegex.test(name)) {
+                maleVoice = enVoices[i];
             }
         }
-        return null;
+
+        if (!femaleVoice) {
+            femaleVoice = enVoices[0];
+        }
+        if (!maleVoice) {
+            maleVoice = enVoices.find(function (v) { return v !== femaleVoice; }) || femaleVoice;
+        }
+
+        return {
+            female: femaleVoice,
+            male: maleVoice,
+            sameVoiceFallback: femaleVoice === maleVoice
+        };
     }
 
     function ensureVoicesReady(callback) {
@@ -47,19 +72,23 @@
             callback(null);
             return;
         }
-        var voice = cachedEnglishVoice || selectBestEnglishVoice();
-        if (voice) {
-            cachedEnglishVoice = voice;
-            callback(voice);
+        var pair = cachedVoicePair || selectDualEnglishVoices();
+        if (pair) {
+            cachedVoicePair = pair;
+            callback(pair);
             return;
         }
 
         var finished = false;
+        var retryCount = 0;
         var finishOnce = function () {
             if (finished) return;
-            finished = true;
-            cachedEnglishVoice = selectBestEnglishVoice();
-            callback(cachedEnglishVoice);
+            var resolved = selectDualEnglishVoices();
+            if (resolved || retryCount >= 3) {
+                finished = true;
+                cachedVoicePair = resolved;
+                callback(cachedVoicePair);
+            }
         };
 
         if (typeof global.speechSynthesis.onvoiceschanged !== 'undefined') {
@@ -72,33 +101,32 @@
             };
         }
 
-        // Timeout dự phòng nếu trình duyệt không kích hoạt onvoiceschanged
-        setTimeout(finishOnce, 250);
+        // Retry theo mốc ngắn để đảm bảo trình duyệt nạp đủ danh sách giọng en-US / en-GB
+        [150, 400, 800].forEach(function (delay) {
+            setTimeout(function () {
+                retryCount += 1;
+                finishOnce();
+            }, delay);
+        });
     }
 
-    function splitIntoSpeechChunks(rawText) {
-        var text = String(rawText || '')
-            .replace(/---[\s\S]*$/g, '')
-            .replace(/\[Dịch[^\]]*\][\s\S]*$/gi, '')
-            .replace(/\r\n|\r/g, '\n')
-            .replace(/\s+/g, ' ')
-            .trim();
+    function pushTextChunks(targetChunks, text, gender) {
+        var clean = String(text || '').replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        if (clean.length <= 160) {
+            targetChunks.push({ text: clean, gender: gender });
+            return;
+        }
 
-        if (!text) return [];
-        if (text.length <= 160) return [text];
-
-        var sentences = text.split(/(?<=[.?!;])\s+/);
-        var chunks = [];
+        var sentences = clean.split(/(?<=[.?!;])\s+/);
         var current = '';
-
         for (var i = 0; i < sentences.length; i++) {
             var s = sentences[i].trim();
             if (!s) continue;
-
             if ((current + ' ' + s).trim().length <= 160) {
                 current = (current + ' ' + s).trim();
             } else {
-                if (current) chunks.push(current);
+                if (current) targetChunks.push({ text: current, gender: gender });
                 if (s.length > 160) {
                     var words = s.split(' ');
                     var buf = '';
@@ -106,7 +134,7 @@
                         if ((buf + ' ' + words[w]).trim().length <= 160) {
                             buf = (buf + ' ' + words[w]).trim();
                         } else {
-                            if (buf) chunks.push(buf);
+                            if (buf) targetChunks.push({ text: buf, gender: gender });
                             buf = words[w];
                         }
                     }
@@ -116,7 +144,48 @@
                 }
             }
         }
-        if (current) chunks.push(current);
+        if (current) targetChunks.push({ text: current, gender: gender });
+    }
+
+    function splitIntoSpeechChunks(rawText) {
+        var text = String(rawText || '')
+            .replace(/---[\s\S]*$/g, '')
+            .replace(/\[Dịch[^\]]*\][\s\S]*$/gi, '')
+            .replace(/\r\n|\r/g, '\n')
+            .trim();
+
+        if (!text) return [];
+
+        // Tách lời thoại theo nhãn người nói Part 3/4 (W:, M:, M1:, M2:, W-Br:, M-Au:...) để đổi luân phiên Nữ / Nam
+        var speakerTokenRegex = /(?:^|\n|\s)((?:W|M|Woman|Man)(?:\d|\-[A-Za-z]+)?)\s*:\s*/g;
+        var matches = [];
+        var match;
+        while ((match = speakerTokenRegex.exec(text)) !== null) {
+            matches.push({
+                label: match[1],
+                start: match.index,
+                contentStart: match.index + match[0].length
+            });
+        }
+
+        var chunks = [];
+        if (matches.length >= 1) {
+            var preamble = text.slice(0, matches[0].start).trim();
+            if (preamble) {
+                pushTextChunks(chunks, preamble, 'female');
+            }
+            for (var i = 0; i < matches.length; i++) {
+                var endPos = (i + 1 < matches.length) ? matches[i + 1].start : text.length;
+                var turnText = text.slice(matches[i].contentStart, endPos).trim();
+                var lbl = matches[i].label.toUpperCase();
+                var gender = (lbl.indexOf('W') === 0) ? 'female' : 'male';
+                if (lbl === 'M2') gender = 'female'; // Nếu 2 nam nói chuyện, dùng giọng thứ 2 để phân biệt
+                pushTextChunks(chunks, turnText, gender);
+            }
+            return chunks;
+        }
+
+        pushTextChunks(chunks, text, 'female');
         return chunks;
     }
 
@@ -147,7 +216,7 @@
         }
     }
 
-    function speakNextChunk(voice) {
+    function speakNextChunk(voicePair) {
         if (!activeSpeaking || activePaused) return;
         if (activeChunkIndex >= activeChunks.length) {
             stopTimers();
@@ -158,22 +227,31 @@
             return;
         }
 
-        var chunkText = activeChunks[activeChunkIndex];
+        var chunkObj = activeChunks[activeChunkIndex];
+        var chunkText = typeof chunkObj === 'string' ? chunkObj : chunkObj.text;
+        var gender = (typeof chunkObj === 'object' && chunkObj.gender) ? chunkObj.gender : 'female';
+        var selectedVoice = (gender === 'male') ? (voicePair && voicePair.male) : (voicePair && voicePair.female);
+
         var utter = new SpeechSynthesisUtterance(chunkText);
-        utter.lang = (voice && voice.lang) ? voice.lang : 'en-US';
-        if (voice) utter.voice = voice;
+        utter.lang = (selectedVoice && selectedVoice.lang) ? selectedVoice.lang : 'en-US';
+        if (selectedVoice) utter.voice = selectedVoice;
         utter.rate = activeCallbacks.rate || 0.95;
+        if (voicePair && voicePair.sameVoiceFallback) {
+            utter.pitch = (gender === 'male') ? 0.88 : 1.12;
+        } else {
+            utter.pitch = (gender === 'male') ? 0.95 : 1.05;
+        }
 
         utter.onend = function () {
             if (!activeSpeaking || activePaused) return;
             activeChunkIndex += 1;
-            speakNextChunk(voice);
+            speakNextChunk(voicePair);
         };
 
         utter.onerror = function () {
             if (!activeSpeaking) return;
             activeChunkIndex += 1;
-            speakNextChunk(voice);
+            speakNextChunk(voicePair);
         };
 
         global.speechSynthesis.speak(utter);

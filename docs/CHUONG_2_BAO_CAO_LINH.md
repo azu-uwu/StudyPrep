@@ -80,6 +80,45 @@ Phân hệ Quản trị hệ thống cho phép quản trị viên giám sát v�
 
 ### 2.1.3. Biểu đồ ca sử dụng
 
+#### 2.1.3.3. Biểu đồ ca sử dụng quản lý tài khoản
+
+```mermaid
+flowchart LR
+    User(["Người dùng (Học viên / Quản trị viên)"])
+
+    subgraph AccountMod["Quản lý tài khoản"]
+        A1["Đăng ký / Đăng nhập / Đăng xuất"]
+        A2["Khôi phục mật khẩu (Quên mật khẩu)"]
+        A3["Xem thông tin hồ sơ cá nhân"]
+        A4["Cập nhật thông tin cá nhân"]
+        A5["Cập nhật ảnh đại diện"]
+        A6["Đổi mật khẩu"]
+        A7["Thiết lập mục tiêu học tập"]
+    end
+
+    User --> A1
+    User --> A2
+    User --> A3
+    User --> A4
+    User --> A5
+    User --> A6
+    User --> A7
+```
+
+**Bảng 2.0: Đặc tả ca sử dụng Quản lý tài khoản**
+
+| Thành phần | Nội dung đặc tả |
+| :--- | :--- |
+| **Tên ca sử dụng** | Quản lý tài khoản |
+| **Tác nhân chính / phụ** | Tác nhân chính: Người dùng (Học viên, Quản trị viên). Tác nhân phụ: Dịch vụ gửi email xác thực / khôi phục mật khẩu. |
+| **Mô tả tóm tắt** | Cho phép người dùng đăng ký, đăng nhập, khôi phục mật khẩu, xem và cập nhật thông tin hồ sơ cá nhân (họ tên, ngày sinh, số điện thoại, giới tính, thành phố), thay đổi ảnh đại diện, đổi mật khẩu và thiết lập mục tiêu điểm số / ngày thi TOEIC. |
+| **Điều kiện tiên quyết** | Đối với các thao tác hồ sơ, đổi mật khẩu và thiết lập mục tiêu: người dùng đã đăng nhập vào hệ thống bằng tài khoản hợp lệ. |
+| **Luồng sự kiện chính** | 1. Người dùng truy cập trang Hồ sơ cá nhân (`/ho-so`).<br>2. Hệ thống hiển thị thông tin tài khoản, ảnh đại diện, thống kê tiến độ và mục tiêu học tập hiện tại.<br>3. Người dùng chỉnh sửa thông tin cá nhân, tải lên ảnh đại diện mới, đổi mật khẩu hoặc cập nhật mục tiêu điểm số / ngày thi.<br>4. Hệ thống kiểm tra tính hợp lệ của dữ liệu (định dạng ảnh, mật khẩu hiện tại, ràng buộc giới hạn tốc độ đổi mật khẩu), lưu vào bảng `users` / `goals` và hiển thị thông báo thành công. |
+| **Luồng sự kiện thay thế / ngoại lệ** | - Mật khẩu hiện tại không đúng hoặc mật khẩu mới không khớp xác nhận: hệ thống từ chối cập nhật và báo lỗi chi tiết.<br>- Tệp ảnh đại diện sai định dạng hoặc vượt dung lượng cho phép: hệ thống hủy tải lên và cảnh báo.<br>- Gửi yêu cầu đổi mật khẩu liên tiếp vượt ngưỡng giới hạn (`throttle`): hệ thống tạm chặn để đảm bảo an toàn tài khoản. |
+| **Hậu điều kiện** | Thông tin hồ sơ, ảnh đại diện, mật khẩu hoặc mục tiêu học tập của người dùng được cập nhật đồng bộ trong cơ sở dữ liệu. |
+
+---
+
 #### 2.1.3.14. Biểu đồ ca sử dụng quản trị hệ thống
 
 ##### a. Biểu đồ ca sử dụng tổng quát phân hệ Quản trị hệ thống
