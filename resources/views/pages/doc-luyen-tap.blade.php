@@ -414,7 +414,6 @@
             grp.questions.forEach(q => {
                 const qRes = gState?.results ? gState.results.find(r => r.question_id === q.id) : null;
                 const isGroupCompleted = !!gState?.completed;
-                const isGroupRevealed = !!gState?.revealed && !isGroupCompleted;
                 const userPick = userAnswers[q.id];
 
                 questionsHtml += `
@@ -445,15 +444,8 @@
                             rowClass += ' is-correct-target';
                             badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
                         }
-                    } else if (isGroupRevealed && qRes) {
-                        if (letter === qRes.correct_answer) {
-                            rowClass += ' is-correct-target';
-                            badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
-                        } else if (letter === userPick) {
-                            rowClass += ' is-selected';
-                        }
                     } else {
-                        // Nhóm đang làm: Chỉ đánh dấu phương án đã chọn bằng màu tím chuẩn hệ thống (.is-selected)
+                        // Nhóm đang làm (kể cả khi đã bấm Giải thích): Chỉ đánh dấu phương án đã chọn bằng màu tím chuẩn hệ thống (.is-selected), không tô vào đáp án đúng
                         if (letter === userPick) {
                             rowClass += ' is-selected';
                         }
@@ -816,13 +808,6 @@
                     } else if (letter === qState.correctPick && !qState.isCorrect) {
                         rowClass += ' is-correct-target';
                         badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
-                    }
-                } else if (qState?.revealed) {
-                    if (letter === qState.correctPick) {
-                        rowClass += ' is-correct-target';
-                        badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
-                    } else if (letter === userAnswers[q.id]) {
-                        rowClass += ' is-selected';
                     }
                 } else if (letter === userAnswers[q.id]) {
                     rowClass += ' is-selected';

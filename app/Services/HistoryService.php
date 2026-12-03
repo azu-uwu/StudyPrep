@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\AttemptResponse;
 use App\Models\ExamSection;
 use App\Models\Question;
 use App\Models\TestAttempt;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class HistoryService
@@ -893,7 +895,7 @@ class HistoryService
             $direction = $sort === 'score_desc' ? 'desc' : 'asc';
             $query->leftJoin('score_result', 'attempts.attempt_id', '=', 'score_result.attempt_id')
                 ->select('attempts.*')
-                ->orderBy('score_result.total_score', $direction)
+                ->orderByRaw("COALESCE(score_result.writing_score, score_result.total_score, (SELECT MAX(ar.score) FROM attempt_response ar WHERE ar.attempt_id = attempts.attempt_id)) {$direction}")
                 ->orderBy('attempts.started_at', 'desc')
                 ->orderBy('attempts.attempt_id', 'desc');
         } else { // 'newest'
@@ -930,6 +932,12 @@ class HistoryService
 
         $sectionCode = $section?->code ? (string) $section->code : null;
         $skillCode = $skill?->code ? (string) $skill->code : null;
+        $sectionCodeUpper = strtoupper((string) ($sectionCode ?? ''));
+        $skillCodeUpper = strtoupper((string) ($skillCode ?? ''));
+        $isWritingPractice = ! $isExam && (
+            in_array($skillCodeUpper, ['WRT', 'WRITING', 'WRITE', 'WR'], true)
+            || str_starts_with($sectionCodeUpper, 'WRITING_')
+        );
 
         // Tên hiển thị & phân loại nhãn
         if ($isExam) {
@@ -937,6 +945,11 @@ class HistoryService
             $iconClass = 'ls-activity-icon--exam';
             $type = 'exam';
             $modeLabel = $attempt->session_type === TestAttempt::SESSION_TYPE_PARTIAL ? 'Luyện từng phần' : 'Full Test';
+        } elseif ($isWritingPractice) {
+            $title = $section?->name ?: ('Luyện tập '.($skill?->skill_name ?? 'Viết'));
+            $iconClass = 'ls-activity-icon--wrt';
+            $type = 'lesson';
+            $modeLabel = null;
         } else {
             $title = $section?->name ?: ('Luyện tập '.($skill?->skill_name ?? 'kỹ năng'));
             $partLower = strtolower($sectionCode ?? 'part5');
@@ -983,13 +996,19 @@ class HistoryService
 
         // Tỉ lệ đúng / Điểm số
         $accuracyPercent = ($hasMcq && $totalQuestions > 0) ? (int) round(($correctCount / $totalQuestions) * 100) : null;
+        $writingState = null;
 
         if ($isExam) {
             $scoreVal = $attempt->scoreResult?->total_score;
             $scoreText = $scoreVal !== null ? ((int) round((float) $scoreVal).' điểm') : 'Đang chấm';
             $scoreLabel = 'ĐIỂM SỐ';
             $submetaText = $totalQuestions > 0 ? "{$correctCount}/{$totalQuestions} câu đúng" : 'Đã hoàn thành';
-        } elseif ($skillCode === 'SPK' || $skillCode === 'WRT') {
+        } elseif ($isWritingPractice) {
+            $writingState = $this->resolveWritingEvaluationState($attempt, $firstResponse);
+            $scoreText = $writingState['score_text'];
+            $scoreLabel = 'KẾT QUẢ AI';
+            $submetaText = $writingState['submeta_text'];
+        } elseif ($skillCodeUpper === 'SPK') {
             $scoreVal = $attempt->scoreResult?->total_score;
             $scoreText = $scoreVal !== null ? (round((float) $scoreVal, 1).' đ') : 'Đang chấm';
             $scoreLabel = 'KẾT QUẢ AI';
@@ -1001,7 +1020,9 @@ class HistoryService
         }
 
         // So sánh với lần làm trước
-        $delta = $this->calculateComparisonDelta($attempt, $userId, $isExam, $sectionCode, $accuracyPercent);
+        $delta = $isWritingPractice
+            ? $this->calculateWritingComparisonDelta($attempt, $userId, $sectionCode, $writingState['score'] ?? null)
+            : $this->calculateComparisonDelta($attempt, $userId, $isExam, $sectionCode, $accuracyPercent);
 
         // Định dạng thời gian
         $startedAt = $attempt->started_at ?: Carbon::now();
@@ -1023,11 +1044,28 @@ class HistoryService
         $resultUrl = route('lich-su.show', $attempt->attempt_id);
         $retryUrl = route('lich-su.retry', $attempt->attempt_id);
 
+        $writingPopupPayload = null;
+        if ($isWritingPractice && $writingState !== null) {
+            $writingPopupPayload = [
+                'attempt_id' => (int) $attempt->attempt_id,
+                'status' => $writingState['status'],
+                'status_label' => $writingState['status_label'],
+                'score' => $writingState['score'],
+                'title' => $title,
+                'text_response' => (string) ($firstResponse?->text_response ?? ''),
+                'evaluation' => $writingState['evaluation'],
+                'error_message' => $writingState['error_message'],
+                'evaluate_url' => route('luyen-tap.viet.danh-gia', ['attempt' => $attempt->attempt_id]),
+                'result_url' => route('luyen-tap.viet.ket-qua', ['attempt' => $attempt->attempt_id, 'from' => 'history']),
+            ];
+        }
+
         return [
             'attempt_id' => (int) $attempt->attempt_id,
             'session_type' => (string) $attempt->session_type,
             'type' => $type,
             'is_exam' => $isExam,
+            'is_writing' => $isWritingPractice,
             'mode_label' => $modeLabel,
             'title' => $title,
             'part_code' => $sectionCode,
@@ -1040,6 +1078,10 @@ class HistoryService
             'score_text' => $scoreText,
             'score_label' => $scoreLabel,
             'submeta_text' => $submetaText,
+            'writing_status' => $writingState['status'] ?? null,
+            'writing_status_label' => $writingState['status_label'] ?? null,
+            'writing_status_badge_class' => $writingState['badge_class'] ?? null,
+            'writing_popup_payload' => $writingPopupPayload,
             'time_formatted' => $timeFormatted,
             'date_group_key' => $dateGroupKey,
             'date_group_label' => $dateGroupLabel,
@@ -1047,6 +1089,162 @@ class HistoryService
             'result_url' => $resultUrl,
             'retry_url' => $retryUrl,
         ];
+    }
+
+    /**
+     * Giải mã trạng thái chấm AI của một lượt luyện tập Writing từ Database.
+     *
+     * @return array{
+     *     status: string,
+     *     status_label: string,
+     *     badge_class: string,
+     *     score: ?int,
+     *     score_text: string,
+     *     submeta_text: string,
+     *     evaluation: ?array<string, mixed>,
+     *     error_message: ?string
+     * }
+     */
+    private function resolveWritingEvaluationState(TestAttempt $attempt, ?AttemptResponse $response): array
+    {
+        $feedbackRaw = $response?->feedback;
+        $decoded = is_string($feedbackRaw) && trim($feedbackRaw) !== '' ? json_decode($feedbackRaw, true) : null;
+        $source = is_array($decoded) ? ($decoded['source'] ?? null) : null;
+
+        $hasValidAiJson = is_array($decoded)
+            && $source === 'writing-ai'
+            && is_array($decoded['criteria'] ?? null);
+
+        $rawScore = $response?->score
+            ?? $attempt->scoreResult?->writing_score
+            ?? $attempt->scoreResult?->total_score;
+
+        if ($hasValidAiJson && $rawScore === null && isset($decoded['score'])) {
+            $rawScore = $decoded['score'];
+        }
+
+        if ($hasValidAiJson && $rawScore !== null) {
+            $intScore = (int) round((float) $rawScore);
+            $decoded['score'] = $intScore;
+            $decoded['corrections'] = is_array($decoded['corrections'] ?? null) ? array_values($decoded['corrections']) : [];
+
+            return [
+                'status' => 'graded',
+                'status_label' => 'Đã chấm',
+                'badge_class' => 'ls-badge-success',
+                'score' => $intScore,
+                'score_text' => "{$intScore}/100",
+                'submeta_text' => 'Đã chấm điểm hoàn tất',
+                'evaluation' => $decoded,
+                'error_message' => null,
+            ];
+        }
+
+        if ($source === 'writing-ai-error') {
+            $errorMessage = is_string($decoded['message'] ?? null) && trim($decoded['message']) !== ''
+                ? trim($decoded['message'])
+                : 'AI gặp lỗi khi chấm bài.';
+
+            return [
+                'status' => 'failed',
+                'status_label' => 'Chấm điểm thất bại',
+                'badge_class' => 'ls-badge-wrong',
+                'score' => null,
+                'score_text' => 'Chờ chấm lại',
+                'submeta_text' => $errorMessage,
+                'evaluation' => null,
+                'error_message' => $errorMessage,
+            ];
+        }
+
+        if ($rawScore !== null && $source !== 'writing-ai-status') {
+            $intScore = (int) round((float) $rawScore);
+
+            return [
+                'status' => 'graded',
+                'status_label' => 'Đã chấm',
+                'badge_class' => 'ls-badge-success',
+                'score' => $intScore,
+                'score_text' => "{$intScore}/100",
+                'submeta_text' => 'Đã chấm điểm hoàn tất',
+                'evaluation' => null,
+                'error_message' => is_string($feedbackRaw) && ! is_array($decoded) && trim($feedbackRaw) !== ''
+                    ? trim($feedbackRaw)
+                    : null,
+            ];
+        }
+
+        if (Cache::store('file')->get('danh-gia-viet:grading:'.$attempt->attempt_id)
+            || ($source === 'writing-ai-status' && ($decoded['status'] ?? null) === 'grading')) {
+            return [
+                'status' => 'grading',
+                'status_label' => 'Đang chấm',
+                'badge_class' => 'ls-badge-mode',
+                'score' => null,
+                'score_text' => 'Đang chấm',
+                'submeta_text' => 'AI đang xử lý chấm bài',
+                'evaluation' => null,
+                'error_message' => null,
+            ];
+        }
+
+        return [
+            'status' => 'pending',
+            'status_label' => 'Chờ chấm',
+            'badge_class' => 'ls-badge-mode',
+            'score' => null,
+            'score_text' => 'Đang chấm',
+            'submeta_text' => 'Đang chờ AI chấm điểm',
+            'evaluation' => null,
+            'error_message' => null,
+        ];
+    }
+
+    /**
+     * So sánh điểm AI Writing hiện tại với lần chấm hợp lệ gần nhất trước đó của cùng Part.
+     *
+     * @return array{type: string, text: string, class: string}
+     */
+    private function calculateWritingComparisonDelta(
+        TestAttempt $attempt,
+        int $userId,
+        ?string $sectionCode,
+        ?int $currentScore
+    ): array {
+        if (! $sectionCode || $currentScore === null) {
+            return ['type' => 'neutral', 'text' => '• Lần đầu', 'class' => 'ls-delta--neutral'];
+        }
+
+        $previousAttempts = TestAttempt::query()
+            ->where('user_id', $userId)
+            ->where('attempt_id', '<', $attempt->attempt_id)
+            ->whereIn('status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
+            ->where('session_type', TestAttempt::SESSION_TYPE_PRACTICE)
+            ->whereHas('attemptResponses.question.section', function ($s) use ($sectionCode): void {
+                $s->where('code', $sectionCode);
+            })
+            ->with(['scoreResult', 'attemptResponses'])
+            ->orderBy('started_at', 'desc')
+            ->orderBy('attempt_id', 'desc')
+            ->limit(10)
+            ->get();
+
+        foreach ($previousAttempts as $prev) {
+            $prevState = $this->resolveWritingEvaluationState($prev, $prev->attemptResponses->first());
+            if ($prevState['status'] === 'graded' && $prevState['score'] !== null) {
+                $diff = $currentScore - $prevState['score'];
+                if ($diff > 0) {
+                    return ['type' => 'positive', 'text' => "+{$diff} điểm so với lần trước", 'class' => 'ls-delta--positive'];
+                }
+                if ($diff < 0) {
+                    return ['type' => 'negative', 'text' => "{$diff} điểm so với lần trước", 'class' => 'ls-delta--negative'];
+                }
+
+                return ['type' => 'neutral', 'text' => '0 điểm so với lần trước', 'class' => 'ls-delta--neutral'];
+            }
+        }
+
+        return ['type' => 'neutral', 'text' => '• Lần đầu', 'class' => 'ls-delta--neutral'];
     }
 
     /**

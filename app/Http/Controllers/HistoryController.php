@@ -7,6 +7,7 @@ use App\Services\HistoryService;
 use App\Services\PracticeAttemptService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class HistoryController extends Controller
@@ -136,8 +137,13 @@ class HistoryController extends Controller
             return redirect()->route('thi-thu.ket-qua', ['attemptId' => $attemptId]);
         }
 
-        $firstQuestion = $attempt->attemptResponses->first()?->question;
-        $skillCode = $firstQuestion?->section?->skill?->code ?? 'RC';
+        $firstQuestion = $attempt->attemptResponses->sortBy('sequence_no')->first()?->question;
+        $sectionCode = strtoupper((string) ($firstQuestion?->section?->code ?? ''));
+        $skillCode = strtoupper((string) ($firstQuestion?->section?->skill?->code ?? 'RC'));
+
+        if ($this->isWritingAttempt($skillCode, $sectionCode)) {
+            return redirect()->route('luyen-tap.viet.ket-qua', ['attempt' => $attemptId, 'from' => 'history']);
+        }
 
         if ($skillCode === 'LC') {
             return redirect()->route('luyen-tap.nghe.ket-qua', ['attempt_id' => $attemptId, 'from' => 'history']);
@@ -183,9 +189,38 @@ class HistoryController extends Controller
             ]);
         }
 
-        $firstQuestion = $attempt->attemptResponses->first()?->question;
-        $sectionCode = $firstQuestion?->section?->code ?? 'PART5';
-        $skillCode = $firstQuestion?->section?->skill?->code ?? 'RC';
+        $firstQuestion = $attempt->attemptResponses->sortBy('sequence_no')->first()?->question;
+        $sectionCode = strtoupper((string) ($firstQuestion?->section?->code ?? 'PART5'));
+        $skillCode = strtoupper((string) ($firstQuestion?->section?->skill?->code ?? 'RC'));
+
+        if ($this->isWritingAttempt($skillCode, $sectionCode)) {
+            $questionId = (int) ($firstQuestion?->question_id ?? 0);
+            if ($questionId <= 0) {
+                return redirect()->route('lich-su')
+                    ->with('practice_error', 'Không tìm thấy câu hỏi Writing để ôn tập lại.');
+            }
+
+            // Tạo lượt làm bài độc lập mới cho đúng question_id cũ, không ghi đè dữ liệu cũ.
+            $newAttemptId = DB::transaction(function () use ($userId, $questionId): int {
+                $newId = DB::table('attempts')->insertGetId([
+                    'user_id' => $userId,
+                    'test_form_id' => null,
+                    'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+                    'started_at' => now(),
+                    'status' => TestAttempt::STATUS_IN_PROGRESS,
+                ], 'attempt_id');
+
+                DB::table('attempt_response')->insert([
+                    'attempt_id' => $newId,
+                    'question_id' => $questionId,
+                    'sequence_no' => 1,
+                ]);
+
+                return (int) $newId;
+            });
+
+            return redirect()->route('luyen-tap.viet.lam-bai', ['attempt' => $newAttemptId]);
+        }
 
         if ($skillCode === 'RC' || in_array($sectionCode, ['PART5', 'PART6', 'PART7'], true)) {
             $part = match ($sectionCode) {
@@ -206,5 +241,11 @@ class HistoryController extends Controller
 
         return redirect()->route('lich-su')
             ->with('practice_error', 'Chức năng ôn lại cho phần này chưa được hỗ trợ.');
+    }
+
+    private function isWritingAttempt(string $skillCode, string $sectionCode): bool
+    {
+        return in_array($skillCode, ['WRT', 'WRITING', 'WRITE', 'WR'], true)
+            || str_starts_with($sectionCode, 'WRITING_');
     }
 }

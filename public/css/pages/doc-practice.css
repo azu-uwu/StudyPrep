@@ -764,7 +764,7 @@
     font-weight: 700;
 }
 
-/* Đáp án đúng mục tiêu: Tô xanh khi người dùng chọn sai hoặc khi bấm nút Giải thích trước khi trả lời */
+/* Đáp án đúng mục tiêu: Tô xanh khi người dùng chọn sai */
 .sp-vp-opt-row.is-correct-target {
     border-color: #22C55E !important;
     background: #F0FDF4 !important;

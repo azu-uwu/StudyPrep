@@ -301,6 +301,11 @@
                                         <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
                                         <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
                                     </svg>
+                                @elseif (! empty($item['is_writing']))
+                                    {{-- Icon Luyện viết (Writing) --}}
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z"></path>
+                                    </svg>
                                 @else
                                     {{-- Icon Part 5 (Hoàn thành câu / Mặc định) --}}
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -315,6 +320,9 @@
                                     <h3 class="ls-activity-title">{{ $item['title'] }}</h3>
                                     @if (! empty($item['mode_label']))
                                         <span class="ls-badge-mode">{{ $item['mode_label'] }}</span>
+                                    @endif
+                                    @if (! empty($item['writing_status_label']))
+                                        <span class="{{ $item['writing_status_badge_class'] }}" data-writing-status-badge>{{ $item['writing_status_label'] }}</span>
                                     @endif
                                     @if ($item['incorrect_count'] > 0)
                                         <span class="ls-badge-wrong">{{ $item['incorrect_count'] }} câu sai</span>
@@ -334,9 +342,23 @@
                                 <span class="ls-rate-value">{{ $item['score_text'] }}</span>
                             </div>
                             <div class="ls-action-buttons">
-                                <x-button variant="neutral" size="small" href="{{ $item['result_url'] }}">
-                                    Xem kết quả
-                                </x-button>
+                                @if (! empty($item['is_writing']) && ! empty($item['writing_popup_payload']))
+                                    <x-button
+                                        variant="neutral"
+                                        size="small"
+                                        type="button"
+                                        data-writing-result-trigger="{{ $item['attempt_id'] }}"
+                                        data-writing-status="{{ $item['writing_status'] }}"
+                                        aria-haspopup="dialog"
+                                    >
+                                        Xem kết quả
+                                    </x-button>
+                                    <script type="application/json" data-writing-eval-payload="{{ $item['attempt_id'] }}">@json($item['writing_popup_payload'])</script>
+                                @else
+                                    <x-button variant="neutral" size="small" href="{{ $item['result_url'] }}">
+                                        Xem kết quả
+                                    </x-button>
+                                @endif
                                 <x-button variant="primary" size="small" href="{{ $item['retry_url'] }}">
                                     Ôn lại
                                 </x-button>
@@ -349,6 +371,8 @@
     @endif
 
 </div>
+
+<x-writing-ai-evaluation-dialog />
 
 {{-- ===== PHÂN TRANG (PAGINATION) ===== --}}
 @if ($paginator->hasPages())

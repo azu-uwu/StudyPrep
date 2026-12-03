@@ -59,20 +59,4 @@
     @endforelse
 </section>
 
-<dialog class="viet-evaluation" aria-labelledby="viet-evaluation-title" data-viet-dialog>
-    <header class="viet-evaluation__header">
-        <h2 id="viet-evaluation-title">Kết quả đánh giá AI</h2>
-
-        <form method="dialog">
-            <button class="viet-history__button" type="submit">Đóng</button>
-        </form>
-    </header>
-
-    <div class="viet-evaluation__body" data-viet-evaluation-content aria-live="polite"></div>
-</dialog>
-
-@once
-    @push('scripts')
-        <script src="{{ asset('js/danh-gia-viet.js') }}" defer></script>
-    @endpush
-@endonce
+<x-writing-ai-evaluation-dialog />

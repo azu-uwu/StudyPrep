@@ -10,6 +10,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -21,16 +22,19 @@ class WritingPracticeController extends Controller
     private const TASKS = [
         'mo-ta-hinh' => [
             'code' => 'WRITING_PART1',
+            'aliases' => ['WRITING_PART1', 'WRITING_T1'],
             'title' => 'Viết câu theo hình',
             'description' => 'Quan sát ảnh và viết một câu tiếng Anh dùng cả hai từ hoặc cụm từ cho sẵn.',
         ],
         'tra-loi-email' => [
             'code' => 'WRITING_PART2',
+            'aliases' => ['WRITING_PART2', 'WRITING_T2'],
             'title' => 'Trả lời email',
             'description' => 'Đọc email gốc và viết phản hồi đáp ứng các yêu cầu trong đề.',
         ],
         'bai-luan' => [
             'code' => 'WRITING_PART3',
+            'aliases' => ['WRITING_PART3', 'WRITING_T3'],
             'title' => 'Viết bài luận',
             'description' => 'Nêu quan điểm và dùng lý do hoặc ví dụ để giải thích.',
         ],
@@ -95,8 +99,7 @@ class WritingPracticeController extends Controller
 
         if (isset($input['cau'])) {
             $selectedQuestion = $questions->first(
-                fn (object $question): bool =>
-                    (int) $question->question_id === (int) $input['cau']
+                fn (object $question): bool => (int) $question->question_id === (int) $input['cau']
             );
 
             abort_if($selectedQuestion === null, 404);
@@ -247,7 +250,15 @@ class WritingPracticeController extends Controller
 
         abort_unless($item->status === TestAttempt::STATUS_COMPLETED, 404);
 
-        return view('pages.viet-ket-qua', ['item' => $item]);
+        $evaluation = $this->storedEvaluation($item);
+        $evaluationState = $this->resolveEvaluationState($attempt, $item, $evaluation);
+
+        return view('pages.viet-ket-qua', [
+            'item' => $item,
+            'evaluation' => $evaluation,
+            'evaluationStatus' => $evaluationState['status'],
+            'errorMessage' => $evaluationState['error_message'],
+        ]);
     }
 
     public function evaluate(Request $request, int $attempt, DanhGiaBaiViet $grader): JsonResponse
@@ -257,6 +268,8 @@ class WritingPracticeController extends Controller
 
         $saved = $this->storedEvaluation($item);
         if ($saved !== null) {
+            $this->syncScoreResultIfMissing($attempt, (float) $saved['score']);
+
             return response()->json($saved);
         }
 
@@ -269,22 +282,32 @@ class WritingPracticeController extends Controller
             $item = $this->loadAttempt($request, $attempt);
             $saved = $this->storedEvaluation($item);
             if ($saved !== null) {
+                $this->syncScoreResultIfMissing($attempt, (float) $saved['score']);
+
                 return response()->json($saved);
             }
 
+            $this->markGradingStarted($attempt, $item);
+
             $analysis = $grader->evaluate($item);
-            $updated = DB::table('attempt_response')->where('response_id', $item->response_id)->update([
-                'score' => $analysis['score'],
-                'feedback' => json_encode($analysis, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-            ]);
-            abort_if($updated === 0, 404);
+            $this->saveEvaluationSuccess($attempt, (int) $item->response_id, $analysis);
 
             return response()->json($analysis);
         } catch (ConnectionException) {
-            return response()->json(['message' => 'Chưa kết nối được tới AI. Bạn hãy thử lại.'], 502);
+            $message = 'Chưa kết nối được tới AI. Bạn hãy thử lại.';
+            $this->saveEvaluationFailure($item, $message);
+
+            return response()->json(['message' => $message], 502);
         } catch (LoiDanhGiaBaiViet $error) {
+            $this->saveEvaluationFailure($item, $error->getMessage());
+
             return response()->json(['message' => $error->getMessage()], 502);
+        } catch (\Throwable $error) {
+            $this->saveEvaluationFailure($item, 'AI gặp lỗi khi chấm bài. Bạn hãy thử lại.');
+
+            throw $error;
         } finally {
+            Cache::store('file')->forget('danh-gia-viet:grading:'.$attempt);
             $lock->release();
         }
     }
@@ -304,6 +327,7 @@ class WritingPracticeController extends Controller
             (clone $responses)->where('response_id', $item->response_id)->delete();
 
             if (! $responses->exists()) {
+                DB::table('score_result')->where('attempt_id', $attempt)->delete();
                 DB::table('attempts')->where('attempt_id', $attempt)->delete();
             }
 
@@ -331,7 +355,7 @@ class WritingPracticeController extends Controller
             ->where('a.status', TestAttempt::STATUS_COMPLETED)->whereNotNull('r.submitted_at');
     }
 
-    private function questionHistory(Builder $completed, int $questionId): \Illuminate\Support\Collection
+    private function questionHistory(Builder $completed, int $questionId): Collection
     {
         return $completed->where('r.question_id', $questionId)
             ->orderByDesc('r.submitted_at')->orderByDesc('a.attempt_id')
@@ -342,7 +366,133 @@ class WritingPracticeController extends Controller
     {
         $analysis = json_decode((string) $item->feedback, true);
 
-        return $item->score !== null && ($analysis['source'] ?? null) === 'writing-ai' ? $analysis : null;
+        if (! is_array($analysis) || ($analysis['source'] ?? null) !== 'writing-ai') {
+            return null;
+        }
+
+        if ($item->score === null && isset($analysis['score'])) {
+            $analysis['score'] = (int) round((float) $analysis['score']);
+        }
+
+        return $item->score !== null ? $analysis : null;
+    }
+
+    /**
+     * @return array{status: string, error_message: ?string}
+     */
+    private function resolveEvaluationState(int $attemptId, object $item, ?array $evaluation): array
+    {
+        if ($evaluation !== null) {
+            return [
+                'status' => 'graded',
+                'error_message' => null,
+            ];
+        }
+
+        $decoded = json_decode((string) $item->feedback, true);
+
+        if (is_array($decoded) && ($decoded['source'] ?? null) === 'writing-ai-error') {
+            return [
+                'status' => 'failed',
+                'error_message' => is_string($decoded['message'] ?? null) && $decoded['message'] !== ''
+                    ? $decoded['message']
+                    : 'Chấm điểm AI thất bại. Bạn hãy thử lại.',
+            ];
+        }
+
+        if (Cache::store('file')->get('danh-gia-viet:grading:'.$attemptId)
+            || (is_array($decoded) && ($decoded['source'] ?? null) === 'writing-ai-status' && ($decoded['status'] ?? null) === 'grading')) {
+            return [
+                'status' => 'grading',
+                'error_message' => null,
+            ];
+        }
+
+        return [
+            'status' => 'pending',
+            'error_message' => null,
+        ];
+    }
+
+    private function markGradingStarted(int $attemptId, object $item): void
+    {
+        if ($item->score !== null) {
+            return;
+        }
+
+        Cache::store('file')->put('danh-gia-viet:grading:'.$attemptId, true, 120);
+
+        DB::table('attempt_response')
+            ->where('response_id', $item->response_id)
+            ->whereNull('score')
+            ->update([
+                'feedback' => json_encode([
+                    'source' => 'writing-ai-status',
+                    'status' => 'grading',
+                    'started_at' => now()->toIso8601String(),
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]);
+    }
+
+    private function saveEvaluationSuccess(int $attemptId, int $responseId, array $analysis): void
+    {
+        $encoded = json_encode($analysis, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $score = (float) $analysis['score'];
+
+        DB::transaction(function () use ($attemptId, $responseId, $score, $encoded): void {
+            $updated = DB::table('attempt_response')
+                ->where('response_id', $responseId)
+                ->update([
+                    'score' => $score,
+                    'feedback' => $encoded,
+                ]);
+            abort_if($updated === 0, 404);
+
+            DB::table('score_result')->updateOrInsert(
+                ['attempt_id' => $attemptId],
+                [
+                    'writing_score' => $score,
+                    'total_score' => $score,
+                    'graded_at' => now(),
+                ]
+            );
+        });
+    }
+
+    private function saveEvaluationFailure(object $item, string $message): void
+    {
+        // Tuyệt đối không ghi đè kết quả AI hợp lệ hoặc ghi 0 điểm khi AI gặp lỗi
+        DB::table('attempt_response')
+            ->where('response_id', $item->response_id)
+            ->whereNull('score')
+            ->update([
+                'feedback' => json_encode([
+                    'source' => 'writing-ai-error',
+                    'status' => 'failed',
+                    'message' => $message,
+                    'failed_at' => now()->toIso8601String(),
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]);
+    }
+
+    private function syncScoreResultIfMissing(int $attemptId, float $score): void
+    {
+        $existing = DB::table('score_result')
+            ->where('attempt_id', $attemptId)
+            ->first(['result_id', 'writing_score', 'total_score']);
+
+        if ($existing !== null && $existing->writing_score !== null && $existing->total_score !== null) {
+            return;
+        }
+
+        DB::table('score_result')->updateOrInsert(
+            ['attempt_id' => $attemptId],
+            [
+                'writing_score' => $score,
+                'total_score' => $score,
+                'graded_at' => now(),
+            ]
+        );
     }
 
     private function questionBank(string $type, ?int $sectionId): Builder
@@ -365,11 +515,11 @@ class WritingPracticeController extends Controller
     {
         $skill = DB::table('skills')
             ->where(function (Builder $query): void {
-                $query->whereRaw("UPPER(code) IN ('WRITING', 'WRITE', 'W', 'WC', 'WR')")
+                $query->whereRaw("UPPER(code) IN ('WRT', 'WRITING', 'WRITE', 'W', 'WC', 'WR')")
                     ->orWhere('skill_name', 'like', '%viết%')
                     ->orWhere('skill_name', 'like', 'Writing%');
             })
-            ->orderByRaw("CASE WHEN UPPER(code) = 'WRITING' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN UPPER(code) IN ('WRT', 'WRITING') THEN 0 ELSE 1 END")
             ->orderBy('skill_id')
             ->value('skill_id');
 
@@ -395,8 +545,11 @@ class WritingPracticeController extends Controller
         $ids = [];
 
         foreach (self::TASKS as $type => $task) {
-            if ($idsByCode->has($task['code'])) {
-                $ids[$type] = $idsByCode->get($task['code']);
+            foreach ($task['aliases'] as $alias) {
+                if ($idsByCode->has($alias)) {
+                    $ids[$type] = $idsByCode->get($alias);
+                    break;
+                }
             }
         }
 
