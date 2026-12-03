@@ -76,11 +76,15 @@ class QuestionSet extends Model
         }
 
         $clean = ltrim($raw, '/');
-        if (! str_starts_with($clean, 'storage/')) {
-            $clean = 'storage/'.$clean;
+        if (str_starts_with($clean, 'storage/')) {
+            return asset($clean);
         }
 
-        return asset($clean);
+        if (str_starts_with($clean, 'images/') || is_file(public_path($clean))) {
+            return asset($clean);
+        }
+
+        return asset('storage/'.$clean);
     }
 
     public function questions(): HasMany

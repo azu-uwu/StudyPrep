@@ -348,13 +348,7 @@ class SpeakingPracticeController extends Controller
 
             if ($qList->isNotEmpty()) {
                 foreach ($qList as $pIdx => $q) {
-                    $imgUrl = null;
-                    if ($q->questionSet) {
-                        $media = $q->questionSet->media_url ?? null;
-                        if ($media) {
-                            $imgUrl = str_starts_with($media, 'http') ? $media : asset($media);
-                        }
-                    }
+                    $imgUrl = $q->questionSet?->resolved_media_url;
 
                     $dataset[] = [
                         'id' => $q->question_id,
@@ -534,11 +528,16 @@ class SpeakingPracticeController extends Controller
             'audio' => 'nullable|file|max:20480', // tối đa 20MB, chấp nhận các định dạng audio từ MediaRecorder (webm, wav, ogg, mp3, v.v.)
             'transcription' => 'nullable|string|max:2000',
             'type' => 'nullable|string|in:sentence,passage',
+            'part' => 'nullable|integer|min:1|max:5',
             'target_text' => 'nullable|string|max:3000',
+            'duration_seconds' => 'nullable|numeric|min:0|max:300',
+            'speech_seconds' => 'nullable|numeric|min:0|max:300',
+            'peak_volume' => 'nullable|numeric|min:0|max:1',
+            'has_speech' => 'nullable|boolean',
         ]);
 
         $questionId = (int) $request->input('question_id');
-        $question = Question::query()->find($questionId);
+        $question = Question::query()->with(['section', 'questionSet'])->find($questionId);
 
         if (! $question) {
             return response()->json([
@@ -547,101 +546,165 @@ class SpeakingPracticeController extends Controller
             ], 404);
         }
 
+        $part = (int) $request->input('part', 0);
+        if ($part < 1 || $part > 5) {
+            $secCode = strtoupper((string) ($question->section?->code ?? ''));
+            $part = match ($secCode) {
+                'SPK_T2' => 2,
+                'SPK_T3' => 3,
+                'SPK_T4' => 4,
+                'SPK_T5' => 5,
+                default => 1,
+            };
+        }
+
         $targetText = trim((string) $question->content);
         if ($request->filled('target_text')) {
             $targetText = trim((string) $request->input('target_text'));
         }
         $clientTranscript = trim((string) $request->input('transcription', ''));
+        $durationSeconds = max(0.0, (float) $request->input('duration_seconds', 0));
+        $speechSeconds = $request->has('speech_seconds') ? max(0.0, (float) $request->input('speech_seconds', 0)) : null;
+        $peakVolume = $request->has('peak_volume') ? max(0.0, (float) $request->input('peak_volume', 0)) : null;
+        $hasSpeechInput = $request->has('has_speech') ? filter_var($request->input('has_speech'), FILTER_VALIDATE_BOOLEAN) : null;
 
         // 1. Lưu file âm thanh vào public storage nếu có
         $audioUrl = null;
         $audioBase64 = null;
+        $audioSizeBytes = 0;
         $mimeType = 'audio/webm';
 
         if ($request->hasFile('audio')) {
             $file = $request->file('audio');
             $mimeType = $file->getMimeType() ?: 'audio/webm';
+            $audioSizeBytes = (int) $file->getSize();
             $path = $file->store('speaking_records', 'public');
             $audioUrl = Storage::url($path);
             $audioBase64 = base64_encode(file_get_contents($file->getRealPath()));
         }
 
-        // 2. Xây dựng prompt gửi tới Gemini AI
-        $systemInstruction = 'Bạn là một giám khảo chuyên gia chấm thi TOEIC Speaking quốc tế của ETS. '.
-            'Nhiệm vụ của bạn là đánh giá kỹ năng phát âm của thí sinh trong phần Read a Text Aloud. '.
-            'Bạn phải đánh giá dựa trên: '.
-            '1. Pronunciation (Phát âm chuẩn từng nguyên âm, phụ âm, âm cuối, nối âm). '.
-            '2. Fluency (Độ trôi chảy, nhịp điệu, ngắt nghỉ đúng cụm nghĩa). '.
-            '3. Accuracy (Độ chính xác từ vựng so với văn bản gốc). '.
-            'Điểm tổng thang điểm TOEIC Speaking: 0 - 200 điểm. '.
-            'Phản hồi BẮT BUỘC trả về đúng định dạng JSON chuẩn.';
+        // Chốt chặn chống chấm điểm ảo khi bản ghi âm im lặng / không nói gì
+        $isConfirmedSilence = $clientTranscript === '' && (
+            $hasSpeechInput === false
+            || ($speechSeconds !== null && $speechSeconds < 0.35)
+            || ($peakVolume !== null && $peakVolume < 0.012)
+            || ($audioBase64 === null && $clientTranscript === '')
+        );
 
-        $userPrompt = "Văn bản mẫu cần đọc (Reference Text):\n\"{$targetText}\"\n\n";
-
-        if (! empty($clientTranscript)) {
-            $userPrompt .= "Văn bản nhận dạng từ giọng nói (Recognized Speech):\n\"{$clientTranscript}\"\n\n";
-        }
-
-        $userPrompt .= "Hãy phân tích chi tiết và trả về JSON duy nhất theo schema sau (không thêm văn bản ngoài JSON):\n".
-            "{\n".
-            '  "overall_score": (số nguyên từ 0 đến 200 theo thang TOEIC Speaking),\n'.
-            '  "pronunciation_score": (số nguyên từ 0 đến 100),\n'.
-            '  "fluency_score": (số nguyên từ 0 đến 100),\n'.
-            '  "accuracy_score": (số nguyên từ 0 đến 100),\n'.
-            '  "transcription": (văn bản mà người nói đã phát âm được),\n'.
-            '  "feedback": (nhận xét chi tiết bằng tiếng Việt về điểm tốt, các âm đọc sai hoặc chưa rõ, cách nối âm),\n'.
-            '  "tips": (gợi ý cụ thể bằng tiếng Việt để nâng band điểm trong kỳ thi TOEIC Speaking thật)\n'.
-            '}';
-
-        // Chuẩn bị payload gửi Gemini
-        $contents = [];
-        $parts = [];
-
-        if ($audioBase64 !== null) {
-            $parts[] = [
-                'inline_data' => [
-                    'mime_type' => $mimeType,
-                    'data' => $audioBase64,
-                ],
-            ];
-        }
-
-        $parts[] = [
-            'text' => $userPrompt,
-        ];
-
-        $contents[] = [
-            'role' => 'user',
-            'parts' => $parts,
-        ];
-
-        // 3. Gọi Gemini API
         $evaluation = null;
 
-        try {
-            $geminiResponse = $geminiService->sendGenerateContent(
-                contents: $contents,
-                systemInstruction: $systemInstruction,
-                generationConfig: [
-                    'temperature' => 0.2,
-                    'response_mime_type' => 'application/json',
-                ]
-            );
+        if ($isConfirmedSilence) {
+            $evaluation = $this->buildNoSpeechEvaluation($durationSeconds, $speechSeconds ?? 0.0, $peakVolume ?? 0.0);
+        } else {
+            // 2. Xây dựng prompt chuẩn ETS và nghiêm khắc theo từng Part gửi tới Gemini AI
+            $partRubric = match ($part) {
+                2 => 'Part 2 - Describe a Picture (Mô tả tranh): Đánh giá khả năng mô tả bối cảnh, người, hành động, vị trí đồ vật rõ ràng, đúng ngữ pháp và từ vựng phù hợp (KHÔNG yêu cầu đọc lại câu đề bài).',
+                3 => 'Part 3 - Respond to Questions (Trả lời câu hỏi): Đánh giá khả năng trả lời trực tiếp, đúng trọng tâm câu hỏi, phát âm rõ và câu hoàn chỉnh.',
+                4 => 'Part 4 - Respond to Questions Using Information Provided (Trả lời dựa vào thông tin cho sẵn): Đánh giá độ chính xác thông tin, khả năng diễn đạt rõ ràng và ngữ pháp.',
+                5 => 'Part 5 - Express an Opinion (Trình bày quan điểm): Đánh giá lập luận rõ ràng, lý do/ví dụ thuyết phục, mạch lạc, từ vựng và phát âm.',
+                default => 'Part 1 - Read a Text Aloud (Đọc to đoạn văn): Đối chiếu sát từng từ trong audio với văn bản gốc (Reference Text), chấm phát âm, trọng âm, âm cuối, ngữ điệu và độ chính xác từ vựng.',
+            };
 
-            if (! empty($geminiResponse['success']) && ! empty($geminiResponse['text'])) {
-                $rawText = trim($geminiResponse['text']);
-                // Xóa markdown code block nếu có
-                $rawText = preg_replace('/^```(?:json)?\s*/i', '', $rawText);
-                $rawText = preg_replace('/\s*```$/', '', $rawText);
-                $evaluation = json_decode(trim($rawText), true);
+            $systemInstruction = 'Bạn là giám khảo chấm thi TOEIC Speaking quốc tế của ETS có tiêu chuẩn RẤT NGHIÊM KHẮC và KHÁCH QUAN. '.
+                "Nhiệm vụ hiện tại: {$partRubric} ".
+                'QUY TẮC CHỐNG CHẤM ĐIỂM ẢO (BẮT BUỘC TUÂN THỦ): '.
+                '1. Nghe thật kỹ tệp âm thanh đính kèm. Nếu tệp âm thanh im lặng, chỉ có tiếng ồn nền, tiếng thở/tạp âm, không có tiếng người nói tiếng Anh rõ ràng, hoặc thí sinh nói dưới 2 từ có nghĩa -> BẮT BUỘC chấm overall_score = 0, pronunciation_score = 0, fluency_score = 0, accuracy_score = 0 và transcription = "". '.
+                '2. TUYỆT ĐỐI KHÔNG tự bịa transcription từ đề mẫu khi thí sinh không đọc. Chỉ ghi đúng những gì thí sinh THỰC SỰ nói ra. '.
+                '3. Nếu thí sinh đọc sai nhiều, bỏ sót nhiều từ, ngập ngừng dài hoặc nói tiếng Việt -> trừ điểm mạnh đúng thực tế. '.
+                '4. Khung điểm TOEIC Speaking (0-200): 0 (im lặng/không nói tiếng Anh), 10-50 (rất yếu, nói vài từ rời rạc hoặc sai hầu hết), 55-95 (yếu/dưới trung bình), 100-135 (trung bình khá), 140-170 (tốt), 175-200 (rất xuất sắc gần như bản xứ). '.
+                'Phản hồi BẮT BUỘC trả về duy nhất JSON hợp lệ theo schema.';
+
+            $userPrompt = "Dạng bài: TOEIC Speaking Part {$part}\n";
+            $userPrompt .= "Đề bài / Văn bản mẫu (Reference Prompt):\n\"{$targetText}\"\n\n";
+
+            if ($question->questionSet?->stimulus_text) {
+                $userPrompt .= "Thông tin đính kèm (Stimulus):\n\"".trim((string) $question->questionSet->stimulus_text)."\"\n\n";
             }
-        } catch (\Throwable $e) {
-            Log::error('Gemini Speaking Evaluation error: '.$e->getMessage());
-        }
 
-        // Fallback thông minh nếu Gemini chưa cấu hình key hoặc quota tạm thời bận
-        if (! is_array($evaluation) || ! isset($evaluation['overall_score'])) {
-            $evaluation = $this->buildFallbackEvaluation($targetText, $clientTranscript);
+            if ($clientTranscript !== '') {
+                $userPrompt .= "Bản nhận dạng giọng nói sơ bộ từ trình duyệt (tham khảo, hãy ưu tiên nghe trực tiếp file audio):\n\"{$clientTranscript}\"\n\n";
+            }
+
+            if ($durationSeconds > 0) {
+                $userPrompt .= sprintf('Thời lượng bản ghi âm: %.1f giây', $durationSeconds);
+                if ($speechSeconds !== null) {
+                    $userPrompt .= sprintf(' (thời gian có tín hiệu giọng nói: %.1f giây)', $speechSeconds);
+                }
+                $userPrompt .= ".\n\n";
+            }
+
+            $userPrompt .= "Hãy phân tích nghiêm khắc dựa trên âm thanh thật và trả về JSON duy nhất (không thêm markdown hay văn bản ngoài JSON):\n".
+                "{\n".
+                '  "overall_score": (số nguyên từ 0 đến 200 theo thang TOEIC Speaking),\n'.
+                '  "pronunciation_score": (số nguyên từ 0 đến 100),\n'.
+                '  "fluency_score": (số nguyên từ 0 đến 100),\n'.
+                '  "accuracy_score": (số nguyên từ 0 đến 100),\n'.
+                '  "transcription": (ghi đúng nguyên văn những gì thí sinh thực sự nói; để chuỗi rỗng "" nếu im lặng hoặc không nghe thấy lời nói tiếng Anh),\n'.
+                '  "feedback": (nhận xét chi tiết, thẳng thắn bằng tiếng Việt về điểm mạnh và lỗi sai cụ thể),\n'.
+                '  "tips": (gợi ý cụ thể bằng tiếng Việt để cải thiện)\n'.
+                '}';
+
+            // Chuẩn bị payload gửi Gemini
+            $contents = [];
+            $parts = [];
+
+            if ($audioBase64 !== null) {
+                $parts[] = [
+                    'inline_data' => [
+                        'mime_type' => $mimeType,
+                        'data' => $audioBase64,
+                    ],
+                ];
+            }
+
+            $parts[] = [
+                'text' => $userPrompt,
+            ];
+
+            $contents[] = [
+                'role' => 'user',
+                'parts' => $parts,
+            ];
+
+            // 3. Gọi Gemini API (chỉ khi đã cấu hình API key)
+            if (! empty($geminiService->getApiKey())) {
+                try {
+                    $geminiResponse = $geminiService->sendGenerateContent(
+                        contents: $contents,
+                        systemInstruction: $systemInstruction,
+                        generationConfig: [
+                            'temperature' => 0.1,
+                            'response_mime_type' => 'application/json',
+                        ]
+                    );
+
+                    if (! empty($geminiResponse['success']) && ! empty($geminiResponse['text'])) {
+                        $rawText = trim($geminiResponse['text']);
+                        $rawText = preg_replace('/^```(?:json)?\s*/i', '', $rawText);
+                        $rawText = preg_replace('/\s*```$/', '', $rawText);
+                        $decoded = json_decode(trim($rawText), true);
+                        if (is_array($decoded) && isset($decoded['overall_score'])) {
+                            $evaluation = $this->sanitizeGeminiEvaluation($decoded);
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::error('Gemini Speaking Evaluation error: '.$e->getMessage());
+                }
+            }
+
+            // Fallback nghiêm ngặt dựa trên dữ liệu giọng nói thực tế nếu Gemini chưa cấu hình key hoặc lỗi kết nối
+            if (! is_array($evaluation) || ! isset($evaluation['overall_score'])) {
+                $evaluation = $this->buildFallbackEvaluation(
+                    targetText: $targetText,
+                    recognizedText: $clientTranscript,
+                    part: $part,
+                    durationSeconds: $durationSeconds,
+                    speechSeconds: $speechSeconds,
+                    peakVolume: $peakVolume,
+                    hasSpeech: $hasSpeechInput,
+                    audioSizeBytes: $audioSizeBytes,
+                );
+            }
         }
 
         // 4. Lưu kết quả vào CSDL (bảng test_attempt, attempt_response và score_result)
@@ -688,39 +751,314 @@ class SpeakingPracticeController extends Controller
     }
 
     /**
-     * Fallback đánh giá chất lượng phát âm dựa trên thuật toán so khớp chuỗi
+     * Trả kết quả 0 điểm minh bạch khi phát hiện bản ghi âm im lặng / không có lời nói.
+     *
+     * @return array<string, mixed>
      */
-    private function buildFallbackEvaluation(string $targetText, string $recognizedText): array
+    private function buildNoSpeechEvaluation(float $durationSeconds, float $speechSeconds, float $peakVolume): array
     {
-        $targetWords = preg_split('/\s+/', strtolower(trim($targetText)));
-        $recognizedWords = ! empty($recognizedText) ? preg_split('/\s+/', strtolower(trim($recognizedText))) : [];
+        return [
+            'overall_score' => 0,
+            'pronunciation_score' => 0,
+            'fluency_score' => 0,
+            'accuracy_score' => 0,
+            'transcription' => '',
+            'grading_mode' => 'silence_detected',
+            'grading_mode_label' => 'Phát hiện không có giọng nói',
+            'criteria_summary' => sprintf(
+                'Thời lượng ghi âm: %.1fs • Thời gian có giọng nói: %.1fs • Không phát hiện từ tiếng Anh nào.',
+                $durationSeconds,
+                $speechSeconds
+            ),
+            'feedback' => 'Hệ thống không phát hiện giọng nói trong bản ghi âm (file im lặng hoặc âm lượng micro quá nhỏ). Vì không có nội dung nói để đánh giá, điểm số là 0/200.',
+            'tips' => 'Hãy kiểm tra lại micro, cho phép trình duyệt dùng Microphone, đặt micro gần miệng và nói to, rõ ràng bằng tiếng Anh trong suốt quá trình ghi âm.',
+        ];
+    }
 
-        $matchCount = 0;
-        foreach ($targetWords as $tw) {
-            $cleaned = preg_replace('/[^a-z0-9]/', '', $tw);
-            foreach ($recognizedWords as $rw) {
-                $cleanedR = preg_replace('/[^a-z0-9]/', '', $rw);
-                if ($cleaned !== '' && $cleaned === $cleanedR) {
-                    $matchCount++;
-                    break;
-                }
+    /**
+     * Chuẩn hóa và kiểm soát kết quả chấm điểm từ Gemini AI (chặn chấm ảo nếu transcription rỗng).
+     *
+     * @param  array<string, mixed>  $decoded
+     * @return array<string, mixed>
+     */
+    private function sanitizeGeminiEvaluation(array $decoded): array
+    {
+        $transcription = trim((string) ($decoded['transcription'] ?? ''));
+        $overall = max(0, min(200, (int) round((float) ($decoded['overall_score'] ?? 0))));
+        $pron = max(0, min(100, (int) round((float) ($decoded['pronunciation_score'] ?? 0))));
+        $flu = max(0, min(100, (int) round((float) ($decoded['fluency_score'] ?? 0))));
+        $acc = max(0, min(100, (int) round((float) ($decoded['accuracy_score'] ?? 0))));
+
+        // Chốt chặn: nếu AI không nghe ra từ nào thì không cho phép chấm điểm ảo
+        if ($transcription === '') {
+            $overall = 0;
+            $pron = 0;
+            $flu = 0;
+            $acc = 0;
+        }
+
+        return [
+            'overall_score' => $overall,
+            'pronunciation_score' => $pron,
+            'fluency_score' => $flu,
+            'accuracy_score' => $acc,
+            'transcription' => $transcription,
+            'grading_mode' => 'gemini_ai',
+            'grading_mode_label' => 'Chấm trực tiếp bằng Gemini AI',
+            'criteria_summary' => 'Đánh giá trực tiếp từ âm thanh gốc theo 3 tiêu chí ETS: Phát âm (35%), Độ trôi chảy (30%), Độ chính xác nội dung (35%).',
+            'feedback' => (string) ($decoded['feedback'] ?? 'Không có nhận xét chi tiết.'),
+            'tips' => (string) ($decoded['tips'] ?? 'Hãy tiếp tục luyện phát âm rõ ràng và ngắt nghỉ đúng nhịp.'),
+        ];
+    }
+
+    /**
+     * Chuẩn hóa văn bản tiếng Anh thành danh sách từ sạch (a-z, 0-9).
+     *
+     * @return list<string>
+     */
+    private function tokenizeEnglishWords(string $text): array
+    {
+        $normalized = strtolower(trim($text));
+        if ($normalized === '') {
+            return [];
+        }
+
+        $cleaned = (string) preg_replace("/[^a-z0-9'\s]/", ' ', $normalized);
+        $rawWords = preg_split('/\s+/', trim($cleaned), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $tokens = [];
+        foreach ($rawWords as $w) {
+            $w = trim($w, "'");
+            if ($w !== '') {
+                $tokens[] = $w;
             }
         }
 
-        $totalWords = max(1, count($targetWords));
-        $accuracyPct = ! empty($recognizedWords) ? min(100, round(($matchCount / $totalWords) * 100)) : 75;
-        $pronunciationScore = (int) round($accuracyPct * 0.9 + 5);
-        $fluencyScore = (int) round($accuracyPct * 0.85 + 10);
-        $overallScore = (int) round(($accuracyPct / 100) * 180 + 20);
+        return $tokens;
+    }
+
+    /**
+     * Tính độ dài dãy con chung dài nhất (LCS) giữa 2 mảng từ để đo độ chính xác theo đúng trật tự đọc.
+     *
+     * @param  list<string>  $targetWords
+     * @param  list<string>  $spokenWords
+     */
+    private function longestCommonSubsequenceLength(array $targetWords, array $spokenWords): int
+    {
+        $m = count($targetWords);
+        $n = count($spokenWords);
+        if ($m === 0 || $n === 0) {
+            return 0;
+        }
+
+        $prev = array_fill(0, $n + 1, 0);
+        for ($i = 1; $i <= $m; $i++) {
+            $curr = array_fill(0, $n + 1, 0);
+            for ($j = 1; $j <= $n; $j++) {
+                if ($targetWords[$i - 1] === $spokenWords[$j - 1]) {
+                    $curr[$j] = $prev[$j - 1] + 1;
+                } else {
+                    $curr[$j] = max($prev[$j], $curr[$j - 1]);
+                }
+            }
+            $prev = $curr;
+        }
+
+        return $prev[$n];
+    }
+
+    /**
+     * Đánh giá dự phòng nghiêm ngặt (khi chưa cấu hình GEMINI_API_KEY):
+     * - KHÔNG chấm điểm ảo khi không có lời nói / không nhận diện được tiếng Anh.
+     * - Part 1: so khớp đúng thứ tự từ (LCS + Precision/Recall) và tốc độ nói (WPM).
+     * - Part 2-5: đánh giá theo lượng từ vựng tiếng Anh thực nói, độ đa dạng từ, thời lượng nói và WPM.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildFallbackEvaluation(
+        string $targetText,
+        string $recognizedText,
+        int $part = 1,
+        float $durationSeconds = 0.0,
+        ?float $speechSeconds = null,
+        ?float $peakVolume = null,
+        ?bool $hasSpeech = null,
+        int $audioSizeBytes = 0
+    ): array {
+        $targetWords = $this->tokenizeEnglishWords($targetText);
+        $spokenWords = $this->tokenizeEnglishWords($recognizedText);
+
+        // Nếu không nhận diện được bất kỳ từ tiếng Anh nào -> KHÔNG BAO GIỜ chấm ảo 75% hay 155 điểm
+        if (empty($spokenWords)) {
+            $hasRealAudioSignal = ($hasSpeech === true)
+                || ($speechSeconds !== null && $speechSeconds >= 0.5)
+                || ($peakVolume !== null && $peakVolume >= 0.02);
+
+            if (! $hasRealAudioSignal) {
+                return $this->buildNoSpeechEvaluation($durationSeconds, $speechSeconds ?? 0.0, $peakVolume ?? 0.0);
+            }
+
+            return [
+                'overall_score' => 0,
+                'pronunciation_score' => 0,
+                'fluency_score' => 0,
+                'accuracy_score' => 0,
+                'transcription' => '',
+                'grading_mode' => 'local_unrecognized',
+                'grading_mode_label' => 'Chưa nhận diện được lời nói tiếng Anh (chưa cấu hình GEMINI_API_KEY)',
+                'criteria_summary' => sprintf(
+                    'Có tín hiệu âm thanh (%.1fs) nhưng không nhận diện được từ tiếng Anh rõ ràng nào (0 từ).',
+                    $speechSeconds ?? $durationSeconds
+                ),
+                'feedback' => 'Hệ thống ghi nhận có âm thanh nhưng không nhận diện được từ tiếng Anh rõ ràng nào (có thể bạn nói chưa rõ, nói tiếng Việt, nhiều tạp âm, hoặc trình duyệt chưa bật nhận diện giọng nói en-US). Điểm số tạm thời là 0/200 để tránh chấm ảo.',
+                'tips' => 'Hãy dùng Chrome/Edge, nói to và phát âm rõ từng từ tiếng Anh. Để AI chấm trực tiếp từ file âm thanh chuẩn xác nhất, quản trị viên cần cấu hình GEMINI_API_KEY trong tệp .env.',
+            ];
+        }
+
+        $spokenCount = count($spokenWords);
+        $effectiveDuration = ($speechSeconds !== null && $speechSeconds > 0.5)
+            ? $speechSeconds
+            : ($durationSeconds > 0.5 ? $durationSeconds : max(1.0, $spokenCount / 2.2));
+        $wpm = ($spokenCount / max(0.5, $effectiveDuration)) * 60.0;
+
+        if ($part === 1) {
+            // Part 1: Read a Text Aloud -> đối chiếu chính xác với văn bản gốc
+            $totalTarget = max(1, count($targetWords));
+            $lcsLen = $this->longestCommonSubsequenceLength($targetWords, $spokenWords);
+
+            $recall = $lcsLen / $totalTarget;      // Đọc đủ bao nhiêu % văn bản gốc theo đúng thứ tự
+            $precision = $lcsLen / max(1, $spokenCount); // Trong các từ đã đọc có bao nhiêu % khớp đúng
+            $f1 = ($recall + $precision) > 0 ? (2 * $recall * $precision) / ($recall + $precision) : 0.0;
+
+            // Tỉ lệ độ dài (phạt nếu đọc thiếu quá nhiều)
+            $coverageRatio = min(1.0, $spokenCount / $totalTarget);
+
+            // Accuracy (0-100): bám sát độ chính xác từ khớp đúng thứ tự
+            $accuracyScore = (int) round(min(100, $f1 * 100));
+
+            // Pronunciation (0-100): kết hợp precision + recall (phát âm chuẩn thì nhận diện khớp cao)
+            $pronunciationScore = (int) round(min(100, ($precision * 0.55 + $recall * 0.45) * 100));
+
+            // Fluency (0-100): kết hợp tỉ lệ hoàn thành bài đọc và tốc độ nói tự nhiên (95 - 165 WPM)
+            if ($wpm < 50) {
+                $paceFactor = $wpm / 50;
+            } elseif ($wpm < 95) {
+                $paceFactor = 0.65 + (($wpm - 50) / 45) * 0.35;
+            } elseif ($wpm <= 170) {
+                $paceFactor = 1.0;
+            } else {
+                $paceFactor = max(0.65, 1.0 - (($wpm - 170) / 120));
+            }
+            $fluencyScore = (int) round(min(100, ($coverageRatio * 0.55 + $recall * 0.45) * $paceFactor * 100));
+
+            // Tổng điểm thang 0-200 = trung bình có trọng số 3 tiêu chí x 2 (KHÔNG cộng khống)
+            $weightedPct = ($pronunciationScore * 0.35) + ($fluencyScore * 0.30) + ($accuracyScore * 0.35);
+            $overallScore = (int) round(min(200, max(0, $weightedPct * 2)));
+
+            $missedWords = [];
+            $spokenBag = array_count_values($spokenWords);
+            foreach ($targetWords as $tw) {
+                if (! empty($spokenBag[$tw])) {
+                    $spokenBag[$tw]--;
+                } else {
+                    $missedWords[] = $tw;
+                }
+            }
+            $missedSample = array_slice(array_values(array_unique($missedWords)), 0, 6);
+
+            if ($overallScore >= 160) {
+                $feedback = "Bạn đọc khớp {$lcsLen}/{$totalTarget} từ theo đúng thứ tự với độ chính xác rất cao ({$accuracyScore}%).";
+            } elseif ($overallScore >= 110) {
+                $feedback = "Bạn đọc khớp {$lcsLen}/{$totalTarget} từ so với văn bản gốc ({$accuracyScore}%). Một số từ còn bị thiếu hoặc phát âm chưa rõ khiến hệ thống chưa nhận diện chính xác.";
+            } elseif ($overallScore >= 50) {
+                $feedback = "Bài đọc mới khớp {$lcsLen}/{$totalTarget} từ so với văn bản gốc ({$accuracyScore}%). Bạn cần đọc đầy đủ câu, chậm lại và phát âm rõ nguyên âm/phụ âm cuối hơn.";
+            } else {
+                $feedback = "Bài đọc chỉ khớp {$lcsLen}/{$totalTarget} từ so với văn bản gốc ({$accuracyScore}%). Nội dung nói sai lệch hoặc bỏ sót phần lớn bài đọc.";
+            }
+
+            if (! empty($missedSample)) {
+                $feedback .= ' Các từ cần luyện lại: "'.implode('", "', $missedSample).'".';
+            }
+
+            $tips = $overallScore < 120
+                ? 'Hãy nghe mẫu từng cụm ngắn, nhấn vào từng từ bị thiếu để luyện phát âm chuẩn rồi đọc chậm, rõ từng âm cuối (-s, -ed, -t, -d).'
+                : 'Duy trì phát âm rõ ràng và rèn thêm ngữ điệu lên xuống tự nhiên ở cuối câu để đạt band 180–200.';
+
+            $criteriaSummary = sprintf(
+                'Khớp đúng thứ tự: %d/%d từ • Tốc độ: ~%d từ/phút • Thời lượng: %.1fs (Chế độ phân tích cục bộ — cấu hình GEMINI_API_KEY để AI nghe trực tiếp audio).',
+                $lcsLen,
+                $totalTarget,
+                (int) round($wpm),
+                $effectiveDuration
+            );
+        } else {
+            // Part 2, 3, 4, 5: Trả lời mở (mô tả tranh / trả lời câu hỏi / quan điểm)
+            $minTargetWords = match ($part) {
+                2 => 30,
+                3 => 20,
+                4 => 22,
+                5 => 45,
+                default => 25,
+            };
+
+            $uniqueWords = array_values(array_unique($spokenWords));
+            $uniqueCount = count($uniqueWords);
+            $diversityRatio = $uniqueCount / max(1, $spokenCount);
+
+            // Chống copy đọc lại nguyên câu đề bài ở Part 2-5
+            $copiedFromPrompt = $this->longestCommonSubsequenceLength($targetWords, $spokenWords);
+            $promptOverlap = count($targetWords) > 0 ? ($copiedFromPrompt / count($targetWords)) : 0.0;
+            $copyPenalty = ($promptOverlap >= 0.75 && $spokenCount <= count($targetWords) + 3) ? 0.35 : 1.0;
+
+            $lengthScore = min(1.0, $spokenCount / $minTargetWords);
+            $accuracyScore = (int) round(min(100, ($lengthScore * 0.65 + min(1.0, $diversityRatio / 0.65) * 0.35) * $copyPenalty * 100));
+            $pronunciationScore = (int) round(min(100, ($lengthScore * 0.5 + min(1.0, $diversityRatio / 0.6) * 0.5) * $copyPenalty * 90));
+
+            if ($wpm < 50) {
+                $paceFactor = $wpm / 50;
+            } elseif ($wpm <= 165) {
+                $paceFactor = 0.75 + (min(120, $wpm) - 50) / 70 * 0.25;
+            } else {
+                $paceFactor = max(0.65, 1.0 - (($wpm - 165) / 120));
+            }
+            $fluencyScore = (int) round(min(100, $lengthScore * $paceFactor * $copyPenalty * 100));
+
+            $weightedPct = ($pronunciationScore * 0.35) + ($fluencyScore * 0.30) + ($accuracyScore * 0.35);
+            $overallScore = (int) round(min(200, max(0, $weightedPct * 2)));
+
+            if ($copyPenalty < 1.0) {
+                $feedback = "Bạn đang đọc lại gần giống câu đề bài thay vì tự trả lời bằng câu của mình ({$spokenCount} từ). Phần Part {$part} yêu cầu tự diễn đạt câu trả lời hoàn chỉnh.";
+            } elseif ($spokenCount < (int) round($minTargetWords * 0.4)) {
+                $feedback = "Câu trả lời quá ngắn (chỉ nhận diện được {$spokenCount} từ tiếng Anh so với mức khuyến nghị ~{$minTargetWords}+ từ cho Part {$part}). Cần mở rộng thêm ý và nói câu đầy đủ chủ ngữ - động từ.";
+            } elseif ($overallScore >= 140) {
+                $feedback = "Câu trả lời có độ dài tốt ({$spokenCount} từ, {$uniqueCount} từ vựng khác nhau) và tốc độ nói ổn định (~".(int) round($wpm).' từ/phút).';
+            } else {
+                $feedback = "Hệ thống nhận diện được {$spokenCount} từ tiếng Anh ({$uniqueCount} từ khác nhau). Cần phát triển thêm chi tiết và sử dụng câu ghép/từ nối để tăng điểm Part {$part}.";
+            }
+
+            $tips = "Với Part {$part}, hãy nói thành câu hoàn chỉnh tối thiểu {$minTargetWords} từ tiếng Anh, tránh lặp từ và dùng cấu trúc nối ý rõ ràng (First, Moreover, For example...).";
+            $criteriaSummary = sprintf(
+                'Nhận diện: %d từ (%d từ khác nhau, mục tiêu Part %d: ≥%d từ) • Tốc độ: ~%d từ/phút • Thời lượng: %.1fs.',
+                $spokenCount,
+                $uniqueCount,
+                $part,
+                $minTargetWords,
+                (int) round($wpm),
+                $effectiveDuration
+            );
+        }
 
         return [
-            'overall_score' => min(200, max(40, $overallScore)),
-            'pronunciation_score' => min(100, max(30, $pronunciationScore)),
-            'fluency_score' => min(100, max(30, $fluencyScore)),
-            'accuracy_score' => min(100, max(30, (int) $accuracyPct)),
-            'transcription' => ! empty($recognizedText) ? $recognizedText : $targetText,
-            'feedback' => 'Bạn đã hoàn thành bài đọc với ngữ điệu khá rõ ràng. Hãy chú ý phát âm rõ các âm cuối (-s, -ed, -t) và ngắt nghỉ tự nhiên theo cụm nghĩa để đạt điểm tuyệt đối.',
-            'tips' => 'Nên luyện kỹ thuật Shadowing (nói đuổi theo mẫu) từ 2-3 lần trước khi ghi âm để cải thiện độ mượt và ngữ điệu câu.',
+            'overall_score' => $overallScore,
+            'pronunciation_score' => $pronunciationScore,
+            'fluency_score' => $fluencyScore,
+            'accuracy_score' => $accuracyScore,
+            'transcription' => $recognizedText,
+            'grading_mode' => 'local_speech_analysis',
+            'grading_mode_label' => 'Phân tích giọng nói thực tế (chưa cấu hình GEMINI_API_KEY)',
+            'criteria_summary' => $criteriaSummary,
+            'feedback' => $feedback,
+            'tips' => $tips,
         ];
     }
 

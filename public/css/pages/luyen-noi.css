@@ -4,7 +4,8 @@
  */
 
 /* ===== PAGE LAYOUT (FULL SCREEN, NO SIDEBAR) ===== */
-html, body {
+html,
+body {
     margin: 0;
     padding: 0;
     width: 100%;
@@ -17,7 +18,9 @@ html, body {
     box-sizing: border-box;
 }
 
-*, *::before, *::after {
+*,
+*::before,
+*::after {
     box-sizing: inherit;
 }
 
@@ -369,11 +372,12 @@ html, body {
 }
 
 .sp-sentence-text {
-    font-size: 28px;
+    font-size: 26px;
     font-weight: 800;
-    line-height: 1.4;
+    line-height: 1.65;
     margin: 0 0 14px;
-    letter-spacing: -0.01em;
+    letter-spacing: normal;
+    word-spacing: 0.06em;
 }
 
 .sp-chunk-red {
@@ -407,6 +411,7 @@ html, body {
     border-radius: 4px;
     padding: 2px 4px;
 }
+
 .sp-chunk-blue:hover {
     background: #EFF6FF;
 }
@@ -418,6 +423,7 @@ html, body {
     border-radius: 4px;
     padding: 2px 4px;
 }
+
 .sp-chunk-orange:hover {
     background: #FFFBEB;
 }
@@ -429,6 +435,7 @@ html, body {
     border-radius: 4px;
     padding: 2px 4px;
 }
+
 .sp-chunk-purple:hover {
     background: #F5F3FF;
 }
@@ -440,6 +447,7 @@ html, body {
     border-radius: 4px;
     padding: 2px 4px;
 }
+
 .sp-chunk-brown:hover {
     background: #FEF3C7;
 }
@@ -451,6 +459,7 @@ html, body {
     border-radius: 4px;
     padding: 2px 4px;
 }
+
 .sp-chunk-emerald:hover {
     background: #ECFDF5;
 }
@@ -458,13 +467,13 @@ html, body {
 .sp-clickable-word {
     cursor: pointer;
     border-radius: 4px;
-    padding: 0 2px;
-    display: inline-block;
-    transition: background-color 0.15s ease, transform 0.1s ease;
+    padding: 1px 2px;
+    display: inline;
+    transition: background-color 0.15s ease;
 }
+
 .sp-clickable-word:hover {
     background-color: #FEF3C7;
-    transform: scale(1.05);
 }
 
 .sp-passage-display {
@@ -473,7 +482,8 @@ html, body {
     line-height: 1.85;
     text-align: left;
     margin: 0 0 16px;
-    letter-spacing: -0.01em;
+    letter-spacing: normal;
+    word-spacing: 0.06em;
 }
 
 .sp-passage-ipa {
@@ -516,8 +526,15 @@ html, body {
 }
 
 @keyframes spFadeIn {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 /* ===== AUXILIARY TOOLS ROW ===== */
@@ -806,10 +823,13 @@ html, body {
 }
 
 @keyframes spMicPulse {
-    0%, 100% {
+
+    0%,
+    100% {
         transform: scale(1);
         box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4);
     }
+
     50% {
         transform: scale(1.06);
         box-shadow: 0 0 0 12px rgba(220, 38, 38, 0);

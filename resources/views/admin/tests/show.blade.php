@@ -450,7 +450,7 @@
                                                                 $resolvedSetImg = $rawSetImg;
                                                             } else {
                                                                 $cleanSetImg = ltrim($rawSetImg, '/');
-                                                                if (! str_starts_with($cleanSetImg, 'storage/')) {
+                                                                if (! str_starts_with($cleanSetImg, 'storage/') && ! str_starts_with($cleanSetImg, 'images/') && ! is_file(public_path($cleanSetImg))) {
                                                                     $cleanSetImg = 'storage/'.$cleanSetImg;
                                                                 }
                                                                 $resolvedSetImg = asset($cleanSetImg);
