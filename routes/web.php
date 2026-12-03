@@ -14,6 +14,7 @@ use App\Http\Controllers\ImprovementController;
 use App\Http\Controllers\ListeningPracticeController;
 use App\Http\Controllers\MockTestController;
 use App\Http\Controllers\PersonalTopicController;
+use App\Http\Controllers\PracticeController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReadingPracticeController;
 use App\Http\Controllers\SpeakingPracticeController;
@@ -35,7 +36,7 @@ Route::get('/', function () {
 });
 
 // Các màn hình chính trong Sidebar (HỌC & TIẾN ĐỘ)
-Route::view('/luyen-tap', 'pages.luyen-tap')->name('luyen-tap');
+Route::get('/luyen-tap', [PracticeController::class, 'index'])->name('luyen-tap');
 Route::get('/luyen-tap/doc', [ReadingPracticeController::class, 'index'])->name('luyen-tap.doc');
 
 // Luồng Luyện kỹ năng Nghe (Listening)
@@ -340,4 +341,4 @@ Route::redirect('/admin/login', '/login')->name('admin.login');
 Route::view('/forgot-password', 'auth.forgot-password')
     ->name('password.request');
 require __DIR__.'/auth.php';
-require __DIR__ . '/listening-practice.php';
+require __DIR__.'/listening-practice.php';

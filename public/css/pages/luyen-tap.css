@@ -111,6 +111,21 @@
     height: 22px;
 }
 
+.lt-progress-icon--nghe  { background: #7C3AED; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.22); }
+.lt-progress-icon--doc   { background: #0D9488; box-shadow: 0 4px 12px rgba(13, 148, 136, 0.22); }
+.lt-progress-icon--noi   { background: #F43F5E; box-shadow: 0 4px 12px rgba(244, 63, 94, 0.22); }
+.lt-progress-icon--viet  { background: #D97706; box-shadow: 0 4px 12px rgba(217, 119, 6, 0.22); }
+.lt-progress-icon--exam  { background: #514BFF; box-shadow: 0 4px 12px rgba(81, 75, 255, 0.22); }
+.lt-progress-icon--vocab { background: #0076FE; box-shadow: 0 4px 12px rgba(0, 118, 254, 0.22); }
+
+.lt-progress-empty {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sp-text-muted, #64748B);
+    line-height: 1.5;
+}
+
 .lt-progress-body {
     flex: 1;
     min-width: 0;
