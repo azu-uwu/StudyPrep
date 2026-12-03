@@ -142,24 +142,22 @@ class SpeakingReadAloudTest extends TestCase
     }
 
     /**
-     * Test màn hình luyện tập Nói ở chế độ toàn màn hình khóa thoát (không navbar, không cài đặt, có xác nhận thoát).
+     * Test màn hình luyện tập Nói cho phép thoát tự do, không khóa toàn màn hình hay chống gian lận.
      */
-    public function test_speaking_practice_screen_hides_navbar_settings_and_locks_exit(): void
+    public function test_speaking_practice_screen_allows_free_exit_without_fullscreen_lock(): void
     {
         foreach ([1, 2, 3, 4, 5] as $part) {
             $response = $this->get('/luyen-tap/noi/phat-am?part='.$part);
 
             $response->assertStatus(200);
-            $response->assertDontSee('id="sp-sidebar"', false);
-            $response->assertDontSee('class="sp-header"', false);
-            $response->assertDontSee('/cai-dat', false);
-            $response->assertDontSee('<a href="'.url('/luyen-tap').'"', false);
-            $response->assertSee('speakingExitModal', false);
-            $response->assertSee('beforeunload', false);
-            $response->assertSee('speakingFullscreenGate', false);
-            $response->assertSee('speakingMouseBanner', false);
-            $response->assertSee('visibilitychange', false);
-            $response->assertSee('requestFullscreen', false);
+            $response->assertSee('<a href="'.url('/luyen-tap').'"', false);
+            $response->assertSee('<a href="'.url('/luyen-tap/noi').'"', false);
+            $response->assertDontSee('speakingExitModal', false);
+            $response->assertDontSee('beforeunload', false);
+            $response->assertDontSee('speakingFullscreenGate', false);
+            $response->assertDontSee('speakingMouseBanner', false);
+            $response->assertDontSee('visibilitychange', false);
+            $response->assertDontSee('requestFullscreen', false);
         }
     }
 }
