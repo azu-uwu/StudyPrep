@@ -579,19 +579,31 @@ class PdfExamImportService
             return $parsedQuestions;
         }
 
+        $fallbackBySeq = [];
+        foreach ($answerData['fallback_questions'] ?? [] as $fq) {
+            $fqNum = (int) ($fq['question_number'] ?? 0);
+            if ($fqNum >= 1 && $fqNum <= 6) {
+                $fallbackBySeq[$fqNum] = $fq;
+            }
+        }
+
         for ($seq = 1; $seq <= 6; $seq++) {
-            if (! isset($existingBySeq[$seq])) {
-                $tr = (string) ($answerData['transcripts'][$seq] ?? '');
-                $opts = [];
-                if ($tr !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $tr, $om, PREG_SET_ORDER)) {
-                    foreach ($om as $m) {
-                        $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
-                        $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
-                        if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && $val !== '') {
-                            $opts[$lbl] = $val;
-                        }
+            $fbP1 = $fallbackBySeq[$seq] ?? null;
+            $tr = (string) ($answerData['transcripts'][$seq] ?? ($fbP1['transcript'] ?? ''));
+            $parsedOpts = [];
+            if ($tr !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $tr, $om, PREG_SET_ORDER)) {
+                foreach ($om as $m) {
+                    $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
+                    $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
+                    if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && $val !== '') {
+                        $parsedOpts[$lbl] = $val;
                     }
                 }
+            }
+            $fbOpts = is_array($fbP1['options'] ?? null) ? $fbP1['options'] : [];
+
+            if (! isset($existingBySeq[$seq])) {
+                $opts = ! empty($fbOpts) ? $fbOpts : $parsedOpts;
                 ksort($opts);
                 $existingBySeq[$seq] = [
                     'question_number' => $seq,
@@ -601,11 +613,24 @@ class PdfExamImportService
                     'stimulus_text' => null,
                     'content' => '',
                     'options' => $opts,
-                    'correct_answer' => $answerData['answers'][$seq] ?? null,
+                    'correct_answer' => $answerData['answers'][$seq] ?? ($fbP1['correct_answer'] ?? null),
                     'transcript' => $tr !== '' ? $tr : null,
-                    'explanation' => $answerData['explanations'][$seq] ?? null,
+                    'explanation' => $answerData['explanations'][$seq] ?? ($fbP1['explanation'] ?? null),
                     'media_url' => null,
                 ];
+            } else {
+                $curOpts = is_array($existingBySeq[$seq]['options'] ?? null) ? $existingBySeq[$seq]['options'] : [];
+                $filledCount = count(array_filter($curOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
+                if ($filledCount < 4) {
+                    $mergedOpts = $curOpts;
+                    foreach (['A', 'B', 'C', 'D'] as $lbl) {
+                        if (trim((string) ($mergedOpts[$lbl] ?? '')) === '') {
+                            $mergedOpts[$lbl] = trim((string) ($fbOpts[$lbl] ?? $parsedOpts[$lbl] ?? ''));
+                        }
+                    }
+                    ksort($mergedOpts);
+                    $existingBySeq[$seq]['options'] = $mergedOpts;
+                }
             }
         }
 
@@ -1207,15 +1232,18 @@ class PdfExamImportService
 
         foreach ($parsedQuestions as $idx => $q) {
             $qNum = (int) ($q['question_number'] ?? 0);
-            if ($qNum >= 131 && $qNum <= 146) {
+            if ($qNum >= 101 && $qNum <= 130) {
+                $parsedQuestions[$idx]['part_code'] = 'PART5';
+                $parsedQuestions[$idx]['group_key'] = null;
+                $parsedQuestions[$idx]['group_title'] = null;
+                $parsedQuestions[$idx]['stimulus_text'] = null;
+            } elseif ($qNum >= 131 && $qNum <= 146) {
                 $parsedQuestions[$idx]['part_code'] = 'PART6';
-                if (empty($q['group_key'])) {
-                    $blockIdx = intdiv($qNum - 131, 4);
-                    $gStart = 131 + ($blockIdx * 4);
-                    $gEnd = min(146, $gStart + 3);
-                    $parsedQuestions[$idx]['group_key'] = "R_P6_{$gStart}_{$gEnd}";
-                    $parsedQuestions[$idx]['group_title'] = "Questions {$gStart}-{$gEnd}";
-                }
+                $blockIdx = intdiv($qNum - 131, 4);
+                $gStart = 131 + ($blockIdx * 4);
+                $gEnd = min(146, $gStart + 3);
+                $parsedQuestions[$idx]['group_key'] = "R_{$gStart}_{$gEnd}";
+                $parsedQuestions[$idx]['group_title'] = "Questions {$gStart}-{$gEnd}";
                 if (trim((string) ($q['content'] ?? '')) === '') {
                     $parsedQuestions[$idx]['content'] = "Blank {$qNum}";
                 }
@@ -1223,8 +1251,18 @@ class PdfExamImportService
 
             $gKey = (string) ($parsedQuestions[$idx]['group_key'] ?? '');
             $stim = trim((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
-            if ($gKey !== '' && $stim !== '' && ! isset($groupStimuli[$gKey])) {
-                $groupStimuli[$gKey] = $stim;
+            if ($gKey !== '' && $stim !== '') {
+                if (! isset($groupStimuli[$gKey])) {
+                    $groupStimuli[$gKey] = $stim;
+                } elseif (! str_contains($groupStimuli[$gKey], $stim)) {
+                    $hasMediaNew = str_contains($stim, '<img') || str_contains($stim, '<table');
+                    $hasMediaOld = str_contains($groupStimuli[$gKey], '<img') || str_contains($groupStimuli[$gKey], '<table');
+                    if ($hasMediaNew && ! $hasMediaOld) {
+                        $groupStimuli[$gKey] = $groupStimuli[$gKey]."\n".$stim;
+                    } elseif (mb_strlen($stim) > mb_strlen($groupStimuli[$gKey])) {
+                        $groupStimuli[$gKey] = $hasMediaOld ? ($stim."\n".$groupStimuli[$gKey]) : $stim;
+                    }
+                }
             }
 
             // Làm sạch phần dịch đoạn văn tiếng Việt của cụm tiếp theo nếu lỡ dính vào cuối explanation
@@ -1258,13 +1296,126 @@ class PdfExamImportService
 
         foreach ($parsedQuestions as $idx => $q) {
             $gKey = (string) ($q['group_key'] ?? '');
-            if ($gKey !== '' && trim((string) ($q['stimulus_text'] ?? '')) === '' && isset($groupStimuli[$gKey])) {
+            if ($gKey !== '' && isset($groupStimuli[$gKey])) {
                 $parsedQuestions[$idx]['stimulus_text'] = $groupStimuli[$gKey];
             }
         }
 
+        // Chống rơi câu đơn Part 7 (147..200): không cho phép bất kỳ câu Part 7 nào đứng đơn lẻ 1 câu
+        $parsedQuestions = $this->mergeOrphanPart7Questions($parsedQuestions);
+
         $answerData['answers'] = $answers;
         $answerData['explanations'] = $explanations;
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Đảm bảo không có câu Part 7 (147..200) nào đứng đơn lẻ 1 câu / 1 cụm.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @return list<array<string, mixed>>
+     */
+    private function mergeOrphanPart7Questions(array $parsedQuestions): array
+    {
+        $p7Clusters = [];
+        $p7Order = [];
+
+        foreach ($parsedQuestions as $idx => $q) {
+            $qNum = (int) ($q['question_number'] ?? 0);
+            $part = strtoupper((string) ($q['part_code'] ?? ''));
+            if ($part !== 'PART7' && ($qNum < 147 || $qNum > 200)) {
+                continue;
+            }
+            $parsedQuestions[$idx]['part_code'] = 'PART7';
+            $gKey = trim((string) ($q['group_key'] ?? ''));
+            if ($gKey === '') {
+                $gKey = '__orphan_p7_'.$qNum;
+                $parsedQuestions[$idx]['group_key'] = $gKey;
+            }
+            if (! isset($p7Clusters[$gKey])) {
+                $p7Clusters[$gKey] = [
+                    'key' => $gKey,
+                    'min_seq' => $qNum,
+                    'max_seq' => $qNum,
+                    'indices' => [],
+                    'stimulus' => trim((string) ($q['stimulus_text'] ?? '')),
+                    'group_title' => trim((string) ($q['group_title'] ?? '')),
+                    'merged' => false,
+                ];
+                $p7Order[] = $gKey;
+            }
+            $p7Clusters[$gKey]['min_seq'] = min($p7Clusters[$gKey]['min_seq'], $qNum);
+            $p7Clusters[$gKey]['max_seq'] = max($p7Clusters[$gKey]['max_seq'], $qNum);
+            $p7Clusters[$gKey]['indices'][] = $idx;
+        }
+
+        if (count($p7Order) <= 1) {
+            foreach ($p7Clusters as $cluster) {
+                $newKey = 'R_'.$cluster['min_seq'].'_'.$cluster['max_seq'];
+                $existingTitle = (string) ($cluster['group_title'] ?? '');
+                $newTitle = preg_match('/\b\d+\s*[-–]\s*\d+\b/', $existingTitle)
+                    ? $existingTitle
+                    : 'Questions '.$cluster['min_seq'].'-'.$cluster['max_seq'];
+                foreach ($cluster['indices'] as $qIdx) {
+                    $parsedQuestions[$qIdx]['group_key'] = $newKey;
+                    $parsedQuestions[$qIdx]['group_title'] = $newTitle;
+                }
+            }
+
+            return $parsedQuestions;
+        }
+
+        // Gộp cụm Part 7 chỉ có 1 câu vào cụm liền kề (ưu tiên cụm trước nếu tổng <= 5, hoặc cụm sau nếu tổng <= 5)
+        $mergedList = array_values($p7Clusters);
+        $i = 0;
+        while ($i < count($mergedList)) {
+            $hasExplicitMultiRange = preg_match('/\b(\d+)\s*[-–]\s*(\d+)\b/', (string) ($mergedList[$i]['group_title'] ?? ''), $rm) === 1
+                && (int) $rm[2] > (int) $rm[1];
+            if (count($mergedList[$i]['indices']) === 1 && ! $hasExplicitMultiRange) {
+                $targetIdx = null;
+                if ($i > 0 && count($mergedList[$i - 1]['indices']) + 1 <= 5) {
+                    $targetIdx = $i - 1;
+                } elseif ($i + 1 < count($mergedList) && count($mergedList[$i + 1]['indices']) + 1 <= 5) {
+                    $targetIdx = $i + 1;
+                } elseif ($i > 0) {
+                    $targetIdx = $i - 1;
+                }
+
+                if ($targetIdx !== null) {
+                    $orphan = $mergedList[$i];
+                    $mergedList[$targetIdx]['indices'] = array_merge($mergedList[$targetIdx]['indices'], $orphan['indices']);
+                    $mergedList[$targetIdx]['min_seq'] = min($mergedList[$targetIdx]['min_seq'], $orphan['min_seq']);
+                    $mergedList[$targetIdx]['max_seq'] = max($mergedList[$targetIdx]['max_seq'], $orphan['max_seq']);
+                    if ($orphan['stimulus'] !== '' && ! str_contains($mergedList[$targetIdx]['stimulus'], $orphan['stimulus'])) {
+                        $mergedList[$targetIdx]['stimulus'] = $mergedList[$targetIdx]['stimulus'] === ''
+                            ? $orphan['stimulus']
+                            : ($mergedList[$targetIdx]['stimulus']."\n".$orphan['stimulus']);
+                    }
+                    $mergedList[$targetIdx]['merged'] = true;
+                    array_splice($mergedList, $i, 1);
+                    $i = max(0, $targetIdx);
+
+                    continue;
+                }
+            }
+            $i++;
+        }
+
+        foreach ($mergedList as $cluster) {
+            $newKey = 'R_'.$cluster['min_seq'].'_'.$cluster['max_seq'];
+            $existingTitle = (string) ($cluster['group_title'] ?? '');
+            $newTitle = (! empty($cluster['merged']) || ! preg_match('/\b\d+\s*[-–]\s*\d+\b/', $existingTitle))
+                ? 'Questions '.$cluster['min_seq'].'-'.$cluster['max_seq']
+                : $existingTitle;
+            foreach ($cluster['indices'] as $qIdx) {
+                $parsedQuestions[$qIdx]['group_key'] = $newKey;
+                $parsedQuestions[$qIdx]['group_title'] = $newTitle;
+                if ($cluster['stimulus'] !== '') {
+                    $parsedQuestions[$qIdx]['stimulus_text'] = $cluster['stimulus'];
+                }
+            }
+        }
 
         return $parsedQuestions;
     }

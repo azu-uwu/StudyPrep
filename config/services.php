@@ -57,4 +57,10 @@ return [
         'shared_folder_id' => env('GOOGLE_DRIVE_SHARED_FOLDER_ID', '1Ocn0ETqzFEs5mHPAqCn67qNRtG_cXWpa'),
     ],
 
+    'ai_worker' => [
+        'enabled' => (bool) env('AI_WORKER_ENABLED', true),
+        'url' => env('AI_WORKER_URL', 'http://127.0.0.1:8001'),
+        'timeout' => (int) env('AI_WORKER_TIMEOUT', 60),
+    ],
+
 ];

@@ -783,24 +783,7 @@ class QuestionBulkImportController extends Controller
             $transcript = trim((string) ($setData['transcript'] ?? ''));
             $audioUrl = trim((string) ($setData['audio_url'] ?? ''));
 
-            if ($autoGenerateTts && $audioUrl === '' && $transcript !== '' && in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4', 'SPK_T3', 'SPK_T4'], true) && $ttsAudioCount < 5) {
-                $ttsPartNum = match ($partCode) {
-                    'PART1' => 1,
-                    'PART2' => 2,
-                    'PART3', 'SPK_T3' => 3,
-                    'PART4', 'SPK_T4' => 4,
-                    default => 1,
-                };
-                try {
-                    $ttsResult = $ttsService->synthesize($transcript, $ttsPartNum, 'imp_'.$batchId.'_s'.$setIdx);
-                    if (! empty($ttsResult['relative_path'])) {
-                        $audioUrl = '/'.ltrim((string) $ttsResult['relative_path'], '/');
-                        $ttsAudioCount++;
-                    }
-                } catch (\Throwable $e) {
-                    Log::warning('TTS synthesize skipped during staging commit: '.$e->getMessage());
-                }
-            }
+            // Sử dụng Web Speech API 2 giọng Nam/Nữ đọc trực tiếp từ transcript trên trình duyệt, không sinh/lưu file .mp3 vào audio_url.
 
             $preparedQuestions = [];
             foreach ($setData['questions'] as $qIdx => $qItem) {
@@ -1052,12 +1035,6 @@ class QuestionBulkImportController extends Controller
         $msg .= '!';
 
         if ($targetTestId !== null && $targetTestId > 0 && $attachResult !== null) {
-            if ($autoGenerateTts) {
-                return redirect()->route('admin.tests.show', ['id' => $targetTestId, 'auto_start_tts' => 1])
-                    ->with('success', $msg)
-                    ->with('auto_start_tts', true);
-            }
-
             return redirect()->route('admin.tests.show', $targetTestId)->with('success', $msg);
         }
 

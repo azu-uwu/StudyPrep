@@ -140,14 +140,30 @@ class ToeicPartAuditService
                     }
                 }
             } elseif (in_array($partCode, ['WRITING_T1', 'WRITING_T2', 'WRITING_T3', 'SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5'], true)) {
-                if (in_array($partCode, ['WRITING_T1', 'SPK_T2'], true) && $mediaUrl === '') {
-                    $warnings[] = "{$partCode}: Thiếu ảnh đề bài (media_url).";
+                if ($partCode === 'WRITING_T1' && $mediaUrl === '') {
+                    $warnings[] = 'WRITING_T1 (câu 1–5): Thiếu ảnh đề bài (media_url).';
                 }
-                if (in_array($partCode, ['WRITING_T2', 'SPK_T4'], true) && $stimulus === '') {
-                    $warnings[] = "{$partCode}: Thiếu ngữ cảnh/bảng biểu (stimulus).";
+                if ($partCode === 'SPK_T2' && $mediaUrl === '') {
+                    $warnings[] = 'SPK_T2 (câu 3–4 tả tranh): Thiếu ảnh đề bài (media_url).';
+                }
+                if ($partCode === 'WRITING_T2' && $stimulus === '') {
+                    $warnings[] = 'WRITING_T2 (câu 6–7): Thiếu nội dung email ngữ cảnh (stimulus).';
+                }
+                if ($partCode === 'SPK_T4' && $stimulus === '' && $mediaUrl === '') {
+                    $warnings[] = 'SPK_T4 (câu 8–10): Thiếu bảng thông tin ngữ cảnh (stimulus/media_url).';
                 }
                 foreach ($questions as $q) {
                     $seq = (int) ($q['seq'] ?? 0);
+                    $qContent = trim((string) ($q['content'] ?? ''));
+                    if ($partCode === 'WRITING_T1') {
+                        $keywords = array_values(array_filter(
+                            preg_split('/\s*(?:\/|,|;|\||\-)\s*/u', $qContent) ?: [],
+                            static fn (string $k): bool => trim($k) !== ''
+                        ));
+                        if (count($keywords) < 2) {
+                            $warnings[] = "Câu {$seq} (WRITING_T1): Cần đủ 2 từ khóa gợi ý trong nội dung (VD: desk / sit).";
+                        }
+                    }
                     if (trim((string) ($q['explanation'] ?? '')) === '') {
                         $warnings[] = "Câu {$seq} ({$partCode}): Thiếu bài mẫu tham khảo (explanation).";
                     }

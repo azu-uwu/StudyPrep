@@ -110,17 +110,10 @@
             {{-- Tùy chọn phụ gọn nhẹ (ẩn checkbox TTS nếu file không có Transcript Listening/Speaking) --}}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 12.5px;">
                 <div>
-                    @if ($hasTtsTranscripts)
-                        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: #0f172a; cursor: pointer;">
-                            <input type="checkbox" name="auto_generate_tts" value="1" checked style="width: 15px; height: 15px; accent-color: #0284c7;">
-                            <span>Tự động sinh Audio MP3 (TTS) cho {{ $summary['transcript_count'] }} cụm có Transcript</span>
-                        </label>
-                    @else
-                        <span style="color: #64748b; font-weight: 600;">
-                            <a href="{{ route('admin.questions.bulk-import') }}" style="color: #4338ca; text-decoration: none; font-weight: 700;">&larr; Chọn tệp khác</a>
-                            &bull; Ảnh trích xuất: {{ $summary['image_count'] }}
-                        </span>
-                    @endif
+                    <span style="color: #64748b; font-weight: 600;">
+                        <a href="{{ route('admin.questions.bulk-import') }}" style="color: #0F62FE; text-decoration: none; font-weight: 700;">&larr; Chọn tệp khác</a>
+                        &bull; Ảnh trích xuất: {{ $summary['image_count'] }}
+                    </span>
                 </div>
 
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -290,9 +283,19 @@
 
                                 @php
                                     $hasSetMedia = ! empty($set['media_url']);
-                                    $resolvedSetMediaPreview = $hasSetMedia
-                                        ? (preg_match('/^https?:\/\//i', (string) $set['media_url']) ? $set['media_url'] : asset(ltrim((string) $set['media_url'], '/')))
-                                        : '';
+                                    $rawSetMediaUrl = trim((string) ($set['media_url'] ?? ''));
+                                    $resolvedSetMediaPreview = '';
+                                    if ($hasSetMedia) {
+                                        if (preg_match('/^https?:\/\//i', $rawSetMediaUrl)) {
+                                            $resolvedSetMediaPreview = $rawSetMediaUrl;
+                                        } else {
+                                            $normRel = ltrim($rawSetMediaUrl, '/');
+                                            if (! str_starts_with($normRel, 'storage/')) {
+                                                $normRel = 'storage/'.$normRel;
+                                            }
+                                            $resolvedSetMediaPreview = asset($normRel);
+                                        }
+                                    }
                                 @endphp
                                 <div>
                                     <label class="srev-field-label">Hình ảnh cụm</label>

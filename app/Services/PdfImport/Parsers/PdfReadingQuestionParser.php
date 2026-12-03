@@ -201,12 +201,17 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupStimulusLines = [];
                                 $currentGroupMedia = null;
                             } elseif ($partCode === 'PART6' && ($currentGroupKey === null || $currentGroupRangeStart === null || $qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
+                                if ($currentGroupRangeStart !== null && ($qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
+                                    $currentGroupStimulus = null;
+                                    $currentGroupStimulusLines = [];
+                                    $currentGroupMedia = null;
+                                }
                                 $blockIdx = intdiv($qNum - 131, 4);
                                 $gStart = 131 + ($blockIdx * 4);
                                 $gEnd = min(146, $gStart + 3);
                                 $currentGroupRangeStart = $gStart;
                                 $currentGroupRangeEnd = $gEnd;
-                                $currentGroupKey = "R_P6_{$gStart}_{$gEnd}";
+                                $currentGroupKey = "R_{$gStart}_{$gEnd}";
                                 $currentGroupTitle = "Questions {$gStart}-{$gEnd}";
                             } elseif ($currentGroupRangeStart !== null && ($qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
                                 $currentGroupKey = null;
