@@ -1698,6 +1698,27 @@ class PdfReadingImportTest extends TestCase
         app(DocxToStandardXmlService::class)->forgetStagingPayload(basename((string) $response->headers->get('Location')));
     }
 
+    public function test_answer_script_vietnamese_reading_passage_never_becomes_fallback_stimulus(): void
+    {
+        $parsed = app(PdfAnswerScriptParser::class)->parse([
+            'page_count' => 1,
+            'pages' => [[
+                'page_no' => 1,
+                'blocks' => [[
+                    'text' => "Questions 167-171 refer to the following notice.\nTrở lại vào cuối tháng 6 để hoàn thành đăng ký.\nNgười nhận: Doug Abruzzo\n167. (A)\n168. (B)\n169. (C)",
+                ]],
+                'tables' => [],
+            ]],
+        ]);
+
+        foreach ([167, 168, 169] as $seq) {
+            $stimulus = (string) ($parsed['fallback_questions'][$seq]['stimulus_text'] ?? '');
+            $this->assertSame('', $stimulus);
+            $this->assertStringNotContainsString('Trở lại', $stimulus);
+            $this->assertStringNotContainsString('Người nhận', $stimulus);
+        }
+    }
+
     public function test_pdf_answer_script_keeps_multiline_explanation_paragraphs_until_the_next_sequence(): void
     {
         $parsed = app(PdfAnswerScriptParser::class)->parse([

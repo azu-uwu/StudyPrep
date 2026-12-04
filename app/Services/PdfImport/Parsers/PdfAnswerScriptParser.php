@@ -239,12 +239,61 @@ class PdfAnswerScriptParser
                             $this->appendReadingOptionsToFallback($activeQuestionNumber, $line, $fallbackQuestions);
                         }
                     } elseif ($captureMode === 'reading_passage' && $activeRangeStart !== null && $activeRangeStart >= 131) {
-                        for ($rq = $activeRangeStart; $rq <= ($activeRangeEnd ?? $activeRangeStart); $rq++) {
-                            if (isset($fallbackQuestions[$rq]) && trim((string) ($fallbackQuestions[$rq]['stimulus_text'] ?? '')) === '') {
-                                $fallbackQuestions[$rq]['stimulus_text'] = $line;
-                            } elseif (isset($fallbackQuestions[$rq])) {
-                                $fallbackQuestions[$rq]['stimulus_text'] = $this->appendLine((string) $fallbackQuestions[$rq]['stimulus_text'], $line);
+                        // Nội dung dưới tiêu đề nhóm trong file lời giải là phần dịch/gợi ý, không phải stimulus đề thi.
+                        if (! $this->looksLikeVietnameseText($line)) {
+                            for ($rq = $activeRangeStart; $rq <= ($activeRangeEnd ?? $activeRangeStart); $rq++) {
+                                if (isset($fallbackQuestions[$rq])) {
+                                    $fallbackQuestions[$rq]['stimulus_text'] = $this->appendLine(
+                                        (string) ($fallbackQuestions[$rq]['stimulus_text'] ?? ''),
+                                        $line
+                                    );
+                                }
                             }
+                        }
+
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if (! empty($tableState['pending_reading_stimulus'])) {
+            $pendingReadingStimulus = implode("\n", $tableState['pending_reading_stimulus']);
+            for ($stimSeq = 131; $stimSeq <= 146; $stimSeq++) {
+                if (isset($fallbackQuestions[$stimSeq])) {
+                    $fallbackQuestions[$stimSeq]['stimulus_text'] = $this->appendLine(
+                        (string) ($fallbackQuestions[$stimSeq]['stimulus_text'] ?? ''),
+                        $pendingReadingStimulus
+                    );
+                }
+            }
+        }
+
+        foreach ($pages as $answerPage) {
+            foreach (is_array($answerPage['tables'] ?? null) ? $answerPage['tables'] : [] as $answerTable) {
+                $rows = is_array($answerTable['rows'] ?? null) ? $answerTable['rows'] : [];
+                $inPart6 = false;
+                foreach ($rows as $answerRow) {
+                    $rowText = trim(strip_tags((string) $answerRow));
+                    if (preg_match('/^PART\s*6\b/iu', $rowText) === 1) {
+                        $inPart6 = true;
+
+                        continue;
+                    }
+                    if (preg_match('/^PART\s*7\b/iu', $rowText) === 1) {
+                        $inPart6 = false;
+
+                        continue;
+                    }
+                    if (! $inPart6 || $rowText === '' || preg_match('/^\d{1,3}\s*\|/u', $rowText) === 1) {
+                        continue;
+                    }
+                    for ($stimSeq = 131; $stimSeq <= 146; $stimSeq++) {
+                        if (isset($fallbackQuestions[$stimSeq])) {
+                            $fallbackQuestions[$stimSeq]['stimulus_text'] = $this->appendLine(
+                                (string) ($fallbackQuestions[$stimSeq]['stimulus_text'] ?? ''),
+                                $rowText
+                            );
                         }
                     }
                 }
@@ -387,6 +436,9 @@ class PdfAnswerScriptParser
         if ($looksLikeGraphicTable && $tableState['range_start'] !== null && $tableState['range_end'] !== null) {
             $graphicText = "[Bảng biểu]\n".$this->stripWatermarks((string) ($tbl['text'] ?? implode("\n", $rows)));
             for ($q = $tableState['range_start']; $q <= $tableState['range_end']; $q++) {
+                if ($q >= 131) {
+                    continue;
+                }
                 if (isset($fallbackQuestions[$q])) {
                     $fallbackQuestions[$q]['stimulus_text'] = $this->appendLine(
                         (string) ($fallbackQuestions[$q]['stimulus_text'] ?? ''),
@@ -623,17 +675,22 @@ class PdfAnswerScriptParser
                     }
                     if (! empty($tableState['pending_reading_stimulus']) && $qNum >= 131) {
                         $stimText = implode("\n", $tableState['pending_reading_stimulus']);
-                        $tableState['pending_reading_stimulus'] = [];
                         if ($qNum >= 147) {
-                            $tableState['current_p7_group_key'] = "R_P7_FB_{$qNum}";
-                            $tableState['current_p7_stimulus'] = $stimText;
-                        } else {
-                            $fallbackQuestions[$qNum]['stimulus_text'] = $stimText;
+                            $tableState['pending_reading_stimulus'] = [];
                         }
-                    }
-                    if ($qNum >= 147 && ! empty($tableState['current_p7_group_key']) && isset($fallbackQuestions[$qNum])) {
-                        $fallbackQuestions[$qNum]['group_key'] = $tableState['current_p7_group_key'];
-                        $fallbackQuestions[$qNum]['stimulus_text'] = $tableState['current_p7_stimulus'];
+                        if ($qNum < 147 || ! $this->looksLikeVietnameseText($stimText)) {
+                            if ($qNum >= 147) {
+                                $tableState['current_p7_group_key'] = "R_P7_FB_{$qNum}";
+                                $tableState['current_p7_stimulus'] = $stimText;
+                            } else {
+                                $fallbackQuestions[$qNum]['stimulus_text'] = $stimText;
+                                for ($stimSeq = 131; $stimSeq <= 146; $stimSeq++) {
+                                    if (isset($fallbackQuestions[$stimSeq])) {
+                                        $fallbackQuestions[$stimSeq]['stimulus_text'] = $stimText;
+                                    }
+                                }
+                            }
+                        }
                     }
                     $tableState['last_q_num'] = $qNum;
                 } else {
@@ -1209,6 +1266,15 @@ class PdfAnswerScriptParser
     /**
      * Khử lặp đôi các dòng hoặc khối văn bản trùng lặp y hệt trong transcript / explanation.
      */
+    private function looksLikeVietnameseText(string $text): bool
+    {
+        if (preg_match('/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu', $text) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(?:người nhận|trở lại|cuối tháng|hợp đồng|dịch nghĩa|bản dịch|nghĩa là|theo như|được gửi|nhận xét|lịch trình)\b/iu', $text) === 1;
+    }
+
     private function deduplicateBlockText(string $text): string
     {
         $trimmed = trim($text);

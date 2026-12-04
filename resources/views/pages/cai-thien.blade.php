@@ -735,10 +735,30 @@
         // Đoạn văn / stimulus_text nếu có
         var passageHtml = '';
         if (q.stimulus_text && q.stimulus_text.trim() !== '') {
+            var safeStimulusHtml = '';
+            var stimulusValue = String(q.stimulus_text);
+            if (/<(?:table|img|div)\b/i.test(stimulusValue)) {
+                var tmpStimulus = document.createElement('div');
+                tmpStimulus.innerHTML = stimulusValue
+                    .replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                    } else if (el.tagName === 'IMG') {
+                        el.style.maxWidth = '100%';
+                        el.style.height = 'auto';
+                        el.style.display = 'block';
+                    }
+                });
+                safeStimulusHtml = tmpStimulus.innerHTML;
+            } else {
+                safeStimulusHtml = escapeHtml(stimulusValue);
+            }
             passageHtml = `
                 <div class="ct-result-passage-box" style="margin-bottom: 14px; padding: 14px 16px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; font-size: 14px; line-height: 1.6; color: #1E293B;">
                     <div style="font-weight: 700; margin-bottom: 6px; color: #475569; font-size: 13px; text-transform: uppercase;">📄 Đoạn văn / Ngữ cảnh chung:</div>
-                    <div style="white-space: pre-wrap;">${escapeHtml(q.stimulus_text)}</div>
+                    <div style="${/<(?:table|img|div)\b/i.test(stimulusValue) ? 'overflow-x:auto;' : 'white-space:pre-wrap;'}">${safeStimulusHtml}</div>
                 </div>
             `;
         }

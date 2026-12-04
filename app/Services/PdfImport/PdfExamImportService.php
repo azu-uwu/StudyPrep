@@ -525,7 +525,7 @@ class PdfExamImportService
                     if ($bestGroup !== null) {
                         $imgTag = '<div class="toeic-context-image my-2"><img src="'.e($reg['url']).'" class="img-fluid rounded border" alt="Reading context"></div>';
                         foreach ($bestGroup['indices'] as $qIdx) {
-                            $existingStim = trim((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
+                            $existingStim = $this->sanitizeReadingStimulus((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
                             if (str_contains($existingStim, $reg['url'])) {
                                 continue;
                             }
@@ -736,7 +736,7 @@ class PdfExamImportService
                                     $geminiQuestions[$qIdx]['media_url'] = ltrim($url, '/');
                                 }
                             } else {
-                                $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                                $existingStim = $this->sanitizeReadingStimulus((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
                                 if (! str_contains($existingStim, $url)) {
                                     $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
                                     $geminiQuestions[$qIdx]['stimulus_text'] = $existingStim === '' ? $imgTag : $existingStim."\n".$imgTag;
@@ -783,7 +783,7 @@ class PdfExamImportService
 
                 $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
                 foreach ($targetIndices as $qIdx) {
-                    $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                    $existingStim = $this->sanitizeReadingStimulus((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
                     if (str_contains($existingStim, $url)) {
                         continue;
                     }
@@ -1250,7 +1250,8 @@ class PdfExamImportService
             }
 
             $gKey = (string) ($parsedQuestions[$idx]['group_key'] ?? '');
-            $stim = trim((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $stim = $this->sanitizeReadingStimulus((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $parsedQuestions[$idx]['stimulus_text'] = $stim !== '' ? $stim : null;
             if ($gKey !== '' && $stim !== '') {
                 if (! isset($groupStimuli[$gKey])) {
                     $groupStimuli[$gKey] = $stim;
@@ -1393,7 +1394,7 @@ class PdfExamImportService
                     'min_seq' => $qNum,
                     'max_seq' => $qNum,
                     'indices' => [],
-                    'stimulus' => trim((string) ($q['stimulus_text'] ?? '')),
+                    'stimulus' => $this->sanitizeReadingStimulus((string) ($q['stimulus_text'] ?? '')),
                     'group_title' => trim((string) ($q['group_title'] ?? '')),
                     'merged' => false,
                 ];
@@ -1476,6 +1477,78 @@ class PdfExamImportService
         }
 
         return $parsedQuestions;
+    }
+
+    private function sanitizeReadingStimulus(string $stimulus): string
+    {
+        $stimulus = trim(str_replace("\r\n", "\n", $stimulus));
+        if ($stimulus === '') {
+            return '';
+        }
+
+        $blocks = preg_split('/\n{2,}|\r{2,}/u', $stimulus) ?: [];
+        $kept = [];
+        foreach ($blocks as $block) {
+            $block = trim($block);
+            if ($block === '') {
+                continue;
+            }
+
+            if (stripos($block, '<img') !== false || stripos($block, '<table') !== false) {
+                foreach (preg_split('/\R/u', $block) ?: [] as $htmlLine) {
+                    $htmlLine = trim($htmlLine);
+                    if ($htmlLine === '') {
+                        continue;
+                    }
+                    if (stripos($htmlLine, '<table') !== false) {
+                        if (! in_array($htmlLine, $kept, true)) {
+                            $kept[] = $htmlLine;
+                        }
+
+                        continue;
+                    }
+                    if (stripos($htmlLine, '<img') !== false) {
+                        preg_match_all('/<img\b[^>]*src=["\'][^"\']+["\'][^>]*>/iu', $htmlLine, $imgMatches);
+                        foreach (array_unique(array_map('trim', $imgMatches[0])) as $imgTag) {
+                            $imgHtml = str_contains($htmlLine, 'toeic-context-image')
+                                ? $htmlLine
+                                : '<div class="toeic-context-image my-2">'.$imgTag.'</div>';
+                            if (! in_array($imgHtml, $kept, true)) {
+                                $kept[] = $imgHtml;
+                            }
+                        }
+
+                        continue;
+                    }
+                    $plainHtmlLine = trim(strip_tags($htmlLine));
+                    if ($plainHtmlLine !== '' && ! $this->looksLikeVietnameseText($plainHtmlLine) && ! in_array($plainHtmlLine, $kept, true)) {
+                        $kept[] = $plainHtmlLine;
+                    }
+                }
+            }
+
+            foreach (preg_split('/\R/u', strip_tags($block)) ?: [] as $plainLine) {
+                $plain = trim($plainLine);
+                if ($plain === '' || $this->looksLikeVietnameseText($plain)) {
+                    continue;
+                }
+
+                if (! in_array($plain, $kept, true)) {
+                    $kept[] = $plain;
+                }
+            }
+        }
+
+        return implode("\n", $kept);
+    }
+
+    private function looksLikeVietnameseText(string $text): bool
+    {
+        if (preg_match('/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu', $text) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(?:người nhận|trở lại|cuối tháng|hợp đồng|dịch nghĩa|bản dịch|nghĩa là|theo như|được gửi|nhận xét|lịch trình)\b/iu', $text) === 1;
     }
 
     private function canMergePart7Stimuli(string $targetStimulus, string $orphanStimulus): bool

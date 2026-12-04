@@ -461,8 +461,28 @@
                                                         </div>
                                                     @endif
                                                     @if (!empty($item['stimulus_text']))
-                                                        <div style="margin-bottom: 6px; font-style: italic; color: #334155;">
-                                                            {{ $item['stimulus_text'] }}
+                                                        @php
+                                                            $stimulusHtml = strip_tags((string) $item['stimulus_text'], '<div><img><table><thead><tbody><tfoot><tr><th><td><p><br><strong><em>');
+                                                            $stimulusHtml = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $stimulusHtml) ?? $stimulusHtml;
+                                                            $stimulusHtml = preg_replace_callback('/<img\b[^>]*>/iu', static function (array $matches): string {
+                                                                if (preg_match('/\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\')/iu', $matches[0], $srcMatch) !== 1) {
+                                                                    return '';
+                                                                }
+                                                                $src = trim($srcMatch[1] !== '' ? $srcMatch[1] : ($srcMatch[2] ?? ''));
+                                                                if (preg_match('/^(?:https?:\/\/|data:image\/)/i', $src) === 1) {
+                                                                    $resolvedSrc = $src;
+                                                                } elseif (str_starts_with($src, '/')) {
+                                                                    $resolvedSrc = asset(ltrim($src, '/'));
+                                                                } elseif (str_starts_with($src, 'storage/')) {
+                                                                    $resolvedSrc = asset($src);
+                                                                } else {
+                                                                    $resolvedSrc = asset('storage/'.ltrim($src, '/'));
+                                                                }
+                                                                return '<img src="'.e($resolvedSrc).'" alt="Reading passage visual" style="max-width:100%;height:auto;display:block;margin:6px 0;border-radius:8px;border:1px solid #cbd5e1;">';
+                                                            }, $stimulusHtml) ?? $stimulusHtml;
+                                                        @endphp
+                                                        <div style="margin-bottom: 6px; color: #334155; overflow-x: auto;">
+                                                            {!! $stimulusHtml !!}
                                                         </div>
                                                     @endif
                                                     @if (!empty($item['transcript']))
@@ -1666,7 +1686,31 @@
         var stimBox = document.getElementById('previewStimulusBox');
         if (q.stimulus_text) {
             stimBox.style.display = 'block';
-            stimBox.textContent = q.stimulus_text;
+            var stimText = String(q.stimulus_text);
+            if (/<(?:table|img|div)\b/i.test(stimText)) {
+                var tmpStimulus = document.createElement('div');
+                tmpStimulus.innerHTML = stimText
+                    .replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                    } else if (el.tagName === 'IMG') {
+                        var src = String(el.getAttribute('src') || '').trim();
+                        if (!src) {
+                            el.remove();
+                        } else {
+                            el.style.maxWidth = '100%';
+                            el.style.height = 'auto';
+                            el.style.display = 'block';
+                            el.style.borderRadius = '8px';
+                        }
+                    }
+                });
+                stimBox.innerHTML = tmpStimulus.innerHTML;
+            } else {
+                stimBox.textContent = stimText;
+            }
         } else {
             stimBox.style.display = 'none';
         }

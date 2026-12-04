@@ -993,7 +993,21 @@
       <article class="question-item" style="margin-bottom: 12px;">
         <h2 class="panel-title">Câu {{ $qItem['sequence_no'] }} ({{ $qItem['part_code'] }})</h2>
         @if (! empty($qItem['stimulus_text']))
-          <div class="prompt-box" style="margin-bottom: 8px;">{{ $qItem['stimulus_text'] }}</div>
+          @php
+            $studentStimulusHtml = strip_tags((string) $qItem['stimulus_text'], '<div><img><table><thead><tbody><tfoot><tr><th><td><p><br><strong><em>');
+            $studentStimulusHtml = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $studentStimulusHtml) ?? $studentStimulusHtml;
+            $studentStimulusHtml = preg_replace_callback('/<img\b[^>]*>/iu', static function (array $matches): string {
+              if (preg_match('/\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\')/iu', $matches[0], $srcMatch) !== 1) {
+                return '';
+              }
+              $src = trim($srcMatch[1] !== '' ? $srcMatch[1] : ($srcMatch[2] ?? ''));
+              $resolvedSrc = preg_match('/^(?:https?:\/\/|data:image\/)/i', $src) === 1
+                ? $src
+                : asset(ltrim(str_starts_with($src, 'storage/') ? $src : ('storage/'.ltrim($src, '/')), '/'));
+              return '<img src="'.e($resolvedSrc).'" alt="Reading passage visual" style="max-width:100%;height:auto;display:block;margin:6px 0;border-radius:8px;border:1px solid #cbd5e1;">';
+            }, $studentStimulusHtml) ?? $studentStimulusHtml;
+          @endphp
+          <div class="prompt-box" style="margin-bottom: 8px; overflow-x: auto;">{!! $studentStimulusHtml !!}</div>
         @endif
         <div class="prompt-box"><p>{{ $qItem['content'] }}</p></div>
         @if (! empty($qItem['options']))
@@ -1557,7 +1571,25 @@
         if (c.stimulus_text || c.title) {
             stimulusBox.style.display = 'block';
             stimulusTitle.textContent = c.title || '';
-            stimulusText.textContent = c.stimulus_text || '';
+            var stimulusHtml = String(c.stimulus_text || '');
+            if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
+                var tmpStimulus = document.createElement('div');
+                tmpStimulus.innerHTML = stimulusHtml
+                    .replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                    } else if (el.tagName === 'IMG') {
+                        el.style.maxWidth = '100%';
+                        el.style.height = 'auto';
+                        el.style.display = 'block';
+                    }
+                });
+                stimulusText.innerHTML = tmpStimulus.innerHTML;
+            } else {
+                stimulusText.textContent = stimulusHtml;
+            }
         } else {
             stimulusBox.style.display = 'none';
         }

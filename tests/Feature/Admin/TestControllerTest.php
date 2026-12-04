@@ -1019,4 +1019,42 @@ TXT;
         $showResp = $this->actingAs($admin)->get(route('admin.tests.show', $testForm->test_form_id));
         $showResp->assertOk();
     }
+
+    public function test_admin_test_detail_renders_reading_stimulus_image_instead_of_raw_html(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->seedSectionsAndBlueprints();
+        $lrBlueprint = TestBlueprint::where('exam_type', TestForm::EXAM_TYPE_LR)->firstOrFail();
+        $testForm = TestForm::create([
+            'blueprint_id' => $lrBlueprint->blueprint_id,
+            'title' => 'TEST-010 Reading Stimulus Image',
+            'exam_type' => TestForm::EXAM_TYPE_LR,
+            'status' => 'ACTIVE',
+        ]);
+
+        $readingSection = ExamSection::where('code', 'PART7')->firstOrFail();
+        $questionSet = QuestionSet::create([
+            'title' => 'Questions 167-171',
+            'stimulus_text' => '<div class="toeic-context-image my-2"><img src="/storage/questions/images/table_167_171.png" class="img-fluid rounded border" alt="Reading context"></div>',
+        ]);
+        $question = Question::create([
+            'section_id' => $readingSection->section_id,
+            'question_type_id' => 1,
+            'question_set_id' => $questionSet->question_set_id,
+            'content' => 'What will happen in March 31?',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+        DB::table('test_form_question')->insert([
+            'test_form_id' => $testForm->test_form_id,
+            'question_id' => $question->question_id,
+            'sequence_no' => 167,
+            'point' => 1,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.tests.show', $testForm->test_form_id));
+        $response->assertOk();
+        $response->assertSee('/storage/questions/images/table_167_171.png', false);
+        $response->assertDontSee('&lt;div class=&quot;toeic-context-image', false);
+    }
 }
