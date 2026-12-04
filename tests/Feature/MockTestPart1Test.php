@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\TestAttempt;
+use App\Models\TestForm;
 use App\Models\User;
+use App\Services\TestFormService;
 use Tests\TestCase;
 
 class MockTestPart1Test extends TestCase
@@ -21,6 +23,13 @@ class MockTestPart1Test extends TestCase
         if ($this->user) {
             $this->user->update(['energy' => 100]);
         }
+
+        // Mock riêng cổng kiểm định publish trong bộ test giao diện Part 1 trên dữ liệu mẫu test #7
+        $mock = \Mockery::mock(TestFormService::class)->makePartial();
+        $mock->shouldReceive('isPublicForMockTest')
+            ->with(\Mockery::on(fn ($tf): bool => $tf instanceof TestForm && (int) $tf->test_form_id === 7))
+            ->andReturn(true);
+        $this->app->instance(TestFormService::class, $mock);
     }
 
     public function test_exam_intro_page_renders_successfully(): void
@@ -96,9 +105,12 @@ class MockTestPart1Test extends TestCase
         $response->assertDontSee('/cai-dat', false);
         $response->assertDontSee('<a href="'.url('/thi-thu').'" class="topbar-logo"', false);
         $response->assertSee('exitConfirmModal', false);
+        $response->assertSee('z-index: 10050;', false);
+        $response->assertSee('exitExamDiscardImmediately', false);
         $response->assertSee('beforeunload', false);
         $response->assertSee('antiCheatFullscreenGate', false);
         $response->assertSee('antiCheatMouseBanner', false);
+        $response->assertDontSee("showMouseLeaveWarning('⚠️", false);
         $response->assertSee('visibilitychange', false);
         $response->assertSee('requestFullscreen', false);
     }

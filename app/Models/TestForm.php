@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'blueprint_id',
     'title',
+    'is_published',
+    'published_at',
     'generation_seed',
     'created_at',
 ])]
@@ -64,6 +66,8 @@ class TestForm extends Model
     protected function casts(): array
     {
         return [
+            'is_published' => 'boolean',
+            'published_at' => 'datetime',
             'created_at' => 'datetime',
         ];
     }

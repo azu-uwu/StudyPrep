@@ -66,6 +66,17 @@
                     <span id="saveStateDot" style="width: 7px; height: 7px; border-radius: 50%; background: #10b981;"></span>
                     <span id="saveStateText">Đã lưu lúc {{ $lastSavedAt ?? now()->format('H:i') }}</span>
                 </span>
+
+                {{-- Badge Trạng thái Xuất bản ra trang Thi thử --}}
+                @if (!empty($test['is_public']))
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">
+                        ✓ Đã xuất bản cho người dùng{{ !empty($test['published_at']) ? ' (' . $test['published_at'] . ')' : '' }}
+                    </span>
+                @else
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: #f8fafc; color: #64748b; border: 1px solid #cbd5e1;">
+                        Chưa xuất bản (Đang ẩn với người dùng)
+                    </span>
+                @endif
             </div>
             <p class="user-page-subtitle" style="margin-top: 4px;">
                 Loại đề: <strong>{{ $test['type_name'] }}</strong> - Thời gian chuẩn: <strong>{{ $test['total_time'] }} phút</strong> - Ngày tạo: <strong>{{ $test['created_at'] ?: '-' }}</strong>
@@ -138,17 +149,27 @@
                 </button>
             </form>
 
-            {{-- Nút Duyệt & Xuất bản đề thi --}}
-            <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
-                @csrf
-                <input type="hidden" name="action_type" value="approve">
-                <button type="submit" class="btn-admin-primary" style="background: #059669; border-color: #059669;" title="Duyệt tất cả câu hỏi trong đề và xuất bản chính thức">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>Duyệt &amp; Xuất bản</span>
-                </button>
-            </form>
+            {{-- Nút Duyệt & Xuất bản / Gỡ xuất bản đề thi --}}
+            @if (!empty($test['is_public']))
+                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
+                    @csrf
+                    <input type="hidden" name="action_type" value="unpublish">
+                    <button type="submit" class="btn-admin-action" style="color: #b45309; border-color: #fcd34d; background: #fffbeb; font-weight: 700;" title="Tạm ẩn đề thi khỏi màn hình người dùng">
+                        <span>Gỡ xuất bản (Ẩn đề)</span>
+                    </button>
+                </form>
+            @else
+                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
+                    @csrf
+                    <input type="hidden" name="action_type" value="approve">
+                    <button type="submit" class="btn-admin-primary" style="background: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }}; border-color: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }};" title="{{ !empty($test['is_ready_for_publish']) ? 'Đề đã đạt chuẩn 100% — Nhấn để duyệt và hiển thị cho người dùng' : 'Chỉ có thể xuất bản khi đủ số câu chuẩn từng Part và không còn lỗi kiểm định' }}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <span>Duyệt &amp; Xuất bản</span>
+                    </button>
+                </form>
+            @endif
         </div>
     </div>
 

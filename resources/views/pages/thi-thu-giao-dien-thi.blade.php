@@ -713,7 +713,7 @@
     .exam-modal-backdrop {
         position: fixed;
         inset: 0;
-        z-index: 9999;
+        z-index: 10050;
         display: grid;
         place-items: center;
         padding: 18px;
@@ -2032,7 +2032,7 @@
             return;
         }
         if (antiCheatMouseText && msg) {
-            antiCheatMouseText.textContent = msg;
+            antiCheatMouseText.textContent = String(msg).replace(/^\s*⚠️\s*/u, '');
         }
         if (antiCheatMouseBanner) {
             antiCheatMouseBanner.hidden = false;
@@ -2101,8 +2101,28 @@
         });
     }
 
+    const examListUrl = @json(route('thi-thu'));
+    const currentAttemptId = {{ (int) ($attempt->attempt_id ?? 0) }};
+
+    function exitExamDiscardImmediately() {
+        allowExamNavigation();
+        const discardForm = document.getElementById('discardForm');
+        if (currentAttemptId > 0 && discardForm) {
+            discardForm.submit();
+            return;
+        }
+        window.location.href = examListUrl;
+    }
+
     if (btnGateExitExam) {
         btnGateExitExam.addEventListener('click', function () {
+            const hasAnsweredAnything = Object.keys(userAnswers).some(function (k) {
+                return String(userAnswers[k] || '').trim() !== '';
+            });
+            if (!examAntiCheatActive && !hasAnsweredAnything) {
+                exitExamDiscardImmediately();
+                return;
+            }
             exitConfirmModal.hidden = false;
         });
     }
@@ -2113,12 +2133,12 @@
             return;
         }
         if (e.clientY <= 4) {
-            showMouseLeaveWarning('⚠️ CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
+            showMouseLeaveWarning('CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
             if (!isInFullscreen()) {
                 recordAntiCheatViolation('Bạn đã đưa chuột ra mép trên màn hình để truy cập thanh Tab trình duyệt.');
             }
         } else {
-            showMouseLeaveWarning('⚠️ Cảnh báo: Vui lòng giữ con trỏ chuột bên trong khu vực làm bài thi!');
+            showMouseLeaveWarning('Cảnh báo: Vui lòng giữ con trỏ chuột bên trong khu vực làm bài thi!');
         }
     });
 
@@ -2156,7 +2176,7 @@
     // 5. Chặn chuột phải & các phím tắt gian lận / mở tab / DevTools
     document.addEventListener('contextmenu', function (e) {
         e.preventDefault();
-        showMouseLeaveWarning('⚠️ Chuột phải đã bị vô hiệu hóa trong quá trình làm bài thi.');
+        showMouseLeaveWarning('Chuột phải đã bị vô hiệu hóa trong quá trình làm bài thi.');
     });
 
     // Khóa rời màn hình thi: chặn đóng tab / tải lại trang nhầm
@@ -2199,7 +2219,7 @@
             (!isTypingField && e.ctrlKey && ['c', 'v', 'x'].includes(key))
         ) {
             e.preventDefault();
-            showMouseLeaveWarning('⚠️ Phím tắt này đã bị khóa trong chế độ thi chống gian lận.');
+            showMouseLeaveWarning('Phím tắt này đã bị khóa trong chế độ thi chống gian lận.');
         }
     });
 
@@ -2239,13 +2259,7 @@
     const btnDiscardExit = document.getElementById('btnDiscardExit');
     if (btnDiscardExit) {
         btnDiscardExit.addEventListener('click', function () {
-            suppressAntiCheat = true;
-            if (confirm('Bạn có chắc chắn muốn thoát không lưu? Lượt thi này sẽ được hủy và không làm rác CSDL.')) {
-                allowExamNavigation();
-                document.getElementById('discardForm').submit();
-            } else {
-                suppressAntiCheat = false;
-            }
+            exitExamDiscardImmediately();
         });
     }
 
@@ -2253,6 +2267,10 @@
     if (btnSaveExit) {
         btnSaveExit.addEventListener('click', function () {
             allowExamNavigation();
+            if (currentAttemptId <= 0) {
+                window.location.href = examListUrl;
+                return;
+            }
             const form = document.getElementById('saveAndExitForm');
             const container = document.getElementById('saveExitHiddenInputs');
             container.innerHTML = '';

@@ -4,7 +4,7 @@
 :root{--purple:#5b50ff;--purple-dark:#493de0;--ink:#171a35;--muted:#7c8499;--line:#e9ebf2;--red:#ff2e0b;--green:#059669;--blue:#2864ff}
 *{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:12px}
 button{font:inherit;cursor:pointer}.close{position:fixed;top:15px;left:22px;border:0;background:transparent;color:#77819b;font-size:16px;font-weight:300;padding:3px 5px}
-main{width:min(100% - 28px,340px);margin:30px auto 40px;text-align:center}
+main{width:min(100% - 28px,{{ !empty($hasWritingQuestions) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
 .eyebrow{font-size:9px;color:#7e879c;letter-spacing:.5px;margin-bottom:7px;font-weight:700}
 h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:-.2px;color:#1e293b}
 .subtitle{font-size:11px;color:#64748b;margin-bottom:12px}
@@ -16,7 +16,7 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 .score-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .score{font-size:18px;font-weight:850;color:{{ $accuracy >= 50 ? 'var(--green)' : 'var(--red)' }};line-height:1.2}
 .score-label{font-size:8px;color:#8a91a3;margin-top:2px;font-weight:600}
-.stats-card,.parts-card{border:1px solid var(--line);border-radius:12px;text-align:left;overflow:hidden;box-shadow:0 2px 8px #1e293b05}
+.stats-card,.parts-card,.writing-review-card{border:1px solid var(--line);border-radius:12px;text-align:left;overflow:hidden;box-shadow:0 2px 8px #1e293b05;background:#fff}
 .stats-row{display:grid;grid-template-columns:repeat(3,1fr);padding:10px 6px;text-align:center}
 .stat+.stat{border-left:1px solid #f0f1f5}
 .stat-number{font-size:15px;font-weight:800;line-height:1.35;color:#1e293b}
@@ -24,13 +24,31 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 .stats-note{border-top:1px solid #f0f1f5;text-align:center;color:#858da0;font-size:9px;padding:8px 6px;background:#fafafa}
 .parts-card{margin-top:12px;padding:14px 12px 12px}
 .parts-title{text-transform:uppercase;letter-spacing:.3px;font-size:9px;color:#7b8499;margin-bottom:14px;font-weight:750}
-.part-row{display:grid;grid-template-columns:55px minmax(0,1fr) 50px;gap:8px;align-items:center;margin:0 0 12px}
+.part-row{display:grid;grid-template-columns:82px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:0 0 12px}
 .part-row:last-child{margin-bottom:2px}
 .part-name{font-size:10px;font-weight:700;color:#334155}
 .bar-track{height:6px;border-radius:5px;background:#f0f1f5;overflow:hidden}
 .bar{height:100%;border-radius:5px;background:var(--red)}
 .bar.green{background:var(--green)}
 .part-pct{text-align:right;font-size:10px;font-weight:700;color:#475569}
+.writing-section{margin-top:18px;text-align:left;display:grid;gap:14px}
+.writing-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid #e0e7ff;border-radius:12px;background:#f5f7ff}
+.writing-toolbar-title{margin:0;font-size:13.5px;font-weight:800;color:#1e1b4b}
+.writing-toolbar-sub{margin:3px 0 0;font-size:11.5px;color:#475569}
+.btn-ai-grade{border:none;border-radius:9px;background:linear-gradient(135deg,#4f46e5 0%,#4338ca 100%);color:#fff;font-size:12px;font-weight:750;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.btn-ai-grade:disabled{opacity:.6;cursor:wait}
+.writing-review-card{padding:16px}
+.wr-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #f1f5f9}
+.wr-title{font-size:13px;font-weight:800;color:#0f172a;margin:0}
+.wr-badge{font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}
+.wr-badge--pending{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.wr-badge--error{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+.wr-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.6;color:#334155;white-space:pre-wrap}
+.wr-criteria-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:10px 0}
+.wr-crit{background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #5b50ff;border-radius:8px;padding:10px 12px}
+.wr-crit-head{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:#1e293b;margin-bottom:4px}
+.wr-crit-text{margin:4px 0 0;font-size:11.5px;line-height:1.55;color:#475569}
+.wr-corrections{margin:10px 0 0;padding-left:18px;font-size:11.5px;color:#334155;display:grid;gap:6px}
 .actions{border-top:1px solid #f2f3f7;margin-top:16px;padding-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .btn{height:34px;border-radius:9px;font-size:11px;font-weight:750;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .btn-primary{border:0;color:#fff;background:var(--purple);box-shadow:0 2px 0 var(--purple-dark)}
@@ -53,23 +71,37 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
         <circle class="ring-progress" cx="42" cy="42" r="31"></circle>
       </svg>
       <div class="score-center">
-        <div class="score">{{ $accuracy }}%</div>
-        <div class="score-label">độ chính xác</div>
+        @if(!empty($hasWritingQuestions) && $correctCount === 0 && $incorrectCount === 0)
+          <div class="score" id="writingHeroScore">{{ $writingScaleScore ?? 0 }}</div>
+          <div class="score-label">/ 200 ETS</div>
+        @else
+          <div class="score">{{ $accuracy }}%</div>
+          <div class="score-label">độ chính xác</div>
+        @endif
       </div>
     </div>
   </div>
 
   <section class="stats-card" aria-label="Tổng kết kết quả">
     <div class="stats-row">
-      <div class="stat"><div class="stat-number" style="color:var(--green)">{{ $correctCount }}</div><div class="stat-label">Đúng</div></div>
-      <div class="stat"><div class="stat-number" style="color:var(--red)">{{ $incorrectCount }}</div><div class="stat-label">Sai</div></div>
-      <div class="stat"><div class="stat-number" style="color:#64748b">{{ $unansweredCount }}</div><div class="stat-label">Chưa làm</div></div>
+      @if(!empty($hasWritingQuestions) && $correctCount === 0 && $incorrectCount === 0)
+        <div class="stat"><div class="stat-number" style="color:var(--purple)">{{ $writingScaleScore ?? 0 }}/200</div><div class="stat-label">Điểm ETS Writing</div></div>
+        <div class="stat"><div class="stat-number" style="color:var(--green)">{{ $writingEarnedRaw ?? 0 }}/{{ $writingMaxRaw ?? 0 }}</div><div class="stat-label">Điểm thô ETS</div></div>
+        <div class="stat"><div class="stat-number" style="color:#64748b">{{ $unansweredCount }}</div><div class="stat-label">Bỏ trống</div></div>
+      @else
+        <div class="stat"><div class="stat-number" style="color:var(--green)">{{ $correctCount }}</div><div class="stat-label">Đúng</div></div>
+        <div class="stat"><div class="stat-number" style="color:var(--red)">{{ $incorrectCount }}</div><div class="stat-label">Sai</div></div>
+        <div class="stat"><div class="stat-number" style="color:#64748b">{{ $unansweredCount }}</div><div class="stat-label">Chưa làm</div></div>
+      @endif
     </div>
     @if(isset($scoreResult) && $scoreResult->total_score > 0)
     <div class="stats-note" style="font-weight:700; color:#1e293b;">
         Điểm ước lượng: {{ (int) $scoreResult->total_score }} điểm
         @if($scoreResult->listening_score > 0 || $scoreResult->reading_score > 0)
             (LC: {{ (int) $scoreResult->listening_score }} | RC: {{ (int) $scoreResult->reading_score }})
+        @endif
+        @if($scoreResult->writing_score > 0)
+            (Writing: {{ (int) $scoreResult->writing_score }}/200)
         @endif
     </div>
     @else
@@ -94,10 +126,170 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
   </section>
   @endif
 
+  @if(!empty($hasWritingQuestions) && !empty($writingResults))
+  <section class="writing-section" id="mockWritingSection">
+    <div class="writing-toolbar">
+      <div>
+        <h2 class="writing-toolbar-title">Đánh giá TOEIC Writing chuẩn ETS (Thang 0–200)</h2>
+        <p class="writing-toolbar-sub">
+          Chấm theo trọng số ETS từng Part (Part 1: 0–3đ, Part 2: 0–4đ, Part 3: 0–5đ) và 4 tiêu chí chi tiết (0–25đ/tiêu chí).
+        </p>
+      </div>
+      @if(($writingPendingCount ?? 0) > 0)
+        <button type="button" class="btn-ai-grade" id="btnGradeAllWriting" data-grade-url="{{ route('thi-thu.cham-viet', $attempt->attempt_id) }}">
+          <span>✨</span> <span>Chấm điểm AI toàn bộ ({{ $writingPendingCount }} câu)</span>
+        </button>
+      @endif
+    </div>
+
+    <div id="mockWritingStatusMsg" style="display:none; padding:10px 14px; border-radius:9px; font-size:12px; font-weight:700;"></div>
+
+    @foreach($writingResults as $wr)
+      <article class="writing-review-card" data-writing-response-id="{{ $wr['response_id'] }}">
+        <div class="wr-head">
+          <h3 class="wr-title">Câu {{ $wr['sequence_no'] }} · {{ $wr['part_title'] }}</h3>
+          <div style="display:flex; align-items:center; gap:8px;">
+            @if($wr['status'] === 'graded' && !empty($wr['evaluation']))
+              <span class="wr-badge">ETS: {{ $wr['evaluation']['ets_score'] }}/{{ $wr['ets_max'] }} điểm · {{ $wr['evaluation']['score_100'] }}/100</span>
+            @elseif($wr['status'] === 'failed')
+              <span class="wr-badge wr-badge--error">Chấm AI thất bại</span>
+              <button type="button" class="btn-ai-grade" style="padding:5px 10px; font-size:11px;" data-grade-one="{{ $wr['response_id'] }}" data-grade-url="{{ route('thi-thu.cham-viet', $attempt->attempt_id) }}">Thử chấm lại</button>
+            @else
+              <span class="wr-badge wr-badge--pending">Chờ chấm AI</span>
+              <button type="button" class="btn-ai-grade" style="padding:5px 10px; font-size:11px;" data-grade-one="{{ $wr['response_id'] }}" data-grade-url="{{ route('thi-thu.cham-viet', $attempt->attempt_id) }}">Chấm câu này</button>
+            @endif
+          </div>
+        </div>
+
+        @if(!empty($wr['image_url']))
+          <div style="margin-bottom:10px;">
+            <img src="{{ $wr['image_url'] }}" alt="Ảnh đề bài Writing" style="max-width:100%; max-height:220px; border-radius:8px; border:1px solid #e2e8f0;">
+          </div>
+        @endif
+
+        @if(!empty($wr['stimulus_text']))
+          <div class="wr-box"><strong>Ngữ cảnh / Từ khóa:</strong> {{ $wr['stimulus_text'] }}</div>
+        @endif
+
+        @if(!empty($wr['prompt']))
+          <div class="wr-box"><strong>Đề bài:</strong> {{ $wr['prompt'] }}</div>
+        @endif
+
+        <div class="wr-box" style="background:#f5f7ff; border-color:#dbeafe;">
+          <strong>Bài viết của bạn:</strong>
+          <div>{{ $wr['text_response'] !== '' ? $wr['text_response'] : '(Bỏ trống)' }}</div>
+        </div>
+
+        @if($wr['status'] === 'graded' && !empty($wr['evaluation']))
+          <p style="margin:6px 0 8px; font-size:12px; color:#1e293b;"><strong>Nhận xét chung:</strong> {{ $wr['evaluation']['summary'] ?? '' }}</p>
+
+          @if(!empty($wr['evaluation']['criteria']))
+            <div class="wr-criteria-grid">
+              @foreach($wr['evaluation']['criteria'] as $crit)
+                <div class="wr-crit">
+                  <div class="wr-crit-head">
+                    <span>{{ $crit['title'] }}</span>
+                    <span>{{ $crit['score'] }}/{{ $crit['max'] ?? 25 }}</span>
+                  </div>
+                  <p class="wr-crit-text">{{ $crit['feedback'] }}</p>
+                  <p class="wr-crit-text" style="color:#4338ca;"><strong>Gợi ý:</strong> {{ $crit['suggestion'] }}</p>
+                </div>
+              @endforeach
+            </div>
+          @endif
+
+          @if(!empty($wr['evaluation']['corrections']))
+            <div style="margin-top:8px;">
+              <strong style="font-size:12px; color:#0f172a;">Gợi ý sửa câu cụ thể:</strong>
+              <ul class="wr-corrections">
+                @foreach($wr['evaluation']['corrections'] as $corr)
+                  <li>
+                    <div><span style="color:#dc2626; font-weight:700;">Gốc:</span> {{ $corr['original'] }}</div>
+                    <div><span style="color:#059669; font-weight:700;">Sửa:</span> {{ $corr['replacement'] }}</div>
+                    <div style="color:#64748b;">{{ $corr['reason'] }}</div>
+                  </li>
+                @endforeach
+              </ul>
+            </div>
+          @endif
+        @elseif($wr['status'] === 'failed' && !empty($wr['error_message']))
+          <p style="margin:6px 0 0; font-size:12px; color:#b91c1c; font-weight:700;">{{ $wr['error_message'] }}</p>
+        @endif
+      </article>
+    @endforeach
+  </section>
+  @endif
+
   <div class="actions">
     <a href="{{ $test ? route('thi-thu.gioi-thieu-de', $test->test_form_id) : route('thi-thu') }}" class="btn btn-primary">Làm lại đề này</a>
     <a href="{{ route('thi-thu') }}" class="btn btn-secondary">Danh sách đề</a>
   </div>
   <a href="{{ url('/luyen-tap') }}" class="continue">Về trang Luyện tập →</a>
 </main>
+
+@if(!empty($hasWritingQuestions))
+@push('scripts')
+<script>
+(function () {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const statusBox = document.getElementById('mockWritingStatusMsg');
+
+    function showStatus(msg, isError) {
+        if (!statusBox) return;
+        statusBox.style.display = 'block';
+        statusBox.style.background = isError ? '#fef2f2' : '#ecfdf5';
+        statusBox.style.color = isError ? '#b91c1c' : '#065f46';
+        statusBox.style.border = isError ? '1px solid #fecaca' : '1px solid #a7f3d0';
+        statusBox.textContent = msg;
+    }
+
+    async function triggerWritingGrade(url, responseId, btn) {
+        if (!url || !btn || btn.disabled) return;
+        const oldHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang chấm AI...';
+
+        try {
+            const payload = responseId ? { response_id: Number(responseId), force: true } : {};
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrf
+                },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+                showStatus('Đã chấm điểm TOEIC Writing hoàn tất! Đang cập nhật kết quả...', false);
+                window.location.reload();
+                return;
+            }
+            showStatus(data.message || 'Chưa thể chấm điểm AI. Vui lòng kiểm tra GEMINI_API_KEY và thử lại.', true);
+            btn.disabled = false;
+            btn.innerHTML = oldHtml;
+        } catch (err) {
+            showStatus('Lỗi kết nối tới máy chủ chấm điểm AI. Vui lòng thử lại.', true);
+            btn.disabled = false;
+            btn.innerHTML = oldHtml;
+        }
+    }
+
+    const gradeAllBtn = document.getElementById('btnGradeAllWriting');
+    if (gradeAllBtn) {
+        gradeAllBtn.addEventListener('click', function () {
+            triggerWritingGrade(gradeAllBtn.dataset.gradeUrl, null, gradeAllBtn);
+        });
+    }
+
+    document.querySelectorAll('[data-grade-one]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            triggerWritingGrade(btn.dataset.gradeUrl, btn.dataset.gradeOne, btn);
+        });
+    });
+})();
+</script>
+@endpush
+@endif
 </x-layouts.app>

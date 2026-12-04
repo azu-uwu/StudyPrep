@@ -148,11 +148,15 @@ class TestController extends Controller
         $result = $this->testFormService->update($testForm, $validated);
         $updated = $result['test_form'];
         $detachedCount = $result['detached_count'];
+        $wasUnpublished = $this->testFormService->syncPublishState($updated);
         session()->put('test_saved_at_'.$updated->test_form_id, now()->format('H:i'));
 
         $message = "Đã cập nhật thông tin đề thi \"{$updated->title}\" ({$updated->test_code}) thành công!";
         if ($detachedCount > 0) {
             $message .= " Hệ thống đã tự động gỡ {$detachedCount} câu hỏi không thuộc kỹ năng/Part của loại đề mới.";
+        }
+        if ($wasUnpublished) {
+            $message .= ' Đề thi đã tự động chuyển về trạng thái Chưa xuất bản do chưa còn đủ chuẩn.';
         }
 
         return redirect()->route('admin.tests.index')
@@ -180,37 +184,78 @@ class TestController extends Controller
     }
 
     /**
-     * Lưu trạng thái biên soạn đề thi hoặc Duyệt & Xuất bản toàn bộ câu hỏi trong đề.
+     * Lưu trạng thái biên soạn đề thi, Duyệt & Xuất bản (chỉ cho phép khi đề đạt chuẩn 100% và 0 lỗi), hoặc Gỡ xuất bản.
      */
     public function saveState(Request $request, int|string $id): RedirectResponse
     {
         $testForm = TestForm::query()->findOrFail($id);
-        $actionType = $request->input('action_type', 'save');
+        $actionType = (string) $request->input('action_type', 'save');
         $partName = $request->input('part_name');
+        $savedTime = now()->format('H:i');
 
-        if ($actionType === 'approve' && Schema::hasTable('test_form_question')) {
-            $questionIds = DB::table('test_form_question')
-                ->where('test_form_id', $testForm->test_form_id)
-                ->pluck('question_id')
-                ->all();
-
-            if (! empty($questionIds)) {
-                Question::query()->whereIn('question_id', $questionIds)->update(['status' => 'ACTIVE']);
+        if ($actionType === 'unpublish') {
+            if (Schema::hasColumn('test_form', 'is_published')) {
+                $testForm->update([
+                    'is_published' => false,
+                    'published_at' => null,
+                ]);
             }
+            session()->put('test_saved_at_'.$testForm->test_form_id, $savedTime);
+
+            return redirect()->route('admin.tests.show', $testForm->test_form_id)
+                ->with('success', "Đã gỡ xuất bản đề thi \"{$testForm->title}\" ({$testForm->test_code}) lúc {$savedTime}. Đề thi tạm ẩn khỏi màn hình người dùng.");
         }
 
-        $savedTime = now()->format('H:i');
-        session()->put('test_saved_at_'.$testForm->test_form_id, $savedTime);
-
         if ($actionType === 'approve') {
-            $msg = "Đã lưu và duyệt xuất bản chính thức đề thi \"{$testForm->title}\" ({$testForm->test_code}) lúc {$savedTime}!";
+            $readiness = $this->testFormService->evaluatePublishReadiness($testForm, true);
+
+            if (! $readiness['is_ready']) {
+                $reasonSummary = implode('; ', $readiness['reasons']);
+
+                return redirect()->route('admin.tests.show', $testForm->test_form_id)
+                    ->with('error', "Không thể duyệt & xuất bản đề thi \"{$testForm->title}\" ({$testForm->test_code}) vì chưa đạt tiêu chuẩn: {$reasonSummary}.");
+            }
+
+            DB::transaction(function () use ($testForm): void {
+                if (Schema::hasTable('test_form_question')) {
+                    $questionIds = DB::table('test_form_question')
+                        ->where('test_form_id', $testForm->test_form_id)
+                        ->pluck('question_id')
+                        ->all();
+
+                    if (! empty($questionIds)) {
+                        Question::query()
+                            ->whereIn('question_id', $questionIds)
+                            ->where('status', '!=', Question::STATUS_ARCHIVED)
+                            ->update(['status' => Question::STATUS_ACTIVE]);
+                    }
+                }
+
+                if (Schema::hasColumn('test_form', 'is_published')) {
+                    $testForm->update([
+                        'is_published' => true,
+                        'published_at' => now(),
+                    ]);
+                }
+            });
+
+            session()->put('test_saved_at_'.$testForm->test_form_id, $savedTime);
+            $msg = "Đã duyệt và xuất bản chính thức đề thi đạt chuẩn \"{$testForm->title}\" ({$testForm->test_code}) lúc {$savedTime}! Đề thi hiện đã hiển thị cho người dùng.";
 
             return redirect()->route('admin.tests.index')
                 ->with('success', $msg);
-        } elseif ($partName) {
+        }
+
+        $wasUnpublished = $this->testFormService->syncPublishState($testForm);
+        session()->put('test_saved_at_'.$testForm->test_form_id, $savedTime);
+
+        if ($partName) {
             $msg = "Đã lưu dữ liệu phần thi \"{$partName}\" của đề {$testForm->test_code} lúc {$savedTime}.";
         } else {
             $msg = "Đã lưu trạng thái đề thi \"{$testForm->title}\" ({$testForm->test_code}) thành công lúc {$savedTime}.";
+        }
+        if ($wasUnpublished) {
+            $msg .= ' Đề thi đã được gỡ xuất bản tự động do chưa đạt chuẩn.';
         }
 
         return redirect()->route('admin.tests.show', $testForm->test_form_id)
@@ -231,6 +276,7 @@ class TestController extends Controller
         }
 
         $result = $this->testFormService->attachQuestions($testForm, $questionIds);
+        $this->testFormService->syncPublishState($testForm);
         session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
 
         $notes = [];
@@ -345,10 +391,16 @@ class TestController extends Controller
                 ->delete();
         }
 
+        $wasUnpublished = $this->testFormService->syncPublishState($testForm);
         session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
 
+        $msg = "Đã xóa câu hỏi #Q-{$questionId} khỏi đề thi {$testForm->test_code}.";
+        if ($wasUnpublished) {
+            $msg .= ' Đề thi đã tự động chuyển về Chưa xuất bản do thiếu câu hỏi.';
+        }
+
         return redirect()->route('admin.tests.show', $testForm->test_form_id)
-            ->with('success', "Đã xóa câu hỏi #Q-{$questionId} khỏi đề thi {$testForm->test_code}.");
+            ->with('success', $msg);
     }
 
     /**
@@ -358,6 +410,7 @@ class TestController extends Controller
     {
         $testForm = TestForm::query()->findOrFail($id);
         $result = $this->testFormService->cleanupQualityIssues($testForm);
+        $this->testFormService->syncPublishState($testForm);
 
         session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
 

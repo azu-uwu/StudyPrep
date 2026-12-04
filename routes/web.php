@@ -24,6 +24,7 @@ use App\Http\Controllers\VocabularyPracticeController;
 use App\Models\Question;
 use App\Models\TestAttempt;
 use App\Models\TestForm;
+use App\Services\TestFormService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -67,14 +68,19 @@ require __DIR__.'/writing-practice.php';
 // Luồng Thi Thử TOEIC (Mock Test)
 Route::get('/thi-thu', [MockTestController::class, 'index'])->name('thi-thu');
 Route::get('/thi-thu/gioi-thieu-de/{id}', [MockTestController::class, 'intro'])->name('thi-thu.gioi-thieu-de');
-Route::get('/thi-thu/gioi-thieu-de', function () {
-    $firstTestId = TestForm::query()->whereHas('questions')->value('test_form_id')
-        ?? TestForm::query()->value('test_form_id');
-    if (! $firstTestId) {
-        return redirect('/thi-thu')->with('error', 'Chưa có đề thi nào trong hệ thống.');
+Route::get('/thi-thu/gioi-thieu-de', function (TestFormService $testFormService) {
+    $candidates = TestForm::query()
+        ->with(['blueprint', 'questions.section', 'questions.questionSet', 'questions.options'])
+        ->when(Schema::hasColumn('test_form', 'is_published'), fn ($q) => $q->where('is_published', true))
+        ->orderByDesc('test_form_id')
+        ->get();
+
+    $firstPublic = $candidates->first(fn (TestForm $t): bool => $testFormService->isPublicForMockTest($t));
+    if (! $firstPublic) {
+        return redirect('/thi-thu')->with('error', 'Hiện chưa có đề thi đạt chuẩn nào được xuất bản.');
     }
 
-    return redirect()->route('thi-thu.gioi-thieu-de', $firstTestId);
+    return redirect()->route('thi-thu.gioi-thieu-de', $firstPublic->test_form_id);
 })->name('thi-thu-gioi-thieu-de');
 
 Route::post('/thi-thu/bat-dau/{id}', [MockTestController::class, 'start'])->name('thi-thu.bat-dau');
@@ -154,6 +160,7 @@ Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
 })->name('thi-thu-giao-dien-thi');
 
 Route::post('/thi-thu/nop-bai/{attemptId}', [MockTestController::class, 'submit'])->name('thi-thu.nop-bai');
+Route::post('/thi-thu/ket-qua/{attemptId}/cham-viet', [MockTestController::class, 'gradeWriting'])->name('thi-thu.cham-viet');
 
 Route::get('/thi-thu/ket-qua/{attemptId}', [MockTestController::class, 'result'])->name('thi-thu.ket-qua');
 Route::get('/thi-thu/ket-qua', function () {
