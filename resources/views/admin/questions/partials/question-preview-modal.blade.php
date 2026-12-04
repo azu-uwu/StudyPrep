@@ -299,6 +299,21 @@
             if (!payload) return;
             currentPreviewPayload = payload;
 
+            var stagingCommitForm = document.getElementById('stagingCommitForm');
+            var previewAssetBase = stagingCommitForm
+                ? String(stagingCommitForm.dataset.assetBase || '').replace(/\/$/, '')
+                : '';
+            var normalizePreviewAssetUrl = function (url) {
+                var normalized = String(url || '').trim();
+                if (!normalized) return '';
+                if (/^(?:https?:\/\/|data:image\/|blob:)/i.test(normalized)) return normalized;
+                if (/^\/?storage\//i.test(normalized)) {
+                    var storagePath = '/' + normalized.replace(/^\/+/, '');
+                    return previewAssetBase ? previewAssetBase + storagePath : storagePath;
+                }
+                return normalized;
+            };
+
             var skillKey = payload.skill_key || 'reading';
             var skillStyle = getSkillStyle(skillKey);
             var qSet = payload.question_set || null;
@@ -378,7 +393,7 @@
                 mediaWrap.style.padding = (isImage && mediaUrl) ? '6px' : '14px';
                 if (isImage && mediaUrl) {
                     var img = document.createElement('img');
-                    img.src = mediaUrl;
+                    img.src = normalizePreviewAssetUrl(mediaUrl);
                     img.alt = 'Hình minh họa câu hỏi';
                     img.style.cssText = 'width:100%;max-width:672px;max-height:420px;border-radius:8px;border:1px solid #cbd5e1;object-fit:contain;box-shadow:0 2px 8px rgba(15,23,42,0.08);display:block;margin:0 auto;';
                     mediaWrap.appendChild(img);
@@ -387,7 +402,7 @@
                 if (audioUrl) {
                     var audio = document.createElement('audio');
                     audio.controls = true;
-                    audio.src = audioUrl;
+                    audio.src = normalizePreviewAssetUrl(audioUrl);
                     audio.style.cssText = 'width:100%;height:40px;' + (isImage ? 'margin-top:12px;' : '');
                     mediaWrap.appendChild(audio);
                     hasStimulusAnything = true;
@@ -452,7 +467,7 @@
                                 if (!/^\/?storage\//i.test(src)) {
                                     el.remove();
                                 } else {
-                                    el.setAttribute('src', src.startsWith('/') ? src : '/' + src);
+                                    el.setAttribute('src', normalizePreviewAssetUrl(src));
                                     el.style.maxWidth = '100%';
                                     el.style.height = 'auto';
                                     el.style.display = 'block';

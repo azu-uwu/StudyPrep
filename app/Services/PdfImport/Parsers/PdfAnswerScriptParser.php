@@ -194,7 +194,7 @@ class PdfAnswerScriptParser
                     }
 
                     // 5. Mốc chuyển sang Giải thích / Explanation
-                    if (preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Lời\s*giải|Explanation)\s*[:\-]?\s*(.*)$/iu', $line, $em)) {
+                    if (preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Lời\s*giải|Dịch\s*nghĩa|Từ\s*vựng|Dẫn\s*chứng|Trích\s*dẫn|Evidence|Vocabulary|Explanation)\s*[:\-]?\s*(.*)$/iu', $line, $em)) {
                         $captureMode = 'explanation';
                         $body = trim($em[1]);
                         if ($body !== '') {

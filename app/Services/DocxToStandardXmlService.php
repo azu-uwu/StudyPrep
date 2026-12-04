@@ -483,7 +483,7 @@ class DocxToStandardXmlService
             $seqNum = (int) ($q['question_number'] ?? ($idx + 1));
             $rawGroupKey = trim((string) ($q['group_key'] ?? ''));
 
-            if ($partCode === 'PART6' && $seqNum >= 131 && $seqNum <= 146 && $rawGroupKey === '') {
+            if ($partCode === 'PART6' && $seqNum >= 131 && $seqNum <= 146) {
                 $blockIdx = intdiv($seqNum - 131, 4);
                 $gStart = 131 + ($blockIdx * 4);
                 $gEnd = min(146, $gStart + 3);
@@ -569,6 +569,11 @@ class DocxToStandardXmlService
                 $firstSeq = (int) ($sets[$i]['questions'][0]['seq'] ?? 0);
                 $lastSeq = (int) ($sets[$i]['questions'][count($sets[$i]['questions']) - 1]['seq'] ?? $firstSeq);
                 if ($firstSeq > 0) {
+                    if (($sets[$i]['part'] ?? '') === 'PART6' && count($sets[$i]['questions']) !== 4) {
+                        $sets[$i]['title'] = $firstSeq === $lastSeq
+                            ? "Question {$firstSeq}"
+                            : "Questions {$firstSeq}-{$lastSeq}";
+                    }
                     if (empty($sets[$i]['group_key'])) {
                         $sets[$i]['group_key'] = "R_{$firstSeq}_{$lastSeq}";
                     }
@@ -579,6 +584,8 @@ class DocxToStandardXmlService
                 }
             }
         }
+
+        $sets = $this->splitOversizedPart7StandardSets($sets);
 
         // Gộp các cụm Part 7 bị rớt thành 1 câu đơn lẻ vào cụm Part 7 liền kề (tối đa 5 câu/cụm)
         $sets = $this->mergeOrphanPart7StandardSets($sets);
@@ -630,6 +637,48 @@ class DocxToStandardXmlService
     }
 
     /**
+     * Splits accidentally combined Part 7 passages into balanced groups of no more than five questions.
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @return list<array<string, mixed>>
+     */
+    private function splitOversizedPart7StandardSets(array $sets): array
+    {
+        $splitSets = [];
+
+        foreach ($sets as $set) {
+            $questions = $set['questions'] ?? [];
+            $questionCount = count($questions);
+            if (($set['part'] ?? '') !== 'PART7' || $questionCount <= 5) {
+                $splitSets[] = $set;
+
+                continue;
+            }
+
+            $groupCount = (int) ceil($questionCount / 5);
+            $baseSize = intdiv($questionCount, $groupCount);
+            $remainder = $questionCount % $groupCount;
+            $offset = 0;
+
+            for ($groupIndex = 0; $groupIndex < $groupCount; $groupIndex++) {
+                $groupSize = $baseSize + ($groupIndex < $remainder ? 1 : 0);
+                $groupQuestions = array_slice($questions, $offset, $groupSize);
+                $offset += $groupSize;
+                $firstSeq = (int) ($groupQuestions[0]['seq'] ?? 0);
+                $lastSeq = (int) ($groupQuestions[count($groupQuestions) - 1]['seq'] ?? $firstSeq);
+                $group = $set;
+                $group['questions'] = $groupQuestions;
+                $group['set_key'] = 'PART7_R_'.$firstSeq.'_'.$lastSeq;
+                $group['group_key'] = "R_{$firstSeq}_{$lastSeq}";
+                $group['title'] = "Questions {$firstSeq}-{$lastSeq}";
+                $splitSets[] = $group;
+            }
+        }
+
+        return $splitSets;
+    }
+
+    /**
      * Gộp các cụm PART7 chỉ có 1 câu đơn lẻ vào cụm PART7 liền kề (ưu tiên cụm trước nếu tổng <= 5 câu).
      *
      * @param  list<array<string, mixed>>  $sets
@@ -656,7 +705,12 @@ class DocxToStandardXmlService
 
             $targetIdx = null;
             for ($p = $i - 1; $p >= 0; $p--) {
-                if (! isset($mergedIndices[$p]) && ($sets[$p]['part'] ?? '') === 'PART7' && count($sets[$p]['questions'] ?? []) <= 4) {
+                if (
+                    ! isset($mergedIndices[$p])
+                    && ($sets[$p]['part'] ?? '') === 'PART7'
+                    && count($sets[$p]['questions'] ?? []) <= 4
+                    && $this->canMergePart7Stimuli($sets[$p], $set)
+                ) {
                     $targetIdx = $p;
                     break;
                 }
@@ -667,7 +721,12 @@ class DocxToStandardXmlService
 
             if ($targetIdx === null) {
                 for ($n = $i + 1; $n < $total; $n++) {
-                    if (! isset($mergedIndices[$n]) && ($sets[$n]['part'] ?? '') === 'PART7' && count($sets[$n]['questions'] ?? []) <= 4) {
+                    if (
+                        ! isset($mergedIndices[$n])
+                        && ($sets[$n]['part'] ?? '') === 'PART7'
+                        && count($sets[$n]['questions'] ?? []) <= 4
+                        && $this->canMergePart7Stimuli($sets[$n], $set)
+                    ) {
                         $targetIdx = $n;
                         break;
                     }
@@ -714,6 +773,24 @@ class DocxToStandardXmlService
         }
 
         return $result;
+    }
+
+    /**
+     * Prevents an orphan question from being merged across a distinct passage boundary.
+     *
+     * @param  array<string, mixed>  $target
+     * @param  array<string, mixed>  $orphan
+     */
+    private function canMergePart7Stimuli(array $target, array $orphan): bool
+    {
+        $targetStimulus = trim((string) ($target['stimulus'] ?? ''));
+        $orphanStimulus = trim((string) ($orphan['stimulus'] ?? ''));
+
+        return $targetStimulus === ''
+            || $orphanStimulus === ''
+            || $targetStimulus === $orphanStimulus
+            || str_contains($targetStimulus, $orphanStimulus)
+            || str_contains($orphanStimulus, $targetStimulus);
     }
 
     /**
@@ -1327,13 +1404,11 @@ class DocxToStandardXmlService
                 $questions[$idx]['group_key'] = null;
             } elseif ($num >= 131 && $num <= 146) {
                 $questions[$idx]['part_code'] = 'PART6';
-                if (empty($questions[$idx]['group_key'])) {
-                    $blockIndex = intdiv($num - 131, 4);
-                    $start = 131 + ($blockIndex * 4);
-                    $end = $start + 3;
-                    $questions[$idx]['group_key'] = "range_{$start}_{$end}";
-                    $questions[$idx]['group_title'] = "Questions {$start}-{$end}";
-                }
+                $blockIndex = intdiv($num - 131, 4);
+                $start = 131 + ($blockIndex * 4);
+                $end = $start + 3;
+                $questions[$idx]['group_key'] = "range_{$start}_{$end}";
+                $questions[$idx]['group_title'] = "Questions {$start}-{$end}";
             } elseif ($num >= 147 && $num <= 200) {
                 $questions[$idx]['part_code'] = 'PART7';
             }

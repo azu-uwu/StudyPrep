@@ -30,6 +30,7 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
         $currentGroupMedia = null;
         $capturingStimulus = false;
         $activeQuestionNumber = null;
+        $questionsInCurrentGroup = 0;
         $activeOptionLetter = null;
         $inExplanation = false;
         $lastQuestionNumber = 100;
@@ -83,7 +84,18 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                     continue;
                 }
 
-                $rawLines = preg_split('/\R/u', str_replace("\f", "\n", $item['text'])) ?: [];
+                $itemText = str_replace("\f", "\n", $item['text']);
+                $itemText = (string) preg_replace(
+                    '/(?im)^\s*(Questions?\s+\d{3}\s*[-–—])\s*\R\s*(\d{3}\s+refer\s+to\b)/u',
+                    '$1$2',
+                    $itemText
+                );
+                $itemText = (string) preg_replace(
+                    '/(?im)^\s*(Questions?)\s*\R\s*(\d{3}\s*[-–—]\s*\d{3}\s+refer\s+to\b)/u',
+                    '$1 $2',
+                    $itemText
+                );
+                $rawLines = preg_split('/\R/u', $itemText) ?: [];
                 $lines = [];
                 foreach ($rawLines as $rl) {
                     // Tách các câu hỏi bị dính ngang do 2 cột gộp (VD: "(D) ... 148. What ...")
@@ -114,6 +126,7 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                             $currentGroupRangeEnd = null;
                             $currentGroupStimulus = null;
                             $currentGroupStimulusLines = [];
+                            $questionsInCurrentGroup = 0;
                             $capturingStimulus = false;
                             $activeOptionLetter = null;
                             $inExplanation = false;
@@ -137,6 +150,7 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupTitle = "Questions {$start}-{$end}";
                                 $currentGroupStimulus = null;
                                 $currentGroupStimulusLines = [];
+                                $questionsInCurrentGroup = 0;
                                 $currentGroupMedia = $this->findNearestImage($images, $usedImages, $blockY, 240.0);
                             }
                             $capturingStimulus = true;
@@ -213,12 +227,14 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupRangeEnd = $gEnd;
                                 $currentGroupKey = "R_{$gStart}_{$gEnd}";
                                 $currentGroupTitle = "Questions {$gStart}-{$gEnd}";
+                                $questionsInCurrentGroup = 0;
                             } elseif ($currentGroupRangeStart !== null && ($qNum < $currentGroupRangeStart || $qNum > $currentGroupRangeEnd)) {
                                 $currentGroupKey = null;
                                 $currentGroupTitle = null;
                                 $currentGroupStimulus = null;
                                 $currentGroupStimulusLines = [];
                                 $currentGroupMedia = null;
+                                $questionsInCurrentGroup = 0;
                             }
 
                             // Nếu options dính ngay cùng dòng với số câu (VD: "131. (A) foo (B) bar")
@@ -250,6 +266,9 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                                 'explanation' => null,
                                 'media_url' => $currentGroupMedia,
                             ];
+                            if ($currentGroupKey !== null) {
+                                $questionsInCurrentGroup++;
+                            }
                             $activeQuestionNumber = $qNum;
 
                             if ($inlineOptsTail !== null && $inlineOptsTail !== '') {
@@ -258,6 +277,38 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
 
                             continue;
                         }
+                    }
+
+                    if (
+                        $currentGroupKey !== null
+                        && $questionsInCurrentGroup > 0
+                        && $lastQuestionNumber >= 147
+                        && $activeQuestionNumber !== null
+                        && isset($questions[$activeQuestionNumber])
+                        && count($questions[$activeQuestionNumber]['options'] ?? []) >= 4
+                        && (
+                            preg_match('/^(?:From|To|Subject|Date|NOTICE\b|MEMO\b|E-?mail\b|Advertisement\b|Article\b|Passage\b)/iu', $line) === 1
+                            || (
+                                mb_strlen($line) >= 80
+                                && preg_match('/[đăơưạảãầấậẩẫằắặẳẵẹẻẽềếệểễịỉĩọỏõồốộổỗơờớợởỡụủũừứựửữỳýỵỷỹ]/iu', $line) !== 1
+                                && preg_match('/^(?:\(?[A-D]\)|(?:Question|Q|Câu)\b|\d{3}[\.\)])/iu', $line) !== 1
+                            )
+                        )
+                    ) {
+                        $currentGroupRangeStart = $lastQuestionNumber + 1;
+                        $currentGroupRangeEnd = 200;
+                        $currentGroupKey = "R_P7_FB_{$currentGroupRangeStart}";
+                        $currentGroupTitle = null;
+                        $currentGroupStimulusLines = [$line];
+                        $currentGroupStimulus = $line;
+                        $currentGroupMedia = $this->findNearestImage($images, $usedImages, $blockY, 240.0);
+                        $questionsInCurrentGroup = 0;
+                        $capturingStimulus = true;
+                        $activeQuestionNumber = null;
+                        $activeOptionLetter = null;
+                        $inExplanation = false;
+
+                        continue;
                     }
 
                     // 4. Đang thu thập đoạn văn / email / bảng biểu cho Part 6 / Part 7
@@ -580,7 +631,7 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
 
     private function isExplanationTriggerLine(string $line, bool $hasOptionsAlready): bool
     {
-        if (preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Lời\s*giải|Dịch\s*nghĩa|Tạm\s*dịch|Đáp\s*án(?:\s*đúng)?|Chọn\s*\(?[A-D]\)?|→\s*Chọn)\b/iu', $line) === 1) {
+        if (preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Lời\s*giải|Dịch\s*nghĩa|Từ\s*vựng|Dẫn\s*chứng|Trích\s*dẫn|Evidence|Vocabulary|Tạm\s*dịch|Đáp\s*án(?:\s*đúng)?|Chọn\s*\(?[A-D]\)?|→\s*Chọn)\b/iu', $line) === 1) {
             return true;
         }
 

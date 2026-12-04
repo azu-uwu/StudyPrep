@@ -431,6 +431,57 @@ class WordQuestionImportService
     }
 
     /**
+     * Joins wrapped TOEIC passage headers so a page or column break cannot hide a group boundary.
+     *
+     * @param  list<string>  $lines
+     * @return list<string>
+     */
+    private function normalizeWrappedReadingGroupHeaders(array $lines): array
+    {
+        $normalized = [];
+        $lineCount = count($lines);
+
+        for ($index = 0; $index < $lineCount; $index++) {
+            $line = trim((string) $lines[$index]);
+            $nextLine = trim((string) ($lines[$index + 1] ?? ''));
+
+            if (
+                preg_match('/^Questions?\s+\d{3}\s*[\-–—]\s*$/iu', $line) === 1
+                && preg_match('/^\d{3}\s+refer\s+to\b/iu', $nextLine) === 1
+            ) {
+                $normalized[] = $line.$nextLine;
+                $index++;
+
+                continue;
+            }
+
+            if (
+                preg_match('/^Questions?\s*$/iu', $line) === 1
+                && preg_match('/^\d{3}\s*[\-–—]\s*\d{3}\s+refer\s+to\b/iu', $nextLine) === 1
+            ) {
+                $normalized[] = $line.' '.$nextLine;
+                $index++;
+
+                continue;
+            }
+
+            if (
+                preg_match('/^Questions?\s+\d{3}\s*[\-–—]\s*\d{3}\s*$/iu', $line) === 1
+                && preg_match('/^refer\s+to\b/iu', $nextLine) === 1
+            ) {
+                $normalized[] = $line.' '.$nextLine;
+                $index++;
+
+                continue;
+            }
+
+            $normalized[] = $line;
+        }
+
+        return $normalized;
+    }
+
+    /**
      * Phân tích danh sách dòng văn bản thành các Đơn vị Câu hỏi Hoàn chỉnh cho đủ 4 kỹ năng TOEIC (15 phần ETS):
      * - Hỗ trợ lựa chọn A., (A), A), mũi tên/gạch đầu dòng (→, ->, -, •)
      * - Gộp song ngữ Anh–Việt sạch vào explanation (không rò rỉ phương án tiếng Anh sang explanation)
@@ -442,6 +493,7 @@ class WordQuestionImportService
      */
     public function parseLines(array $lines, string $importScope = 'AUTO'): array
     {
+        $lines = $this->normalizeWrappedReadingGroupHeaders($lines);
         $scope = strtoupper(trim($importScope)) ?: 'AUTO';
         $forcedPart = in_array($scope, self::FIXED_PART_CODES, true) ? $scope : null;
         $isLockedSingleSkill = in_array($scope, ['LISTENING', 'READING', 'SPEAKING', 'WRITING'], true);
@@ -489,7 +541,13 @@ class WordQuestionImportService
         };
 
         $flushQuestion = function () use (&$questions, &$currentQuestion): void {
-            if ($currentQuestion !== null && (trim((string) $currentQuestion['content']) !== '' || ! empty($currentQuestion['image_url']) || ! empty($currentQuestion['options']))) {
+            if ($currentQuestion !== null && (
+                trim((string) $currentQuestion['content']) !== ''
+                || ! empty($currentQuestion['image_url'])
+                || ! empty($currentQuestion['options'])
+                || ! empty($currentQuestion['correct'])
+                || ! empty($currentQuestion['explanation'])
+            )) {
                 $pCode = strtoupper((string) ($currentQuestion['part_code'] ?? 'PART5'));
                 $isProductive = in_array($pCode, self::PRODUCTIVE_PART_CODES, true);
 
@@ -780,7 +838,7 @@ class WordQuestionImportService
             }
 
             // 2. Nhận diện tiêu đề nhóm câu hỏi ("Questions 131-134...", "Questions 38-40 :", "Q131-134")
-            if (preg_match('/^(?:Questions|Câu|Q)\s*(\d{1,3})\s*[\-\–]\s*(\d{1,3})(?:\s+(?:refer\s+to|dựa\s+vào|liên\s+quan|sau\s+đây).*|\s*:.*)?$/iu', $line, $m)) {
+            if (preg_match('/^(?:Questions|Câu|Q)\s*(\d{1,3})\s*[\-\–—]\s*(\d{1,3})(?:\s+(?:refer\s+to|dựa\s+vào|liên\s+quan|sau\s+đây).*|\s*:.*)?$/iu', $line, $m)) {
                 $flushQuestion();
                 $inReadingTranscriptBlock = false;
                 $inDirectionsBlock = false;
@@ -847,9 +905,59 @@ class WordQuestionImportService
                 $stimContent = trim($m[1]);
                 $currentStimulus = $stimContent !== '' ? $stimContent : '';
                 $capturingStimulus = true;
-                if ($currentGroupKey === null && in_array($currentPart, array_merge(self::GROUPED_PART_CODES, ['SPK_T3', 'SPK_T4']), true)) {
+                if (in_array($currentPart, ['PART6', 'PART7'], true)) {
+                    $currentGroupKey = 'stim_'.md5($currentPart.'|'.$line.'|'.count($questions));
+                    $currentGroupTitle = null;
+                    $currentGroupRangeStart = null;
+                    $currentGroupRangeEnd = null;
+                } elseif ($currentGroupKey === null && in_array($currentPart, array_merge(self::GROUPED_PART_CODES, ['SPK_T3', 'SPK_T4']), true)) {
                     $currentGroupKey = 'stim_'.md5($currentPart.'|'.$line.'|'.count($questions));
                 }
+
+                continue;
+            }
+
+            if (
+                $activeSkill === 'reading'
+                && in_array($currentPart, ['PART6', 'PART7'], true)
+                && $currentQuestion !== null
+                && count($currentQuestion['options'] ?? []) >= 4
+                && empty($currentQuestion['_in_explanation'])
+                && preg_match('/^(?:From|To|Subject|Date|NOTICE\b|MEMO\b|E-?mail\b|Advertisement\b|Article\b|Passage\b)\s*[:\-]/iu', $line) === 1
+            ) {
+                $flushQuestion();
+                $currentGroupKey = 'stim_'.md5($currentPart.'|'.$line.'|'.count($questions));
+                $currentGroupTitle = null;
+                $currentGroupRangeStart = null;
+                $currentGroupRangeEnd = null;
+                $currentGroupImageUrl = null;
+                $currentStimulus = $line;
+                $capturingStimulus = true;
+                $inDirectionsBlock = false;
+
+                continue;
+            }
+
+            if (
+                $activeSkill === 'reading'
+                && $currentPart === 'PART7'
+                && $currentQuestion !== null
+                && count($currentQuestion['options'] ?? []) >= 4
+                && empty($currentQuestion['_in_explanation'])
+                && mb_strlen($line) >= 80
+                && ! $this->isVietnameseText($line)
+                && preg_match('/^(?:Question|Q|Câu|\d{3}[\.\)])\b/iu', $line) !== 1
+                && preg_match('/^\(?[A-D][\.\)]\s/u', $line) !== 1
+            ) {
+                $flushQuestion();
+                $currentGroupKey = 'stim_'.md5($currentPart.'|'.$line.'|'.count($questions));
+                $currentGroupTitle = null;
+                $currentGroupRangeStart = null;
+                $currentGroupRangeEnd = null;
+                $currentGroupImageUrl = null;
+                $currentStimulus = $line;
+                $capturingStimulus = true;
+                $inDirectionsBlock = false;
 
                 continue;
             }
@@ -881,6 +989,9 @@ class WordQuestionImportService
             if ($currentQuestion !== null && preg_match('/^(?:Đáp\s*án(?:\s*đúng)?|Đ\/A|Answer|Key|Correct|\[ANS)\s*[:\-]\s*\(?([A-D])\)?\]?/iu', $line, $m)) {
                 $currentQuestion['correct'] = strtoupper($m[1]);
                 $currentQuestion['_has_explicit_answer'] = true;
+                if (in_array($currentQuestion['part_code'] ?? '', ['PART5', 'PART6', 'PART7'], true)) {
+                    $currentQuestion['_in_explanation'] = true;
+                }
 
                 continue;
             }
@@ -899,7 +1010,7 @@ class WordQuestionImportService
 
             // 5. Nhận diện Giải thích chi tiết ▲ / Bài mẫu / Answers (Writing) / ➢ Chọn ...
             if ($currentQuestion !== null && (
-                preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Explanation|Bài\s*mẫu(?:\s*tham\s*khảo)?|Bài\s*nói\s*mẫu|Bài\s*viết\s*mẫu|Gợi\s*ý(?:\s*trả\s*lời|\s*triển\s*khai)?|Dàn\s*ý|Sample\s*(?:Answer|Response|Essay)|Model\s*Answer|Answers?)\s*(?:▲|[:\-])?\s*(.*)$/iu', $line, $m)
+                preg_match('/^(?:Giải\s*thích(?:\s*chi\s*tiết)?|Dịch\s*nghĩa|Từ\s*vựng|Dẫn\s*chứng|Trích\s*dẫn|Evidence|Vocabulary|Explanation|Bài\s*mẫu(?:\s*tham\s*khảo)?|Bài\s*nói\s*mẫu|Bài\s*viết\s*mẫu|Gợi\s*ý(?:\s*trả\s*lời|\s*triển\s*khai)?|Dàn\s*ý|Sample\s*(?:Answer|Response|Essay)|Model\s*Answer|Answers?)\s*(?:▲|[:\-])?\s*(.*)$/iu', $line, $m)
                 || preg_match('/^(?:➢|➤)\s*(.+)$/u', $line)
             )) {
                 $currentQuestion['_in_explanation'] = true;
@@ -1128,6 +1239,16 @@ class WordQuestionImportService
 
                 if ($inlineStemOptTail !== '' && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $inlineStemOptTail, $stemOptMatches, PREG_SET_ORDER)) {
                     $this->assignMultipleOptionsFromMatches($currentQuestion, $stemOptMatches, $inferredPart === 'PART2' ? 3 : 4);
+                }
+
+                if (
+                    in_array($inferredPart, ['PART5', 'PART6', 'PART7'], true)
+                    && preg_match('/^\(?([A-D])\)?$/u', $stem, $answerMatch) === 1
+                ) {
+                    $currentQuestion['content'] = '';
+                    $currentQuestion['correct'] = strtoupper($answerMatch[1]);
+                    $currentQuestion['_has_explicit_answer'] = true;
+                    $currentQuestion['_in_explanation'] = true;
                 }
 
                 continue;

@@ -2061,6 +2061,137 @@ TXT;
         @unlink($csvPath);
     }
 
+    public function test_reading_groups_use_fixed_part6_ranges_and_split_part7_groups_above_five_questions(): void
+    {
+        $service = app(DocxToStandardXmlService::class);
+        $questions = [];
+
+        for ($seq = 131; $seq <= 146; $seq++) {
+            $groupStart = 131 + (intdiv($seq - 131, 4) * 4);
+            $questions[] = [
+                'question_number' => $seq,
+                'part_code' => 'PART6',
+                'group_key' => 'incorrectly-merged-part6',
+                'group_title' => 'Questions 131-146',
+                'stimulus_text' => 'Part 6 passage '.$groupStart,
+                'content' => 'Blank '.$seq,
+                'options' => ['A' => 'one', 'B' => 'two', 'C' => 'three', 'D' => 'four'],
+                'correct' => 'A',
+            ];
+        }
+        for ($seq = 147; $seq <= 152; $seq++) {
+            $questions[] = [
+                'question_number' => $seq,
+                'part_code' => 'PART7',
+                'group_key' => 'incorrectly-merged-part7',
+                'group_title' => 'Questions 147-152',
+                'stimulus_text' => 'A shared Part 7 notice.',
+                'content' => 'Question '.$seq.'?',
+                'options' => ['A' => 'one', 'B' => 'two', 'C' => 'three', 'D' => 'four'],
+                'correct' => 'A',
+                'explanation' => 'Explanation '.$seq,
+            ];
+        }
+
+        $normalized = $service->enforceReadingPartsAndGrouping($questions);
+        $sets = $service->buildStandardSets($normalized);
+        $part6Counts = array_map(
+            static fn (array $set): int => count($set['questions']),
+            array_values(array_filter($sets, static fn (array $set): bool => $set['part'] === 'PART6'))
+        );
+        $part7Counts = array_map(
+            static fn (array $set): int => count($set['questions']),
+            array_values(array_filter($sets, static fn (array $set): bool => $set['part'] === 'PART7'))
+        );
+
+        $this->assertSame([4, 4, 4, 4], $part6Counts);
+        $this->assertSame([3, 3], $part7Counts);
+        $this->assertLessThanOrEqual(5, max($part7Counts));
+    }
+
+    public function test_docx_style_answer_lines_keep_all_explanation_paragraphs_until_the_next_question(): void
+    {
+        $questions = app(WordQuestionImportService::class)->parseLines([
+            'PART 7',
+            'Questions 147-150 refer to the following notice.',
+            'Notice text for the passage.',
+            '147. (A)',
+            'Giải thích: Chọn A vì nội dung thông báo xác nhận lịch mở cửa.',
+            'Dịch nghĩa: Thông báo cho biết cửa hàng mở cửa vào thứ Hai.',
+            'Từ vựng: opening hours nghĩa là giờ mở cửa.',
+            'Dẫn chứng: The store will reopen on Monday.',
+            '148. What day will the store reopen?',
+            '(A) Monday (B) Tuesday (C) Wednesday (D) Thursday',
+        ], 'READING');
+        $bySeq = collect($questions)->keyBy('question_number');
+
+        $this->assertSame('A', $bySeq[147]['correct']);
+        $this->assertStringContainsString('Chọn A vì nội dung thông báo', $bySeq[147]['explanation']);
+        $this->assertStringContainsString('Thông báo cho biết cửa hàng', $bySeq[147]['explanation']);
+        $this->assertStringContainsString('opening hours nghĩa là giờ mở cửa', $bySeq[147]['explanation']);
+        $this->assertStringContainsString('The store will reopen on Monday.', $bySeq[147]['explanation']);
+        $this->assertStringNotContainsString('What day will the store reopen?', $bySeq[147]['explanation']);
+    }
+
+    public function test_bulk_import_review_renders_question_matrix_and_explanation_warning(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $service = app(DocxToStandardXmlService::class);
+        $batchId = 'matrix_review_test';
+        $service->saveStagingPayload($batchId, [
+            'batch_id' => $batchId,
+            'file_name' => 'reading-review.docx',
+            'expires_at' => now()->addHour()->timestamp,
+            'sets' => [[
+                'part' => 'PART7',
+                'title' => 'Questions 156-157',
+                'stimulus' => '<div class="toeic-context-image my-2"><img src="/storage/staging/matrix_review_test/images/reading-context.png" class="img-fluid rounded border" alt="Reading context"></div><p>A notice for review.</p>',
+                'questions' => [
+                    [
+                        'seq' => 156,
+                        'content' => 'What is announced?',
+                        'options' => ['A' => 'A', 'B' => 'B', 'C' => 'C', 'D' => 'D'],
+                        'correct' => 'A',
+                        'explanation' => '',
+                        'errors' => [],
+                    ],
+                    [
+                        'seq' => 157,
+                        'content' => 'When does it begin?',
+                        'options' => ['A' => 'A', 'B' => 'B', 'C' => 'C', 'D' => 'D'],
+                        'correct' => 'B',
+                        'explanation' => 'The notice gives the date.',
+                        'errors' => [],
+                    ],
+                ],
+                'errors' => [],
+            ]],
+            'summary' => [
+                'total_questions' => 2,
+                'valid_questions' => 2,
+                'error_questions' => 0,
+                'image_count' => 0,
+                'transcript_count' => 0,
+            ],
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.questions.import.review', ['batchId' => $batchId]));
+
+        $response->assertOk();
+        $response->assertSee('id="srev-question-nav"', false);
+        $response->assertSee('Điều hướng câu hỏi');
+        $response->assertSee('id="srev-nav-q-0-0"', false);
+        $response->assertSee('data-nav-seq="156"', false);
+        $response->assertSee('data-nav-status="warning"', false);
+        $response->assertSee('Có đáp án đúng nhưng thiếu giải thích.');
+        $response->assertSee('Alt+E');
+        $response->assertSee('/storage/staging/matrix_review_test/images/reading-context.png', false);
+        $response->assertSee('Reading passage visual', false);
+        $response->assertSee('normalizePreviewAssetUrl', false);
+
+        $service->forgetStagingPayload($batchId);
+    }
+
     public function test_unified_preview_parses_full_writing_8_questions_from_docx(): void
     {
         $admin = User::factory()->admin()->create();

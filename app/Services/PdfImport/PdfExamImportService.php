@@ -1301,11 +1301,65 @@ class PdfExamImportService
             }
         }
 
+        $parsedQuestions = $this->splitOversizedPart7Questions($parsedQuestions);
+
         // Chống rơi câu đơn Part 7 (147..200): không cho phép bất kỳ câu Part 7 nào đứng đơn lẻ 1 câu
         $parsedQuestions = $this->mergeOrphanPart7Questions($parsedQuestions);
 
         $answerData['answers'] = $answers;
         $answerData['explanations'] = $explanations;
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Splits oversized Part 7 groups into balanced passage groups of no more than five questions.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @return list<array<string, mixed>>
+     */
+    private function splitOversizedPart7Questions(array $parsedQuestions): array
+    {
+        $indicesByGroup = [];
+        foreach ($parsedQuestions as $index => $question) {
+            if ((int) ($question['question_number'] ?? 0) < 147) {
+                continue;
+            }
+
+            $groupKey = (string) ($question['group_key'] ?? '');
+            if ($groupKey === '') {
+                continue;
+            }
+            $indicesByGroup[$groupKey][] = $index;
+        }
+
+        foreach ($indicesByGroup as $indices) {
+            if (count($indices) <= 5) {
+                continue;
+            }
+
+            usort($indices, static fn (int $left, int $right): int => ((int) ($parsedQuestions[$left]['question_number'] ?? 0)) <=> ((int) ($parsedQuestions[$right]['question_number'] ?? 0))
+            );
+            $groupCount = (int) ceil(count($indices) / 5);
+            $baseSize = intdiv(count($indices), $groupCount);
+            $remainder = count($indices) % $groupCount;
+            $offset = 0;
+
+            for ($groupIndex = 0; $groupIndex < $groupCount; $groupIndex++) {
+                $groupSize = $baseSize + ($groupIndex < $remainder ? 1 : 0);
+                $groupIndices = array_slice($indices, $offset, $groupSize);
+                $offset += $groupSize;
+                $firstSeq = (int) ($parsedQuestions[$groupIndices[0]]['question_number'] ?? 0);
+                $lastSeq = (int) ($parsedQuestions[$groupIndices[count($groupIndices) - 1]]['question_number'] ?? $firstSeq);
+                $groupKey = "R_P7_{$firstSeq}_{$lastSeq}";
+                $groupTitle = "Questions {$firstSeq}-{$lastSeq}";
+
+                foreach ($groupIndices as $questionIndex) {
+                    $parsedQuestions[$questionIndex]['group_key'] = $groupKey;
+                    $parsedQuestions[$questionIndex]['group_title'] = $groupTitle;
+                }
+            }
+        }
 
         return $parsedQuestions;
     }
@@ -1374,12 +1428,16 @@ class PdfExamImportService
                 && (int) $rm[2] > (int) $rm[1];
             if (count($mergedList[$i]['indices']) === 1 && ! $hasExplicitMultiRange) {
                 $targetIdx = null;
-                if ($i > 0 && count($mergedList[$i - 1]['indices']) + 1 <= 5) {
+                $canMergeBefore = $i > 0
+                    && count($mergedList[$i - 1]['indices']) + 1 <= 5
+                    && $this->canMergePart7Stimuli($mergedList[$i - 1]['stimulus'], $mergedList[$i]['stimulus']);
+                $canMergeAfter = $i + 1 < count($mergedList)
+                    && count($mergedList[$i + 1]['indices']) + 1 <= 5
+                    && $this->canMergePart7Stimuli($mergedList[$i + 1]['stimulus'], $mergedList[$i]['stimulus']);
+                if ($canMergeBefore) {
                     $targetIdx = $i - 1;
-                } elseif ($i + 1 < count($mergedList) && count($mergedList[$i + 1]['indices']) + 1 <= 5) {
+                } elseif ($canMergeAfter) {
                     $targetIdx = $i + 1;
-                } elseif ($i > 0) {
-                    $targetIdx = $i - 1;
                 }
 
                 if ($targetIdx !== null) {
@@ -1418,5 +1476,17 @@ class PdfExamImportService
         }
 
         return $parsedQuestions;
+    }
+
+    private function canMergePart7Stimuli(string $targetStimulus, string $orphanStimulus): bool
+    {
+        $targetStimulus = trim($targetStimulus);
+        $orphanStimulus = trim($orphanStimulus);
+
+        return $targetStimulus === ''
+            || $orphanStimulus === ''
+            || $targetStimulus === $orphanStimulus
+            || str_contains($targetStimulus, $orphanStimulus)
+            || str_contains($orphanStimulus, $targetStimulus);
     }
 }

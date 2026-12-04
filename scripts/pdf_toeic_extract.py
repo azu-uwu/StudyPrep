@@ -347,6 +347,46 @@ def sort_blocks_reading_order(
     return top_headers + left_blocks + right_blocks + other_headers
 
 
+def join_wrapped_reading_group_headers(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Keep split Questions N-M refer to headers intact across text lines and adjacent blocks."""
+    normalized_blocks = [dict(block) for block in blocks]
+
+    for block in normalized_blocks:
+        text = str(block.get("text", ""))
+        text = re.sub(
+            r"(?im)^\s*(Questions?\s+\d{3}\s*[-–—])\s*[\r\n]+\s*(\d{3}\s+refer\s+to\b)",
+            r"\1\2",
+            text,
+        )
+        text = re.sub(
+            r"(?im)^\s*(Questions?)\s*[\r\n]+\s*(\d{3}\s*[-–—]\s*\d{3}\s+refer\s+to\b)",
+            r"\1 \2",
+            text,
+        )
+        block["text"] = text
+
+    for index in range(1, len(normalized_blocks)):
+        previous_text = str(normalized_blocks[index - 1].get("text", ""))
+        current_text = str(normalized_blocks[index].get("text", ""))
+        previous_match = re.search(
+            r"(?is)(Questions?\s+\d{3}\s*[-–—]\s*)$",
+            previous_text,
+        )
+        current_match = re.match(r"(?is)^\s*(\d{3}\s+refer\s+to\b.*)$", current_text)
+        if previous_match is None:
+            previous_match = re.search(r"(?is)(Questions?)\s*$", previous_text)
+            current_match = re.match(r"(?is)^\s*(\d{3}\s*[-–—]\s*\d{3}\s+refer\s+to\b.*)$", current_text)
+
+        if previous_match is None or current_match is None:
+            continue
+
+        previous_text = previous_text[:previous_match.start()] + previous_match.group(1)
+        normalized_blocks[index - 1]["text"] = previous_text + " " + current_match.group(1)
+        normalized_blocks[index]["text"] = current_text[current_match.end():].lstrip()
+
+    return [block for block in normalized_blocks if str(block.get("text", "")).strip()]
+
+
 def has_table_grid_lines(f_page: Any, min_lines: int = 4) -> bool:
     """Fast PyMuPDF check for >= 4 horizontal/vertical table lines before calling pdfplumber."""
     try:
@@ -1041,6 +1081,7 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
 
             is_two_col = detect_two_column(text_blocks, page_width)
             sorted_blocks = sort_blocks_reading_order(text_blocks, page_width, is_two_col)
+            sorted_blocks = join_wrapped_reading_group_headers(sorted_blocks)
 
             # Check whether this page is a Part 1 Directions / Example page (skip all images on it)
             page_text = " ".join(b["text"] for b in sorted_blocks)
