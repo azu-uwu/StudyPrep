@@ -682,144 +682,103 @@
 .sp-vp-opt-row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
-    border: 1.5px solid #EEF1F7;
-    border-radius: 12px;
-    margin-bottom: 8px;
+    gap: 14px;
+    padding: 2px 0;
+    margin-bottom: 14px;
+    border: none;
+    background: transparent;
     cursor: pointer;
-    background: #FFFFFF;
-    transition: all 0.15s ease;
+    user-select: none;
+    transition: opacity 0.15s ease;
 }
 
-.sp-vp-opt-row:hover {
-    border-color: #5B4BF5;
-    background: #FBFBFF;
+.sp-vp-opt-row:last-child {
+    margin-bottom: 0;
+}
+
+.sp-vp-opt-row:not(.is-locked):hover .sp-vp-opt-radio {
+    border-color: #0076FE;
+    color: #0076FE;
 }
 
 .sp-vp-opt-row.is-selected {
-    border-color: #5B4BF5;
-    background: #F5F3FF;
+    border: none;
+    background: transparent;
 }
 
 .sp-vp-opt-radio {
-    width: 22px;
-    height: 22px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    border: 2px solid #CBD5E1;
-    display: flex;
+    border: 1.5px solid #E2E8F0;
+    background: #FFFFFF;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 800;
-    color: #64748B;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #475569;
     flex: none;
     transition: all 0.15s ease;
 }
 
 .sp-vp-opt-row.is-selected .sp-vp-opt-radio {
-    border-color: #5B4BF5;
-    background: #5B4BF5;
+    border-color: #0076FE;
+    background: #0076FE;
     color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(0, 118, 254, 0.3);
 }
 
 .sp-vp-opt-text {
-    font-size: 14px;
+    font-size: 14.5px;
     font-weight: 600;
     color: #1E293B;
+    line-height: 1.5;
 }
 
-/* ===== PHẢN HỒI TỨC THỜI CHO CHẾ ĐỘ LUYỆN TẬP PART 5 ===== */
-/* Khi người dùng chọn đáp án ĐÚNG: Tô xanh đáp án đã chọn, hiển thị biểu tượng đúng */
+/* ===== PHẢN HỒI TỨC THỜI CHO CHẾ ĐỘ LUYỆN TẬP: CHỈ TÔ HÌNH TRÒN CỦA CHỮ CÁI ===== */
+/* Khi người dùng chọn đáp án ĐÚNG: Chỉ tô xanh lá vào hình tròn */
 .sp-vp-opt-row.is-correct {
-    border-color: #22C55E !important;
-    background: #F0FDF4 !important;
+    border: none !important;
+    background: transparent !important;
 }
 
 .sp-vp-opt-row.is-correct .sp-vp-opt-radio {
     border-color: #22C55E !important;
     background: #22C55E !important;
     color: #FFFFFF !important;
+    box-shadow: 0 2px 8px rgba(34, 197, 94, 0.3);
 }
 
-.sp-vp-opt-row.is-correct .sp-vp-opt-text {
-    color: #166534 !important;
-    font-weight: 700;
-}
-
-/* Khi người dùng chọn đáp án SAI: Tô đỏ đáp án đã chọn, hiển thị biểu tượng sai */
+/* Khi người dùng chọn đáp án SAI: Chỉ tô đỏ vào hình tròn */
 .sp-vp-opt-row.is-incorrect {
-    border-color: #EF4444 !important;
-    background: #FEF2F2 !important;
+    border: none !important;
+    background: transparent !important;
 }
 
 .sp-vp-opt-row.is-incorrect .sp-vp-opt-radio {
     border-color: #EF4444 !important;
     background: #EF4444 !important;
     color: #FFFFFF !important;
+    box-shadow: 0 2px 8px rgba(239, 68, 68, 0.3);
 }
 
-.sp-vp-opt-row.is-incorrect .sp-vp-opt-text {
-    color: #991B1B !important;
-    font-weight: 700;
-}
-
-/* Đáp án đúng mục tiêu: Tô xanh khi người dùng chọn sai */
+/* Đáp án đúng mục tiêu: Tô xanh lá vào hình tròn đáp án đúng khi người dùng chọn sai */
 .sp-vp-opt-row.is-correct-target {
-    border-color: #22C55E !important;
-    background: #F0FDF4 !important;
+    border: none !important;
+    background: transparent !important;
 }
 
 .sp-vp-opt-row.is-correct-target .sp-vp-opt-radio {
     border-color: #22C55E !important;
     background: #22C55E !important;
     color: #FFFFFF !important;
+    box-shadow: 0 2px 8px rgba(34, 197, 94, 0.3);
 }
 
-.sp-vp-opt-row.is-correct-target .sp-vp-opt-text {
-    color: #166534 !important;
-    font-weight: 700;
-}
-
-/* Khóa các phương án sau khi đã trả lời hoặc đã xem giải thích */
+/* Khóa các phương án sau khi đã chọn đáp án */
 .sp-vp-opt-row.is-locked {
     cursor: default !important;
-}
-
-.sp-vp-opt-row.is-locked:hover {
-    box-shadow: none !important;
-    transform: none !important;
-}
-
-/* Badge biểu tượng trạng thái đúng/sai trên dòng phương án */
-.sp-vp-opt-status-badge {
-    margin-left: auto;
-    font-size: 12px;
-    font-weight: 800;
-    padding: 3px 10px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-}
-
-.sp-vp-opt-status-badge--correct {
-    background: #DCFCE7;
-    color: #15803D;
-    border: 1px solid #86EFAC;
-}
-
-.sp-vp-opt-status-badge--incorrect {
-    background: #FEE2E2;
-    color: #B91C1C;
-    border: 1px solid #FCA5A5;
-}
-
-.sp-vp-opt-status-badge--target {
-    background: #DCFCE7;
-    color: #15803D;
-    border: 1px solid #86EFAC;
 }
 
 /* ==========================================================================
@@ -1117,8 +1076,8 @@
 
     /* Kích thước phương án trả lời thuận tiện thao tác ngón tay */
     .sp-vp-opt-row {
-        padding: 11px 12px;
-        min-height: 46px;
+        padding: 2px 0;
+        min-height: 44px;
     }
 
     /* Bottom Sheet trên Mobile */
