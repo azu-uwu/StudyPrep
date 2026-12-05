@@ -287,17 +287,18 @@ class TestFormService
      * - Chặn câu hỏi làm vượt quá số lượng tối đa của Part hoặc tổng chỉ tiêu đề.
      *
      * @param  array<int, int|string>  $questionIds
-     * @return array{attached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
+     * @return array{attached: int, detached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
      */
     public function attachQuestions(
         TestForm $testForm,
         array $questionIds,
         ?int $preferredSequenceNo = null,
-        bool $autoActivateDrafts = true
+        bool $autoActivateDrafts = true,
+        string $replaceMode = 'append'
     ): array {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $questionIds), fn (int $id): bool => $id > 0)));
         if (empty($cleanIds)) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
         $testForm->loadMissing('blueprint');
@@ -312,10 +313,46 @@ class TestFormService
             ->keyBy('question_id');
 
         if ($candidates->isEmpty()) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
-        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts): array {
+        $normalizedReplaceMode = in_array($replaceMode, ['append', 'replace_parts', 'replace_all'], true)
+            ? $replaceMode
+            : 'append';
+
+        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts, $normalizedReplaceMode): array {
+            $detachedCount = 0;
+            if ($normalizedReplaceMode === 'replace_all') {
+                $detachedCount = DB::table('test_form_question')
+                    ->where('test_form_id', $testForm->test_form_id)
+                    ->delete();
+            } elseif ($normalizedReplaceMode === 'replace_parts') {
+                $incomingPartCodes = $candidates
+                    ->map(fn (Question $q): string => strtoupper((string) ($q->section?->code ?? '')))
+                    ->filter(fn (string $code): bool => $code !== '' && array_key_exists($code, $partTargets))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (! empty($incomingPartCodes)) {
+                    $detachIds = DB::table('test_form_question')
+                        ->join('questions', 'questions.question_id', '=', 'test_form_question.question_id')
+                        ->join('exam_section', 'exam_section.section_id', '=', 'questions.section_id')
+                        ->where('test_form_question.test_form_id', $testForm->test_form_id)
+                        ->whereIn(DB::raw('UPPER(exam_section.code)'), $incomingPartCodes)
+                        ->pluck('test_form_question.question_id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->all();
+
+                    if (! empty($detachIds)) {
+                        $detachedCount = DB::table('test_form_question')
+                            ->where('test_form_id', $testForm->test_form_id)
+                            ->whereIn('question_id', $detachIds)
+                            ->delete();
+                    }
+                }
+            }
+
             $existingRows = DB::table('test_form_question')
                 ->where('test_form_id', $testForm->test_form_id)
                 ->get(['question_id', 'sequence_no']);
@@ -407,6 +444,7 @@ class TestFormService
 
             return [
                 'attached' => count($rows),
+                'detached' => $detachedCount,
                 'skipped' => $skippedDuplicate,
                 'rejected_skill' => $rejectedSkill,
                 'rejected_limit' => $rejectedLimit,

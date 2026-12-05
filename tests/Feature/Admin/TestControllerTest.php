@@ -1057,4 +1057,65 @@ TXT;
         $response->assertSee('/storage/questions/images/table_167_171.png', false);
         $response->assertDontSee('&lt;div class=&quot;toeic-context-image', false);
     }
+
+    public function test_attach_questions_replace_parts_replaces_existing_questions_when_test_quota_is_full(): void
+    {
+        $this->seedSectionsAndBlueprints();
+        $service = app(TestFormService::class);
+
+        $listeningTest = $service->create([
+            'title' => 'test L replace check',
+            'exam_type' => TestForm::EXAM_TYPE_LISTENING,
+        ]);
+
+        // Đề đã có sẵn 6 câu PART1 và 2 câu PART2 cũ
+        $oldPart1Ids = [];
+        for ($i = 0; $i < 6; $i++) {
+            $oldPart1Ids[] = $this->createStandaloneQuestion('PART1', Question::STATUS_ACTIVE);
+        }
+        $oldPart2Ids = [
+            $this->createStandaloneQuestion('PART2', Question::STATUS_ACTIVE),
+            $this->createStandaloneQuestion('PART2', Question::STATUS_ACTIVE),
+        ];
+        $service->attachQuestions($listeningTest, array_merge($oldPart1Ids, $oldPart2Ids));
+
+        // Nhập mới 6 câu PART1 khác
+        $newPart1Ids = [];
+        for ($i = 0; $i < 6; $i++) {
+            $newPart1Ids[] = $this->createStandaloneQuestion('PART1', Question::STATUS_ACTIVE);
+        }
+
+        // Chế độ append mặc định sẽ bị rejected_limit = 6 vì PART1 đã đủ 6/6
+        $appendResult = $service->attachQuestions($listeningTest, $newPart1Ids);
+        $this->assertSame(0, $appendResult['attached']);
+        $this->assertSame(6, $appendResult['rejected_limit']);
+
+        // Chế độ replace_parts gỡ 6 câu PART1 cũ, giữ 2 câu PART2 cũ, gắn 6 câu PART1 mới
+        $replaceResult = $service->attachQuestions($listeningTest, $newPart1Ids, replaceMode: 'replace_parts');
+        $this->assertSame(6, $replaceResult['detached']);
+        $this->assertSame(6, $replaceResult['attached']);
+        $this->assertSame(0, $replaceResult['rejected_limit']);
+
+        $currentIds = DB::table('test_form_question')
+            ->where('test_form_id', $listeningTest->test_form_id)
+            ->pluck('question_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        foreach ($oldPart1Ids as $oldId) {
+            $this->assertNotContains($oldId, $currentIds);
+        }
+        foreach ($oldPart2Ids as $keptId) {
+            $this->assertContains($keptId, $currentIds);
+        }
+        foreach ($newPart1Ids as $newId) {
+            $this->assertContains($newId, $currentIds);
+        }
+
+        // Chế độ replace_all gỡ toàn bộ (8 câu) và chỉ giữ bộ mới
+        $replaceAllResult = $service->attachQuestions($listeningTest, $oldPart2Ids, replaceMode: 'replace_all');
+        $this->assertSame(8, $replaceAllResult['detached']);
+        $this->assertSame(2, $replaceAllResult['attached']);
+        $this->assertSame(2, DB::table('test_form_question')->where('test_form_id', $listeningTest->test_form_id)->count());
+    }
 }

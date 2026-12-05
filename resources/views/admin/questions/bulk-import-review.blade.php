@@ -142,7 +142,7 @@
                         <option value="DRAFT" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'DRAFT' ? 'selected' : '' }}>Bản nháp (DRAFT)</option>
                     </select>
 
-                    <select name="target_test_id" class="srev-input" style="width: auto; max-width: 240px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
+                    <select name="target_test_id" id="srev-target-test-id" class="srev-input" style="width: auto; max-width: 240px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
                         <option value="">-- Chỉ lưu Ngân hàng --</option>
                         @foreach ($availableTests as $testOption)
                             <option value="{{ $testOption->test_form_id }}" {{ (int) ($staging['target_test_id'] ?? 0) === (int) $testOption->test_form_id ? 'selected' : '' }}>
@@ -150,8 +150,27 @@
                             </option>
                         @endforeach
                     </select>
+
+                    <select name="target_attach_mode" id="srev-target-attach-mode" class="srev-input" style="width: auto; max-width: 210px; padding: 4px 8px; font-size: 12px; font-weight: 700; {{ empty($staging['target_test_id']) ? 'display: none;' : '' }}">
+                        <option value="replace_parts" selected>Thay câu cũ cùng Part</option>
+                        <option value="replace_all">Thay toàn bộ câu của đề</option>
+                        <option value="append">Chỉ gắn thêm vào chỗ trống</option>
+                    </select>
                 </div>
             </div>
+            <script>
+                (function () {
+                    const testSelect = document.getElementById('srev-target-test-id');
+                    const modeSelect = document.getElementById('srev-target-attach-mode');
+                    if (testSelect && modeSelect) {
+                        const syncModeVisibility = () => {
+                            modeSelect.style.display = testSelect.value ? '' : 'none';
+                        };
+                        testSelect.addEventListener('change', syncModeVisibility);
+                        syncModeVisibility();
+                    }
+                })();
+            </script>
 
             {{-- Thanh đối soát nhanh chỉ tiêu từng Part chuẩn ETS --}}
             <div id="srev-part-quota-bar" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 11.5px;">
@@ -721,11 +740,13 @@
             var content = question.querySelector('textarea[name$="[content]"]');
             var missingContent = content && content.value.trim() === ''
                 && !(partCode === 'PART6' && card.querySelector('textarea[name$="[stimulus]"]') && card.querySelector('textarea[name$="[stimulus]"]').value.trim() !== '')
-                && partCode !== 'PART1';
+                && partCode !== 'PART1'
+                && partCode !== 'PART2';
             var missingOption = false;
             var missingCorrect = false;
             if (!productive) {
-                ['A', 'B', 'C', 'D'].forEach(function (letter) {
+                var expectedLetters = partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+                expectedLetters.forEach(function (letter) {
                     var option = question.querySelector('input[name$="[options][' + letter + ']"]');
                     if (!option || option.value.trim() === '') missingOption = true;
                 });
@@ -1165,7 +1186,7 @@
                 var qHasError = false;
                 var qDynamicErrs = [];
 
-                if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1') {
+                if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1' && partCode !== 'PART2') {
                     qHasError = true;
                     qDynamicErrs.push('Thiếu nội dung câu hỏi.');
                 }
@@ -1221,8 +1242,13 @@
                 if (!qDynBadge) {
                     qDynBadge = document.createElement('div');
                     qDynBadge.className = 'srev-q-dyn-err';
-                    qDynBadge.style.cssText = 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;';
-                    box.appendChild(qDynBadge);
+                    qDynBadge.style.cssText = 'margin:4px 0 6px;display:flex;flex-wrap:wrap;gap:4px;';
+                    var qHeadRow = box.firstElementChild;
+                    if (qHeadRow && qHeadRow.parentNode === box) {
+                        qHeadRow.insertAdjacentElement('afterend', qDynBadge);
+                    } else {
+                        box.appendChild(qDynBadge);
+                    }
                 }
                 qDynBadge.innerHTML = qDynamicErrs.map(function (msg) {
                     return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
@@ -1293,6 +1319,13 @@
         var file = input && input.files && input.files[0] ? input.files[0] : null;
         if (!file) return;
 
+        var commitForm = document.getElementById('stagingCommitForm');
+        var uploadUrl = commitForm ? commitForm.getAttribute('data-upload-image-url') : '';
+        if (uploadUrl && window.fetch) {
+            uploadClipboardOrFileToStaging(sIdx, file);
+            return;
+        }
+
         var blobUrl = URL.createObjectURL(file);
         var previewImg = document.getElementById('set-image-preview-' + sIdx);
         var previewWrap = document.getElementById('set-image-preview-wrap-' + sIdx);
@@ -1354,6 +1387,8 @@
         }
     }
 
+    var pendingImageUploads = {};
+
     function uploadClipboardOrFileToStaging(sIdx, file) {
         var commitForm = document.getElementById('stagingCommitForm');
         var uploadUrl = commitForm ? commitForm.getAttribute('data-upload-image-url') : '';
@@ -1364,6 +1399,21 @@
         var emptyWrap = document.getElementById('set-image-empty-' + sIdx);
         var mediaHidden = document.getElementById('set-media-' + sIdx);
         var fileInput = document.getElementById('set-image-file-' + sIdx);
+
+        if (fileInput && typeof DataTransfer !== 'undefined') {
+            try {
+                var dt = new DataTransfer();
+                dt.items.add(file);
+                fileInput.files = dt.files;
+            } catch (e) {}
+        }
+        if (mediaHidden) mediaHidden.value = '__PENDING_UPLOAD__:' + (file.name || ('clipboard_' + sIdx + '.png'));
+        var setCardInit = document.getElementById('srev-set-' + sIdx);
+        if (setCardInit) {
+            setCardInit.querySelectorAll('.srev-q-box input[name$="[media_url]"]').forEach(function (qMediaInput) {
+                qMediaInput.value = mediaHidden ? mediaHidden.value : '';
+            });
+        }
 
         if (previewImg) {
             var oldBlob = previewImg.getAttribute('data-blob-url');
@@ -1383,7 +1433,7 @@
         if (uploadUrl && csrfToken && window.fetch) {
             var fd = new FormData();
             fd.append('image', file, file.name || ('clipboard_' + sIdx + '.png'));
-            fetch(uploadUrl, {
+            var uploadPromise = fetch(uploadUrl, {
                 method: 'POST',
                 headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
                 body: fd
@@ -1402,7 +1452,10 @@
                     }
                     recalculateReviewStats();
                 }
-            }).catch(function () {});
+            }).catch(function () {}).finally(function () {
+                delete pendingImageUploads[sIdx];
+            });
+            pendingImageUploads[sIdx] = uploadPromise;
         }
     }
 
@@ -1522,6 +1575,14 @@
         updateToggleAllButtonLabel();
 
         commitForm.addEventListener('submit', function (e) {
+            var activeUploads = Object.keys(pendingImageUploads).map(function (k) { return pendingImageUploads[k]; });
+            if (activeUploads.length > 0) {
+                e.preventDefault();
+                Promise.all(activeUploads).then(function () {
+                    commitForm.requestSubmit ? commitForm.requestSubmit() : commitForm.submit();
+                });
+                return;
+            }
             recalculateReviewStats();
             var blockingCards = commitForm.querySelectorAll('.review-set-card[data-has-error="1"]');
             var criticalBadges = [];
