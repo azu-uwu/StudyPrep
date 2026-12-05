@@ -167,6 +167,13 @@ class StatisticsTest extends TestCase
         $response->assertSee('Chưa có dữ liệu phân tích điểm yếu');
         $response->assertSee('Chưa có hoạt động nào');
         $response->assertDontSee('câu sai cần ôn lại'); // Thẻ câu sai phải ẩn khi 0 câu sai
+        $response->assertDontSee('Xem chi tiết từ vựng');
+
+        $htmlWithoutScripts = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $response->getContent()) ?? '';
+        $this->assertStringNotContainsString('pt-btn-full-width', $htmlWithoutScripts);
+        $this->assertStringNotContainsString('Xem tất cả điểm yếu', $htmlWithoutScripts);
+        $this->assertStringNotContainsString(url('/cai-thien?tab=weakness'), $htmlWithoutScripts);
+        $this->assertStringNotContainsString('Xem tất cả', $htmlWithoutScripts);
     }
 
     public function test_reading_practice_only_calculates_correct_stats(): void
@@ -438,6 +445,8 @@ class StatisticsTest extends TestCase
         $response->assertSee('3'); // Nắm vững
         $response->assertSee('1'); // Dễ quên
         $response->assertSee('75%'); // 3 / 4 = 75%
+        $response->assertSee('Xem chi tiết từ vựng');
+        $response->assertSee('href="'.url('/tu-vung').'"', false);
     }
 
     public function test_recent_activities_shows_latest_attempts_in_order_max_three(): void
@@ -458,6 +467,8 @@ class StatisticsTest extends TestCase
 
         // Xem tất cả điều hướng về trang Lịch sử
         $response->assertSee(url('/lich-su'));
+        $response->assertSee('Xem tất cả');
+        $response->assertDontSee('Xem chi tiết từ vựng');
     }
 
     public function test_user_cannot_see_other_user_statistics(): void
