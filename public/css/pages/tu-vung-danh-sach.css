@@ -130,6 +130,14 @@
     line-height: 1.3;
 }
 
+.tv-topic-desc {
+    font-size: 14px;
+    font-weight: 600;
+    color: #475569;
+    margin: 0;
+    line-height: 1.45;
+}
+
 .tv-topic-vocab-count {
     font-size: 13.5px;
     font-weight: 600;
@@ -466,6 +474,52 @@
     box-shadow: 0 2px 12px rgba(17, 28, 45, 0.04);
 }
 
+.tv-learned-stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+    padding-bottom: 16px;
+    border-bottom: 1px dashed var(--sp-border, #EEF1F7);
+}
+
+.tv-learned-stat-chip {
+    background: #F8FAFC;
+    border: 1px solid #EEF1F7;
+    border-radius: 14px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tv-learned-stat-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #64748B;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.tv-learned-stat-val {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--sp-text-main, #111C2D);
+}
+
+.tv-learned-stat-val--primary {
+    color: #0076FE;
+}
+
+.tv-learned-stat-val--green {
+    color: #059669;
+}
+
+.tv-learned-stat-val--red {
+    color: #DC2626;
+}
+
 .tv-progress-rows {
     display: flex;
     flex-direction: column;
@@ -779,6 +833,17 @@
     margin-bottom: 8px;
 }
 
+.tv-vocab-topic-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #EFF6FF;
+    color: #0284C7;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
 .tv-vocab-word {
     font-size: 22px;
     font-weight: 800;
@@ -820,7 +885,7 @@
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(17, 28, 45, 0.12);
     padding: 6px;
-    min-width: 190px;
+    min-width: 215px;
     z-index: 150;
     display: none;
     font-family: var(--sp-font-family, 'Nunito', sans-serif);
@@ -1141,9 +1206,24 @@
     .tv-progress-cta-wrap {
         gap: 12px;
     }
+
+    .tv-learned-stats-row {
+        gap: 8px;
+    }
+
+    .tv-learned-stat-chip {
+        padding: 9px 10px;
+    }
+
+    .tv-learned-stat-val {
+        font-size: 18px;
+    }
 }
 
 @media (max-width: 480px) {
+    .tv-learned-stats-row {
+        grid-template-columns: 1fr;
+    }
     .tv-progress-cta-wrap {
         flex-direction: column;
         align-items: stretch;

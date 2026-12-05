@@ -1,4 +1,19 @@
-<x-layouts.app active="tu-vung" :title="'Chọn từ muốn học - ' . ($topic['name'] ?? 'StudyPrep')">
+@php
+    $isLearnedMode = $isLearnedMode ?? false;
+    $backListUrl = $isLearnedMode
+        ? route('tu-vung.learned')
+        : route('tu-vung.show', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]);
+    $flashcardBaseUrl = $isLearnedMode
+        ? route('tu-vung.learned.flashcard')
+        : route('tu-vung.flashcard', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]);
+    $filterCounts = $filterCounts ?? [
+        'all' => count($vocabularies),
+        'mastered' => count(array_filter($vocabularies, fn (array $vocab): bool => ($vocab['status'] ?? 'new') === 'mastered')),
+        'review' => count(array_filter($vocabularies, fn (array $vocab): bool => ($vocab['status'] ?? 'new') === 'review')),
+    ];
+@endphp
+
+<x-layouts.app active="tu-vung" :title="($isLearnedMode ? 'Chọn từ muốn ôn lại - ' : 'Chọn từ muốn học - ') . ($topic['name'] ?? 'StudyPrep')">
 
 @push('styles')
     {{-- CSS kế thừa và CSS riêng cho trang Chọn từ --}}
@@ -10,23 +25,29 @@
 
     {{-- ===== 1. HEADER: QUAY LẠI & TIÊU ĐỀ ===== --}}
     <div class="tv-select-header">
-        <a href="{{ route('tu-vung.show', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}"
+        <a href="{{ $backListUrl }}"
            class="tv-select-back-btn"
-           title="Quay lại danh sách từ vựng"
-           aria-label="Quay lại danh sách từ vựng">
+           title="{{ $isLearnedMode ? 'Quay lại từ vựng đã học' : 'Quay lại danh sách từ vựng' }}"
+           aria-label="{{ $isLearnedMode ? 'Quay lại từ vựng đã học' : 'Quay lại danh sách từ vựng' }}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
         </a>
 
         <div class="tv-select-header-text">
-            <h1 class="tv-select-title">Chọn từ muốn học</h1>
-            <p class="tv-select-subtitle">Chọn những từ bạn muốn thêm vào phiên học này.</p>
+            <h1 class="tv-select-title">{{ $isLearnedMode ? 'Chọn từ muốn ôn lại' : 'Chọn từ muốn học' }}</h1>
+            <p class="tv-select-subtitle">{{ $isLearnedMode ? 'Chọn những từ đã học bạn muốn thêm vào phiên ôn tập này.' : 'Chọn những từ bạn muốn thêm vào phiên học này.' }}</p>
         </div>
     </div>
 
     @if(count($vocabularies) > 0)
-        {{-- ===== 2. THANH CÔNG CỤ: BỘ ĐẾM & CHỌN TẤT CẢ ===== --}}
+        {{-- ===== 2. BỘ LỌC TRẠNG THÁI HỌC TẬP (TẤT CẢ | NẮM VỮNG | DỄ QUÊN) ===== --}}
+        <x-vocabulary-filter-tabs
+            :filter-counts="$filterCounts"
+            initial-tab="all"
+            :total-count="count($vocabularies)" />
+
+        {{-- ===== 3. THANH CÔNG CỤ: BỘ ĐẾM & CHỌN TẤT CẢ ===== --}}
         <div class="tv-select-toolbar">
             <div class="tv-select-counter">
                 <span>Số từ đã chọn:</span>
@@ -70,12 +91,14 @@
                     $vPos = $vocab['part_of_speech'] ?? 'Từ vựng';
                     $vPronunciation = $vocab['pronunciation'] ?? '';
                     $vCefr = $vocab['cefr_level'] ?? 'B1';
+                    $vStatus = $vocab['status'] ?? 'new';
                     $badgeColor = $cefrColors[$vCefr] ?? '#10B981';
                 @endphp
 
                 <div class="tv-select-item"
                      id="select-item-{{ $vId }}"
                      data-id="{{ $vId }}"
+                     data-status="{{ $vStatus }}"
                      tabindex="0"
                      role="checkbox"
                      aria-checked="false"
@@ -130,6 +153,21 @@
             @endforeach
         </div>
 
+        {{-- Trạng thái rỗng khi bộ lọc không có từ vựng phù hợp --}}
+        <div class="tv-empty-filter-state" id="emptyFilterState" style="display: none;">
+            <div class="tv-empty-filter-icon">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+            </div>
+            <h4 class="tv-empty-filter-title">Chưa có từ vựng nào trong mục này</h4>
+            <p class="tv-empty-filter-desc">Bạn có thể chuyển sang tab khác hoặc xem lại toàn bộ từ vựng để chọn từ học Flashcard.</p>
+            <x-button variant="neutral" size="small" onclick="resetToAllFilter()">
+                Xem tất cả từ vựng
+            </x-button>
+        </div>
+
         {{-- ===== 4. THANH HÀNH ĐỘNG CỐ ĐỊNH Ở ĐÁY ===== --}}
         <div class="tv-select-action-card">
             <div class="tv-select-action-info">
@@ -140,7 +178,7 @@
             <div class="tv-select-action-btns">
                 <x-button variant="neutral"
                           size="medium"
-                          href="{{ route('tu-vung.show', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}">
+                          href="{{ $backListUrl }}">
                     Quay lại
                 </x-button>
 
@@ -187,27 +225,88 @@
 
 @push('scripts')
 <script>
-    // Danh sách ID các từ được chọn
+    // Danh sách ID các từ được chọn (bảo toàn xuyên suốt khi chuyển tab lọc)
     const selectedWordIds = new Set();
+    let currentFilter = 'all';
     const allAvailableIds = [
         @foreach($vocabularies as $vocab)
             '{{ $vocab['vocabulary_id'] ?? $loop->iteration }}',
         @endforeach
     ];
     const totalWords = allAvailableIds.length;
-    const flashcardBaseUrl = "{{ route('tu-vung.flashcard', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}";
+    const flashcardBaseUrl = "{{ $flashcardBaseUrl }}";
+
+    // Lấy danh sách thẻ từ đang hiển thị theo tab lọc hiện tại
+    function getVisibleItems() {
+        return Array.from(document.querySelectorAll('#tvSelectList .tv-select-item')).filter(item => {
+            const status = item.getAttribute('data-status') || 'new';
+            return currentFilter === 'all' || status === currentFilter;
+        });
+    }
+
+    // 0. Chuyển tab lọc trạng thái (Tất cả / Nắm vững / Dễ quên) mà không mất các từ đã chọn
+    function setFilterTab(filter, tabElement) {
+        currentFilter = ['all', 'mastered', 'review'].includes(filter) ? filter : 'all';
+
+        if (!tabElement) {
+            tabElement = document.querySelector(`.tv-filter-tab-btn[data-filter="${currentFilter}"]`);
+        }
+
+        document.querySelectorAll('.tv-filter-tab-btn').forEach(btn => {
+            btn.classList.remove('is-active');
+            btn.setAttribute('aria-selected', 'false');
+        });
+
+        if (tabElement) {
+            tabElement.classList.add('is-active');
+            tabElement.setAttribute('aria-selected', 'true');
+        }
+
+        const items = document.querySelectorAll('#tvSelectList .tv-select-item');
+        let visibleCount = 0;
+
+        items.forEach(item => {
+            const itemStatus = item.getAttribute('data-status') || 'new';
+            const isVisible = currentFilter === 'all' || itemStatus === currentFilter;
+
+            item.style.display = isVisible ? '' : 'none';
+            if (isVisible) {
+                visibleCount++;
+            }
+        });
+
+        const selectList = document.getElementById('tvSelectList');
+        const emptyState = document.getElementById('emptyFilterState');
+        if (selectList && emptyState) {
+            if (visibleCount === 0 && items.length > 0) {
+                selectList.style.display = 'none';
+                emptyState.style.display = 'flex';
+            } else {
+                selectList.style.display = '';
+                emptyState.style.display = 'none';
+            }
+        }
+
+        updateSelectionStateUI();
+    }
+
+    function resetToAllFilter() {
+        const allTab = document.querySelector('.tv-filter-tab-btn[data-filter="all"]');
+        setFilterTab('all', allTab);
+    }
 
     // 1. Chọn / Bỏ chọn một từ cụ thể
     function toggleSelectWord(wordId) {
-        const itemElem = document.getElementById('select-item-' + wordId);
+        const normalizedId = String(wordId);
+        const itemElem = document.getElementById('select-item-' + normalizedId);
         if (!itemElem) return;
 
-        if (selectedWordIds.has(wordId)) {
-            selectedWordIds.delete(wordId);
+        if (selectedWordIds.has(normalizedId)) {
+            selectedWordIds.delete(normalizedId);
             itemElem.classList.remove('is-selected');
             itemElem.setAttribute('aria-checked', 'false');
         } else {
-            selectedWordIds.add(wordId);
+            selectedWordIds.add(normalizedId);
             itemElem.classList.add('is-selected');
             itemElem.setAttribute('aria-checked', 'true');
         }
@@ -223,30 +322,40 @@
         }
     }
 
-    // 3. Chọn tất cả / Bỏ chọn tất cả
+    // 3. Chọn tất cả / Bỏ chọn tất cả trong phạm vi tab đang hiển thị (giữ nguyên các từ đã chọn ở tab khác)
     function toggleSelectAll() {
-        if (selectedWordIds.size === totalWords) {
-            // Đã chọn toàn bộ -> Bỏ chọn tất cả
-            selectedWordIds.clear();
-            allAvailableIds.forEach(id => {
-                const item = document.getElementById('select-item-' + id);
-                if (item) {
-                    item.classList.remove('is-selected');
-                    item.setAttribute('aria-checked', 'false');
-                }
+        const visibleItems = getVisibleItems();
+        if (visibleItems.length === 0) {
+            return;
+        }
+
+        const visibleIds = visibleItems.map(item => String(item.getAttribute('data-id')));
+        const allVisibleSelected = visibleIds.every(id => selectedWordIds.has(id));
+
+        if (allVisibleSelected) {
+            visibleItems.forEach(item => {
+                const id = String(item.getAttribute('data-id'));
+                selectedWordIds.delete(id);
+                item.classList.remove('is-selected');
+                item.setAttribute('aria-checked', 'false');
             });
-            showSelectToast('Đã bỏ chọn toàn bộ từ vựng.');
+            showSelectToast(
+                currentFilter === 'all'
+                    ? 'Đã bỏ chọn toàn bộ từ vựng.'
+                    : 'Đã bỏ chọn tất cả từ trong mục hiện tại.'
+            );
         } else {
-            // Chưa chọn hết -> Chọn tất cả
-            allAvailableIds.forEach(id => {
+            visibleItems.forEach(item => {
+                const id = String(item.getAttribute('data-id'));
                 selectedWordIds.add(id);
-                const item = document.getElementById('select-item-' + id);
-                if (item) {
-                    item.classList.add('is-selected');
-                    item.setAttribute('aria-checked', 'true');
-                }
+                item.classList.add('is-selected');
+                item.setAttribute('aria-checked', 'true');
             });
-            showSelectToast('Đã chọn tất cả ' + totalWords + ' từ vựng.');
+            showSelectToast(
+                currentFilter === 'all'
+                    ? 'Đã chọn tất cả ' + visibleIds.length + ' từ vựng.'
+                    : 'Đã chọn tất cả ' + visibleIds.length + ' từ trong mục hiện tại.'
+            );
         }
 
         updateSelectionStateUI();
@@ -255,27 +364,40 @@
     // 4. Cập nhật giao diện số lượng, checkbox tổng và nút Bắt đầu học
     function updateSelectionStateUI() {
         const selectedCount = selectedWordIds.size;
+        const visibleItems = getVisibleItems();
+        const visibleCount = visibleItems.length;
+        const visibleSelectedCount = visibleItems.reduce((count, item) => {
+            const id = String(item.getAttribute('data-id'));
+            return count + (selectedWordIds.has(id) ? 1 : 0);
+        }, 0);
 
-        // Cập nhật số đếm ở Toolbar
+        // Cập nhật tổng số từ đã chọn ở Toolbar
         const countDisplay = document.getElementById('selectedCountDisplay');
         if (countDisplay) {
             countDisplay.textContent = selectedCount;
         }
 
-        // Cập nhật nút Chọn tất cả
+        // Cập nhật nút Chọn tất cả theo trạng thái các từ đang hiển thị
         const selectAllBtn = document.getElementById('btnSelectAll');
         const selectAllText = document.getElementById('selectAllBtnText');
 
         if (selectAllBtn && selectAllText) {
-            if (selectedCount === totalWords && totalWords > 0) {
-                selectAllBtn.className = 'tv-select-all-btn is-checked';
-                selectAllText.textContent = 'Bỏ chọn tất cả';
-            } else if (selectedCount > 0 && selectedCount < totalWords) {
-                selectAllBtn.className = 'tv-select-all-btn is-indeterminate';
+            if (visibleCount === 0) {
+                selectAllBtn.className = 'tv-select-all-btn';
+                selectAllBtn.setAttribute('disabled', 'disabled');
                 selectAllText.textContent = 'Chọn tất cả';
             } else {
-                selectAllBtn.className = 'tv-select-all-btn';
-                selectAllText.textContent = 'Chọn tất cả';
+                selectAllBtn.removeAttribute('disabled');
+                if (visibleSelectedCount === visibleCount) {
+                    selectAllBtn.className = 'tv-select-all-btn is-checked';
+                    selectAllText.textContent = 'Bỏ chọn tất cả';
+                } else if (visibleSelectedCount > 0) {
+                    selectAllBtn.className = 'tv-select-all-btn is-indeterminate';
+                    selectAllText.textContent = 'Chọn tất cả';
+                } else {
+                    selectAllBtn.className = 'tv-select-all-btn';
+                    selectAllText.textContent = 'Chọn tất cả';
+                }
             }
         }
 

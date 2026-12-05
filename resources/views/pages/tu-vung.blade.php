@@ -68,30 +68,15 @@
 
         {{-- Link Xem chi tiết bên dưới card trái --}}
         <div class="tv-detail-link-wrap">
-            <a href="javascript:void(0)" class="tv-detail-link" data-require-auth>
+            <a href="{{ route('tu-vung.learned') }}" class="tv-detail-link" data-require-auth>
                 XEM CHI TIẾT <span class="tv-arrow">→</span>
             </a>
         </div>
     </div>
 
-    {{-- 2 Card nhỏ xếp dọc bên phải --}}
+    {{-- Card nhỏ bên phải --}}
     <div class="tv-stat-right-col">
-        {{-- Card trên: 0 KIỂM TRA --}}
-        <div class="tv-stat-card-small">
-            <div class="tv-stat-small-icon">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                    <circle cx="19" cy="5" r="2.5" fill="#94A3B8" stroke="none" />
-                </svg>
-            </div>
-            <div class="tv-stat-small-content">
-                <span class="tv-stat-small-number">0</span>
-                <span class="tv-stat-small-label">KIỂM TRA</span>
-            </div>
-        </div>
-
-        {{-- Card dưới: 4.4 ĐỘ THÀNH THẠO --}}
+        {{-- Độ thành thạo --}}
         <div class="tv-stat-card-small">
             <div class="tv-stat-small-icon">
                 <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
@@ -111,27 +96,29 @@
 </div>
 
 {{-- ===== BANNER XANH DA TRỜI: ÔN LẠI TỪ VỰNG DỄ QUÊN ===== --}}
-<div class="tv-review-banner">
-    <div class="tv-review-brain-wrap">
-        {{-- Icon não hồng kèm dây cắm điện --}}
-        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M18 12C15.8 12 14 13.8 14 16C12.3 16 11 17.3 11 19C11 19.5 11.1 20 11.3 20.4C9.9 21.3 9 22.8 9 24.5C9 26.4 10.1 28 11.7 28.7C11.3 29.5 11 30.5 11 31.5C11 34 13 36 15.5 36C16.4 36 17.2 35.7 17.9 35.2C18.8 36.9 20.6 38 22.6 38C25.4 38 27.6 35.9 27.9 33.2C28.6 33.7 29.5 34 30.5 34C32.4 34 34 32.4 34 30.5C34 29.8 33.8 29.1 33.4 28.6C34.9 27.7 36 26 36 24C36 21.8 34.6 20 32.6 19.3C32.9 18.6 33 17.8 33 17C33 14.2 30.8 12 28 12C26.9 12 25.8 12.4 25 13.1C24.1 12.4 23 12 21.8 12C20.6 12 19.5 12.4 18.6 13.1C18.4 12.5 18 12 18 12Z" fill="#F43F5E" />
-            <path d="M16 22C18 20 21 21 21 23C21 26 17 26 17 28C17 30 20 31 22 30" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9" />
-            <path d="M28 20C26 21 25 23 26 25C27 27 30 26 30 28" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9" />
-            <path d="M24 38V42C24 43.1 24.9 44 26 44H34C35.1 44 36 43.1 36 42V39" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" />
-            <rect x="33" y="34" width="6" height="5" rx="1.5" fill="#E0F2FE" stroke="#FFFFFF" stroke-width="1.5" />
-            <line x1="34.5" y1="34" x2="34.5" y2="31" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" />
-            <line x1="37.5" y1="34" x2="37.5" y2="31" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" />
-        </svg>
-    </div>
+@if(($stats['forgotten'] ?? 0) > 0)
+    <div class="tv-review-banner">
+        <div class="tv-review-brain-wrap">
+            {{-- Icon não hồng kèm dây cắm điện --}}
+            <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M18 12C15.8 12 14 13.8 14 16C12.3 16 11 17.3 11 19C11 19.5 11.1 20 11.3 20.4C9.9 21.3 9 22.8 9 24.5C9 26.4 10.1 28 11.7 28.7C11.3 29.5 11 30.5 11 31.5C11 34 13 36 15.5 36C16.4 36 17.2 35.7 17.9 35.2C18.8 36.9 20.6 38 22.6 38C25.4 38 27.6 35.9 27.9 33.2C28.6 33.7 29.5 34 30.5 34C32.4 34 34 32.4 34 30.5C34 29.8 33.8 29.1 33.4 28.6C34.9 27.7 36 26 36 24C36 21.8 34.6 20 32.6 19.3C32.9 18.6 33 17.8 33 17C33 14.2 30.8 12 28 12C26.9 12 25.8 12.4 25 13.1C24.1 12.4 23 12 21.8 12C20.6 12 19.5 12.4 18.6 13.1C18.4 12.5 18 12 18 12Z" fill="#F43F5E" />
+                <path d="M16 22C18 20 21 21 21 23C21 26 17 26 17 28C17 30 20 31 22 30" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9" />
+                <path d="M28 20C26 21 25 23 26 25C27 27 30 26 30 28" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9" />
+                <path d="M24 38V42C24 43.1 24.9 44 26 44H34C35.1 44 36 43.1 36 42V39" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" />
+                <rect x="33" y="34" width="6" height="5" rx="1.5" fill="#E0F2FE" stroke="#FFFFFF" stroke-width="1.5" />
+                <line x1="34.5" y1="34" x2="34.5" y2="31" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" />
+                <line x1="37.5" y1="34" x2="37.5" y2="31" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+        </div>
 
-    <div class="tv-review-body">
-        <h3 class="tv-review-title">Ôn lại {{ $stats['forgotten'] ?? 0 }} từ vựng dễ quên</h3>
-        <x-button variant="neutral" size="small" style="color: #0284C7; font-weight: 800;" data-require-auth>
-            → BẮT ĐẦU
-        </x-button>
+        <div class="tv-review-body">
+            <h3 class="tv-review-title">Ôn lại {{ $stats['forgotten'] }} từ vựng dễ quên</h3>
+            <x-button variant="neutral" size="small" style="color: #0284C7; font-weight: 800;" href="{{ route('tu-vung.learned', ['tab' => 'review']) }}" data-require-auth>
+                → BẮT ĐẦU
+            </x-button>
+        </div>
     </div>
-</div>
+@endif
 
 {{-- ===== SECTION 1: CHỦ ĐỀ CỦA TÔI (Đồng bộ cấu trúc .lt-section chuẩn) ===== --}}
 <div class="lt-section" id="myTopicsSection">
@@ -142,7 +129,7 @@
     <div class="lt-section-header" id="myTopicsSectionHeader">
         <h2 class="lt-section-title">Chủ đề của tôi</h2>
         @if(!empty($myList))
-            <a href="javascript:void(0)" class="lt-link-all" id="btnAddTopic" data-sp-modal-open="modalCreateTopic">
+            <a href="javascript:void(0)" class="lt-link-all" id="btnAddTopic" data-sp-modal-open="modalCreateTopic" data-require-auth>
                 + Thêm chủ đề
             </a>
         @endif
@@ -160,7 +147,7 @@
                 </svg>
             </div>
             <p class="tv-empty-text">Bạn chưa có chủ đề nào</p>
-            <x-button variant="primary" size="medium" id="btnCreateTopicEmpty" data-sp-modal-open="modalCreateTopic">
+            <x-button variant="primary" size="medium" id="btnCreateTopicEmpty" data-sp-modal-open="modalCreateTopic" data-require-auth>
                 + Tạo chủ đề
             </x-button>
         </div>
@@ -417,6 +404,12 @@
             }
 
             function openCreateTopicModal() {
+                @guest
+                    if (typeof window.spOpenAuthModal === 'function') {
+                        window.spOpenAuthModal();
+                        return;
+                    }
+                @endguest
                 if (!modalEl) return;
                 resetCreateTopicForm();
                 modalEl.hidden = false;

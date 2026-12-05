@@ -168,14 +168,19 @@ Route::get('/thi-thu/ket-qua', function () {
 
 Route::get('/tu-vung', [VocabularyPracticeController::class, 'index'])->name('tu-vung');
 Route::post('/tu-vung/check-answer', [VocabularyPracticeController::class, 'checkAnswer'])->name('tu-vung.check-answer');
+Route::get('/tu-vung/chu-de-ca-nhan', [PersonalTopicController::class, 'myTopics'])->middleware('auth')->name('tu-vung.topics.mine');
 Route::post('/tu-vung/chu-de', [PersonalTopicController::class, 'store'])->middleware('auth')->name('tu-vung.topics.store');
 Route::match(['put', 'patch'], '/tu-vung/chu-de/{topic}', [PersonalTopicController::class, 'update'])->middleware('auth')->name('tu-vung.topics.update');
 Route::post('/tu-vung/chu-de/{topic}/tu-vung', [PersonalTopicController::class, 'storeVocabulary'])->middleware('auth')->name('tu-vung.topics.vocabularies.store');
+Route::post('/tu-vung/chu-de/{topic}/luu-tu-vung', [PersonalTopicController::class, 'copySystemVocabulary'])->middleware('auth')->name('tu-vung.topics.vocabularies.copy');
 Route::match(['put', 'patch'], '/tu-vung/chu-de/{topic}/tu-vung/{vocabulary}', [PersonalTopicController::class, 'updateVocabulary'])->middleware('auth')->name('tu-vung.topics.vocabularies.update');
 Route::delete('/tu-vung/chu-de/{topic}/tu-vung/{vocabulary}', [PersonalTopicController::class, 'destroyVocabulary'])->middleware('auth')->name('tu-vung.topics.vocabularies.destroy');
 Route::delete('/tu-vung/chu-de/{topic}/tu-vung', [PersonalTopicController::class, 'bulkDeleteVocabularies'])->middleware('auth')->name('tu-vung.topics.vocabularies.bulk-delete');
 Route::delete('/tu-vung/chu-de/{topic}', [PersonalTopicController::class, 'destroy'])->middleware('auth')->name('tu-vung.topics.destroy');
 Route::patch('/tu-vung/tu/{vocabulary}/trang-thai', [VocabularyPracticeController::class, 'updateVocabularyStatus'])->middleware('auth')->name('tu-vung.vocabularies.update-status');
+Route::get('/tu-vung/da-hoc', [VocabularyPracticeController::class, 'learned'])->middleware('auth')->name('tu-vung.learned');
+Route::get('/tu-vung/da-hoc/chon-tu', [VocabularyPracticeController::class, 'selectLearnedWords'])->middleware('auth')->name('tu-vung.learned.chon-tu');
+Route::get('/tu-vung/da-hoc/flashcard', [VocabularyPracticeController::class, 'learnedFlashcard'])->middleware('auth')->name('tu-vung.learned.flashcard');
 Route::get('/tu-vung/{topicId}/chon-tu', [VocabularyPracticeController::class, 'selectWords'])->name('tu-vung.chon-tu');
 Route::get('/tu-vung/{topicId}/flashcard', [VocabularyPracticeController::class, 'flashcard'])->name('tu-vung.flashcard');
 Route::get('/tu-vung/{topicId}', [VocabularyPracticeController::class, 'show'])->name('tu-vung.show');

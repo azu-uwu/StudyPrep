@@ -1,6 +1,9 @@
 @props([
     'vocab' => [],
     'isPersonalTopic' => false,
+    'showTopicTag' => false,
+    'orderIndex' => null,
+    'hiddenByFilter' => false,
 ])
 
 @php
@@ -44,7 +47,9 @@
          data-status="{{ $status }}"
          data-word="{{ strtolower($word) }}"
          data-cefr="{{ $cefr }}"
+         data-order="{{ $orderIndex ?? $vocabId }}"
          data-vocab="{{ json_encode($vocab, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) }}"
+         @if($hiddenByFilter) style="display: none;" @endif
          id="vocab-card-{{ $vocabId }}">
 
     {{-- 1. Hàng đầu: Từ tiếng Anh & Nút tùy chọn (⋮) --}}
@@ -66,6 +71,9 @@
 
             {{-- Menu dropdown nhỏ khi bấm nút 3 chấm --}}
             <div class="tv-vocab-dropdown" id="vocabMenu-{{ $vocabId }}">
+                @php
+                    $canSaveToPersonalTopic = ! $isPersonalTopic && (bool) ($vocab['is_system_topic'] ?? false);
+                @endphp
                 @if($isPersonalTopic)
                     <button type="button" class="tv-vocab-dropdown-item" onclick="openEditVocabModal('{{ $vocabId }}')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -82,6 +90,14 @@
                             <line x1="14" y1="11" x2="14" y2="17"></line>
                         </svg>
                         <span>Xóa</span>
+                    </button>
+                    <hr class="tv-vocab-dropdown-divider" style="margin: 4px 0; border: none; border-top: 1px solid #EEF1F7;">
+                @elseif($canSaveToPersonalTopic)
+                    <button type="button" class="tv-vocab-dropdown-item" onclick="openSaveVocabToTopicModal('{{ $vocabId }}')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+                        </svg>
+                        <span>Lưu vào chủ đề cá nhân</span>
                     </button>
                     <hr class="tv-vocab-dropdown-divider" style="margin: 4px 0; border: none; border-top: 1px solid #EEF1F7;">
                 @endif
@@ -123,6 +139,10 @@
         {{-- Phonetic pronunciation --}}
         @if(!empty($pronunciation))
             <span class="tv-vocab-phonetic">{{ $pronunciation }}</span>
+        @endif
+
+        @if($showTopicTag && !empty($vocab['topic_name']))
+            <span class="tv-vocab-topic-tag">{{ $vocab['topic_name'] }}</span>
         @endif
     </div>
 
