@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\TestAttempt;
+use App\Models\TestForm;
 use App\Models\UserVocabulary;
 use Illuminate\Support\Facades\DB;
 
@@ -400,7 +401,7 @@ class StatisticsService
             ->where('user_id', $userId)
             ->whereIn('status', [TestAttempt::STATUS_COMPLETED, 'SUBMITTED'])
             ->with([
-                'testForm',
+                'testForm.blueprint',
                 'scoreResult',
                 'attemptResponses' => fn ($r) => $r->orderBy('sequence_no', 'asc')->with([
                     'question.section.skill',
@@ -426,10 +427,7 @@ class StatisticsService
                 ? 'test'
                 : ($card['part_code'] === 'PART1' ? 'photo' : 'test');
 
-            $scoreLabel = $card['is_exam'] ? 'Tổng điểm' : 'Tỉ lệ đúng';
-            $scoreVal = $card['is_exam']
-                ? ($attempt->scoreResult?->total_score !== null ? (int) round((float) $attempt->scoreResult->total_score) : 'Đang chấm')
-                : ($card['accuracy_percent'] !== null ? "{$card['accuracy_percent']}%" : '0%');
+            $scoreDisplay = $this->resolveRecentActivityScore($attempt, $card);
 
             $timeText = 'Gần đây';
             if ($attempt->started_at) {
@@ -441,13 +439,212 @@ class StatisticsService
                 'icon' => $icon,
                 'title' => $card['title'],
                 'time' => $timeText,
-                'score_label' => $scoreLabel,
-                'score_val' => (string) $scoreVal,
+                'score_label' => $scoreDisplay['score_label'],
+                'score_val' => $scoreDisplay['score_val'],
                 'result_url' => $card['result_url'],
             ];
         }
 
         return $activities;
+    }
+
+    /**
+     * Xác định nhãn và giá trị điểm hiển thị cho từng hoạt động gần đây.
+     * Kỹ năng Nói, Viết và đề thi thử Nói/Viết hiển thị điểm AI trên thang điểm chấm thay cho tỉ lệ đúng.
+     *
+     * @param  array<string, mixed>  $card
+     * @return array{score_label: string, score_val: string}
+     */
+    private function resolveRecentActivityScore(TestAttempt $attempt, array $card): array
+    {
+        $hasSpeakingQuestion = false;
+        $hasWritingQuestion = false;
+        $hasObjectiveQuestion = false;
+
+        foreach ($attempt->attemptResponses as $response) {
+            $question = $response->question;
+            if (! $question) {
+                continue;
+            }
+
+            $sectionCode = strtoupper((string) ($question->section?->code ?? ''));
+            $skillCode = strtoupper((string) ($question->section?->skill?->code ?? ''));
+
+            if ($this->isSpeakingIdentifier($skillCode, $sectionCode)) {
+                $hasSpeakingQuestion = true;
+            } elseif ($this->isWritingIdentifier($skillCode, $sectionCode)) {
+                $hasWritingQuestion = true;
+            } else {
+                $hasObjectiveQuestion = true;
+            }
+        }
+
+        if (! $card['is_exam']) {
+            if ($card['is_writing'] || ($hasWritingQuestion && ! $hasSpeakingQuestion && ! $hasObjectiveQuestion)) {
+                return [
+                    'score_label' => 'Điểm AI',
+                    'score_val' => (string) $card['score_text'],
+                ];
+            }
+
+            if ($hasSpeakingQuestion && ! $hasWritingQuestion && ! $hasObjectiveQuestion) {
+                return [
+                    'score_label' => 'Điểm AI',
+                    'score_val' => $this->resolveSpeakingPracticeScore($attempt),
+                ];
+            }
+
+            return [
+                'score_label' => 'Tỉ lệ đúng',
+                'score_val' => $card['accuracy_percent'] !== null ? "{$card['accuracy_percent']}%" : '0%',
+            ];
+        }
+
+        if (! $hasSpeakingQuestion && ! $hasWritingQuestion && ! $hasObjectiveQuestion) {
+            $examType = strtoupper((string) ($attempt->testForm?->blueprint?->exam_type ?? ''));
+            if ($examType === TestForm::EXAM_TYPE_SPEAKING) {
+                $hasSpeakingQuestion = true;
+            } elseif ($examType === TestForm::EXAM_TYPE_WRITING) {
+                $hasWritingQuestion = true;
+            } elseif ($examType === TestForm::EXAM_TYPE_SW) {
+                $hasSpeakingQuestion = true;
+                $hasWritingQuestion = true;
+            } elseif (
+                $attempt->scoreResult !== null
+                && (float) ($attempt->scoreResult->listening_score ?? 0) <= 0
+                && (float) ($attempt->scoreResult->reading_score ?? 0) <= 0
+            ) {
+                if ($attempt->scoreResult->speaking_score !== null) {
+                    $hasSpeakingQuestion = true;
+                }
+                if ($attempt->scoreResult->writing_score !== null) {
+                    $hasWritingQuestion = true;
+                }
+            }
+        }
+
+        if (! $hasObjectiveQuestion && ($hasSpeakingQuestion || $hasWritingQuestion)) {
+            return [
+                'score_label' => 'Điểm AI',
+                'score_val' => $this->resolveSpeakingWritingExamScore($attempt, $hasSpeakingQuestion, $hasWritingQuestion),
+            ];
+        }
+
+        return [
+            'score_label' => 'Tổng điểm',
+            'score_val' => $attempt->scoreResult?->total_score !== null
+                ? (string) ((int) round((float) $attempt->scoreResult->total_score))
+                : 'Đang chấm',
+        ];
+    }
+
+    private function isSpeakingIdentifier(string $skillCode, string $sectionCode): bool
+    {
+        return in_array($skillCode, ['SPK', 'SPEAKING', 'SP'], true)
+            || str_starts_with($sectionCode, 'SPK_');
+    }
+
+    private function isWritingIdentifier(string $skillCode, string $sectionCode): bool
+    {
+        return in_array($skillCode, ['WRT', 'WRITING', 'WRITE', 'WR'], true)
+            || str_starts_with($sectionCode, 'WRITING_');
+    }
+
+    private function resolveSpeakingPracticeScore(TestAttempt $attempt): string
+    {
+        $firstResponse = $attempt->attemptResponses->first();
+        $decodedFeedback = is_string($firstResponse?->feedback) && trim($firstResponse->feedback) !== ''
+            ? json_decode($firstResponse->feedback, true)
+            : null;
+
+        $rawScore = $attempt->scoreResult?->speaking_score
+            ?? $attempt->scoreResult?->total_score
+            ?? $firstResponse?->score
+            ?? (is_array($decodedFeedback) ? ($decodedFeedback['overall_score'] ?? null) : null);
+
+        if ($rawScore === null) {
+            return 'Đang chấm';
+        }
+
+        return $this->formatScoreNumber($rawScore).'/200';
+    }
+
+    private function resolveSpeakingWritingExamScore(TestAttempt $attempt, bool $hasSpeaking, bool $hasWriting): string
+    {
+        $maxScale = ($hasSpeaking && $hasWriting) ? 400 : 200;
+
+        if ($hasWriting) {
+            $hasPendingWriting = false;
+            $hasFailedWriting = false;
+            $hasGradedWriting = false;
+
+            foreach ($attempt->attemptResponses as $response) {
+                $question = $response->question;
+                if (! $question) {
+                    continue;
+                }
+
+                $sectionCode = strtoupper((string) ($question->section?->code ?? ''));
+                $skillCode = strtoupper((string) ($question->section?->skill?->code ?? ''));
+                if (! $this->isWritingIdentifier($skillCode, $sectionCode)) {
+                    continue;
+                }
+
+                $decoded = is_string($response->feedback) && trim($response->feedback) !== ''
+                    ? json_decode($response->feedback, true)
+                    : null;
+                $source = is_array($decoded) ? ($decoded['source'] ?? null) : null;
+
+                if ($source === 'mock-writing-ai' || $source === 'writing-ai' || $response->score !== null) {
+                    $hasGradedWriting = true;
+                } elseif ($source === 'mock-writing-ai-error' || $source === 'writing-ai-error') {
+                    $hasFailedWriting = true;
+                } else {
+                    $hasPendingWriting = true;
+                }
+            }
+
+            if ($hasPendingWriting && (float) ($attempt->scoreResult?->writing_score ?? 0) <= 0) {
+                return 'Đang chấm';
+            }
+
+            if ($hasFailedWriting && ! $hasGradedWriting && (float) ($attempt->scoreResult?->writing_score ?? 0) <= 0) {
+                return 'Chờ chấm lại';
+            }
+        }
+
+        $scoreResult = $attempt->scoreResult;
+        if ($scoreResult === null) {
+            return 'Đang chấm';
+        }
+
+        if ($hasSpeaking && $hasWriting) {
+            $rawScore = $scoreResult->total_score;
+            if ($rawScore === null && ($scoreResult->speaking_score !== null || $scoreResult->writing_score !== null)) {
+                $rawScore = (float) ($scoreResult->speaking_score ?? 0) + (float) ($scoreResult->writing_score ?? 0);
+            }
+        } elseif ($hasWriting) {
+            $rawScore = $scoreResult->writing_score ?? $scoreResult->total_score;
+        } else {
+            $rawScore = $scoreResult->total_score ?? $scoreResult->speaking_score;
+        }
+
+        if ($rawScore === null) {
+            return 'Đang chấm';
+        }
+
+        return $this->formatScoreNumber($rawScore).'/'.$maxScale;
+    }
+
+    private function formatScoreNumber(float|int|string $rawScore): string
+    {
+        $numeric = (float) $rawScore;
+
+        if (abs($numeric - round($numeric)) < 0.0001) {
+            return (string) ((int) round($numeric));
+        }
+
+        return (string) round($numeric, 1);
     }
 
     /**

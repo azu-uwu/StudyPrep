@@ -485,4 +485,434 @@ class StatisticsTest extends TestCase
         $response->assertDontSee('Private Test User 2');
         $response->assertSee('---');
     }
+
+    public function test_recent_activities_displays_ai_score_on_scale_for_speaking_and_writing_practice(): void
+    {
+        $swSkill = Skill::query()->create([
+            'skill_id' => 3,
+            'code' => 'SW',
+            'skill_name' => 'Speaking & Writing',
+        ]);
+
+        $spkSection = ExamSection::query()->create([
+            'skill_id' => $swSkill->skill_id,
+            'code' => 'SPK_T1',
+            'name' => 'Speaking - Part 1: Read a Text Aloud',
+            'sequence_no' => 10,
+        ]);
+
+        $wrtSection = ExamSection::query()->create([
+            'skill_id' => $swSkill->skill_id,
+            'code' => 'WRITING_T2',
+            'name' => 'Writing Task 2: Respond to Email',
+            'sequence_no' => 11,
+        ]);
+
+        $audioType = QuestionType::query()->create([
+            'name' => 'Speaking Audio',
+            'response_mode' => 'AUDIO',
+        ]);
+
+        $textType = QuestionType::query()->create([
+            'name' => 'Written Response',
+            'response_mode' => 'TEXT',
+        ]);
+
+        $spkQuestion = Question::query()->create([
+            'section_id' => $spkSection->section_id,
+            'question_type_id' => $audioType->question_type_id,
+            'content' => 'Welcome to our annual summit.',
+            'difficulty' => 'EASY',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        $wrtQuestion = Question::query()->create([
+            'section_id' => $wrtSection->section_id,
+            'question_type_id' => $textType->question_type_id,
+            'content' => 'Reply to the customer email.',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        // 1. Speaking practice graded 155/200
+        $spkAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'started_at' => now()->subMinutes(10),
+            'submitted_at' => now()->subMinutes(9),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $spkAttempt->attempt_id,
+            'question_id' => $spkQuestion->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'Welcome to our annual summit.',
+            'score' => 155,
+            'submitted_at' => now()->subMinutes(9),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $spkAttempt->attempt_id,
+            'speaking_score' => 155,
+            'total_score' => 155,
+            'graded_at' => now()->subMinutes(9),
+        ]);
+
+        // 2. Writing practice graded 85/100
+        $wrtAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'started_at' => now()->subMinutes(20),
+            'submitted_at' => now()->subMinutes(18),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $wrtAttempt->attempt_id,
+            'question_id' => $wrtQuestion->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'Dear Customer, we will deliver tomorrow.',
+            'score' => 85,
+            'feedback' => json_encode([
+                'source' => 'writing-ai',
+                'score' => 85,
+                'criteria' => [],
+            ], JSON_UNESCAPED_UNICODE),
+            'submitted_at' => now()->subMinutes(18),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $wrtAttempt->attempt_id,
+            'writing_score' => 85,
+            'total_score' => 85,
+            'graded_at' => now()->subMinutes(18),
+        ]);
+
+        // 3. Pending Writing practice (chưa chấm xong)
+        $pendingWrtAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'started_at' => now()->subMinutes(30),
+            'submitted_at' => now()->subMinutes(29),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $pendingWrtAttempt->attempt_id,
+            'question_id' => $wrtQuestion->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'Pending essay response.',
+            'score' => null,
+            'feedback' => null,
+            'submitted_at' => now()->subMinutes(29),
+        ]);
+
+        $response = $this->actingAs($this->user1)->get('/phan-tich');
+
+        $response->assertOk();
+        $response->assertSee('Điểm AI');
+        $response->assertSee('155/200');
+        $response->assertSee('85/100');
+        $response->assertSee('Đang chấm');
+
+        /** @var array<int, array<string, mixed>> $activities */
+        $activities = $response->viewData('recentActivities');
+        $this->assertCount(3, $activities);
+
+        $this->assertSame('Điểm AI', $activities[0]['score_label']);
+        $this->assertSame('155/200', $activities[0]['score_val']);
+
+        $this->assertSame('Điểm AI', $activities[1]['score_label']);
+        $this->assertSame('85/100', $activities[1]['score_val']);
+
+        $this->assertSame('Điểm AI', $activities[2]['score_label']);
+        $this->assertSame('Đang chấm', $activities[2]['score_val']);
+    }
+
+    public function test_recent_activities_displays_ai_score_on_scale_for_speaking_writing_mock_tests(): void
+    {
+        $swSkill = Skill::query()->create([
+            'skill_id' => 3,
+            'code' => 'SW',
+            'skill_name' => 'Speaking & Writing',
+        ]);
+
+        $spkSection = ExamSection::query()->create([
+            'skill_id' => $swSkill->skill_id,
+            'code' => 'SPK_T2',
+            'name' => 'Speaking - Part 2: Describe a Picture',
+            'sequence_no' => 10,
+        ]);
+
+        $wrtSection = ExamSection::query()->create([
+            'skill_id' => $swSkill->skill_id,
+            'code' => 'WRITING_T3',
+            'name' => 'Writing Task 3: Essay',
+            'sequence_no' => 11,
+        ]);
+
+        $audioType = QuestionType::query()->create([
+            'name' => 'Speaking Audio',
+            'response_mode' => 'AUDIO',
+        ]);
+
+        $textType = QuestionType::query()->create([
+            'name' => 'Written Response',
+            'response_mode' => 'TEXT',
+        ]);
+
+        $spkQuestion = Question::query()->create([
+            'section_id' => $spkSection->section_id,
+            'question_type_id' => $audioType->question_type_id,
+            'content' => 'Describe the picture.',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        $wrtQuestion = Question::query()->create([
+            'section_id' => $wrtSection->section_id,
+            'question_type_id' => $textType->question_type_id,
+            'content' => 'Write an opinion essay.',
+            'difficulty' => 'HARD',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        $swBlueprint = TestBlueprint::query()->create([
+            'name' => 'TOEIC S&W Blueprint',
+            'exam_type' => TestForm::EXAM_TYPE_SW,
+            'version' => '1.0',
+            'status' => 'ACTIVE',
+        ]);
+        $swForm = TestForm::query()->create([
+            'blueprint_id' => $swBlueprint->blueprint_id,
+            'title' => 'Đề thi thử TOEIC Speaking & Writing 01',
+        ]);
+
+        $wrtBlueprint = TestBlueprint::query()->create([
+            'name' => 'TOEIC Writing Blueprint',
+            'exam_type' => TestForm::EXAM_TYPE_WRITING,
+            'version' => '1.0',
+            'status' => 'ACTIVE',
+        ]);
+        $wrtForm = TestForm::query()->create([
+            'blueprint_id' => $wrtBlueprint->blueprint_id,
+            'title' => 'Đề thi thử TOEIC Writing 01',
+        ]);
+
+        // 1. Đề thi thử Speaking & Writing (thang 400)
+        $swAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'test_form_id' => $swForm->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now()->subMinutes(10),
+            'submitted_at' => now()->subMinutes(5),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $swAttempt->attempt_id,
+            'question_id' => $spkQuestion->question_id,
+            'sequence_no' => 1,
+            'media_url' => '/storage/speaking_records/sample.webm',
+            'score' => 150,
+            'submitted_at' => now()->subMinutes(5),
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $swAttempt->attempt_id,
+            'question_id' => $wrtQuestion->question_id,
+            'sequence_no' => 2,
+            'text_response' => 'Full essay response.',
+            'score' => 4,
+            'feedback' => json_encode(['source' => 'mock-writing-ai', 'ets_score' => 4], JSON_UNESCAPED_UNICODE),
+            'submitted_at' => now()->subMinutes(5),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $swAttempt->attempt_id,
+            'speaking_score' => 150,
+            'writing_score' => 140,
+            'total_score' => 290,
+            'graded_at' => now()->subMinutes(5),
+        ]);
+
+        // 2. Đề thi thử Writing đã chấm AI (thang 200)
+        $wrtMockAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'test_form_id' => $wrtForm->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now()->subMinutes(20),
+            'submitted_at' => now()->subMinutes(15),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $wrtMockAttempt->attempt_id,
+            'question_id' => $wrtQuestion->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'Essay answer.',
+            'score' => 3,
+            'feedback' => json_encode(['source' => 'mock-writing-ai', 'ets_score' => 3], JSON_UNESCAPED_UNICODE),
+            'submitted_at' => now()->subMinutes(15),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $wrtMockAttempt->attempt_id,
+            'writing_score' => 120,
+            'total_score' => 120,
+            'graded_at' => now()->subMinutes(15),
+        ]);
+
+        // 3. Đề thi thử Speaking-only (chế độ PARTIAL trên đề S&W -> thang 200)
+        $spkMockAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'test_form_id' => $swForm->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now()->subMinutes(30),
+            'submitted_at' => now()->subMinutes(25),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $spkMockAttempt->attempt_id,
+            'question_id' => $spkQuestion->question_id,
+            'sequence_no' => 1,
+            'media_url' => '/storage/speaking_records/part2.webm',
+            'score' => 165,
+            'submitted_at' => now()->subMinutes(25),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $spkMockAttempt->attempt_id,
+            'speaking_score' => 165,
+            'total_score' => 165,
+            'graded_at' => now()->subMinutes(25),
+        ]);
+
+        $response = $this->actingAs($this->user1)->get('/phan-tich');
+
+        $response->assertOk();
+        $response->assertSee('290/400');
+        $response->assertSee('120/200');
+        $response->assertSee('165/200');
+
+        /** @var array<int, array<string, mixed>> $activities */
+        $activities = $response->viewData('recentActivities');
+        $this->assertCount(3, $activities);
+
+        $this->assertSame('Điểm AI', $activities[0]['score_label']);
+        $this->assertSame('290/400', $activities[0]['score_val']);
+
+        $this->assertSame('Điểm AI', $activities[1]['score_label']);
+        $this->assertSame('120/200', $activities[1]['score_val']);
+
+        $this->assertSame('Điểm AI', $activities[2]['score_label']);
+        $this->assertSame('165/200', $activities[2]['score_val']);
+    }
+
+    public function test_recent_activities_shows_pending_for_ungraded_writing_mock_test_and_keeps_lr_unchanged(): void
+    {
+        $swSkill = Skill::query()->create([
+            'skill_id' => 3,
+            'code' => 'SW',
+            'skill_name' => 'Speaking & Writing',
+        ]);
+
+        $wrtSection = ExamSection::query()->create([
+            'skill_id' => $swSkill->skill_id,
+            'code' => 'WRITING_T1',
+            'name' => 'Writing Task 1: Picture Sentence',
+            'sequence_no' => 10,
+        ]);
+
+        $textType = QuestionType::query()->create([
+            'name' => 'Written Response',
+            'response_mode' => 'TEXT',
+        ]);
+
+        $wrtQuestion = Question::query()->create([
+            'section_id' => $wrtSection->section_id,
+            'question_type_id' => $textType->question_type_id,
+            'content' => 'Write a sentence.',
+            'difficulty' => 'EASY',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        $wrtBlueprint = TestBlueprint::query()->create([
+            'name' => 'TOEIC Writing Pending Blueprint',
+            'exam_type' => TestForm::EXAM_TYPE_WRITING,
+            'version' => '1.0',
+            'status' => 'ACTIVE',
+        ]);
+        $wrtForm = TestForm::query()->create([
+            'blueprint_id' => $wrtBlueprint->blueprint_id,
+            'title' => 'Đề thi thử Writing chờ chấm',
+        ]);
+
+        // 1. Writing mock test vừa nộp, chưa chấm AI (total_score = 0, feedback = mock-writing-ai-pending)
+        $pendingMock = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'test_form_id' => $wrtForm->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now()->subMinutes(5),
+            'submitted_at' => now()->subMinutes(4),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $pendingMock->attempt_id,
+            'question_id' => $wrtQuestion->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'The man is sitting at the desk.',
+            'score' => null,
+            'feedback' => json_encode(['source' => 'mock-writing-ai-pending'], JSON_UNESCAPED_UNICODE),
+            'submitted_at' => now()->subMinutes(4),
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $pendingMock->attempt_id,
+            'writing_score' => 0,
+            'total_score' => 0,
+            'graded_at' => now()->subMinutes(4),
+        ]);
+
+        // 2. Reading Part 5 practice (giữ nguyên hiển thị Tỉ lệ đúng %)
+        $rcQ = $this->createQuestion($this->part5Section, 'Reading P5 Q1', 'A');
+        $rcAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => TestAttempt::SESSION_TYPE_PRACTICE,
+            'started_at' => now()->subMinutes(15),
+            'submitted_at' => now()->subMinutes(14),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        AttemptResponse::query()->create([
+            'attempt_id' => $rcAttempt->attempt_id,
+            'question_id' => $rcQ->question_id,
+            'sequence_no' => 1,
+            'text_response' => 'A',
+            'submitted_at' => now()->subMinutes(14),
+        ]);
+
+        // 3. L&R Full Test (giữ nguyên Tổng điểm)
+        $lrForm = $this->createTestForm('TOEIC L&R Full Test');
+        $lrAttempt = TestAttempt::query()->create([
+            'user_id' => $this->user1->user_id,
+            'test_form_id' => $lrForm->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now()->subMinutes(30),
+            'submitted_at' => now()->subMinutes(20),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+        ScoreResult::query()->create([
+            'attempt_id' => $lrAttempt->attempt_id,
+            'listening_score' => 350,
+            'reading_score' => 300,
+            'total_score' => 650,
+            'graded_at' => now()->subMinutes(20),
+        ]);
+
+        $response = $this->actingAs($this->user1)->get('/phan-tich');
+
+        $response->assertOk();
+
+        /** @var array<int, array<string, mixed>> $activities */
+        $activities = $response->viewData('recentActivities');
+        $this->assertCount(3, $activities);
+
+        $this->assertSame('Điểm AI', $activities[0]['score_label']);
+        $this->assertSame('Đang chấm', $activities[0]['score_val']);
+
+        $this->assertSame('Tỉ lệ đúng', $activities[1]['score_label']);
+        $this->assertSame('100%', $activities[1]['score_val']);
+
+        $this->assertSame('Tổng điểm', $activities[2]['score_label']);
+        $this->assertSame('650', $activities[2]['score_val']);
+    }
 }

@@ -118,14 +118,6 @@
 .lt-progress-icon--exam  { background: #514BFF; box-shadow: 0 4px 12px rgba(81, 75, 255, 0.22); }
 .lt-progress-icon--vocab { background: #0076FE; box-shadow: 0 4px 12px rgba(0, 118, 254, 0.22); }
 
-.lt-progress-empty {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--sp-text-muted, #64748B);
-    line-height: 1.5;
-}
-
 .lt-progress-body {
     flex: 1;
     min-width: 0;

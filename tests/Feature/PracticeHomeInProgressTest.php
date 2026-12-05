@@ -139,7 +139,7 @@ class PracticeHomeInProgressTest extends TestCase
         $response->assertSee('Củng cố từ vựng');
     }
 
-    public function test_authenticated_user_with_no_in_progress_items_sees_empty_state(): void
+    public function test_authenticated_user_with_no_in_progress_items_does_not_see_in_progress_section(): void
     {
         $question = $this->createQuestion($this->part5Section);
         $completedAttempt = TestAttempt::query()->create([
@@ -177,10 +177,12 @@ class PracticeHomeInProgressTest extends TestCase
         $response = $this->actingAs($this->user1)->get(route('luyen-tap'));
 
         $response->assertOk();
-        $response->assertSee('data-section="dang-hoc"', false);
-        $response->assertSee('Đang học');
-        $response->assertSee('0 mục');
-        $response->assertSee('Bạn chưa có mục nào đang làm dang dở');
+        $response->assertDontSee('data-section="dang-hoc"', false);
+        $response->assertDontSee('Đang học');
+        $response->assertDontSee('0 mục');
+        $response->assertDontSee('Bạn chưa có mục nào đang làm dang dở');
+        $response->assertSee('Luyện theo kỹ năng');
+        $response->assertSee('Củng cố từ vựng');
         $response->assertDontSee('Nghe: Part 1 – Mô tả tranh');
         $response->assertDontSee('12/20 câu');
     }
@@ -375,7 +377,9 @@ class PracticeHomeInProgressTest extends TestCase
 
         $this->actingAs($this->user1)
             ->get(route('luyen-tap'))
+            ->assertDontSee('data-section="dang-hoc"', false)
+            ->assertDontSee('Đang học')
             ->assertDontSee('Đọc: Part 5 – Hoàn thành câu')
-            ->assertSee('0 mục');
+            ->assertDontSee('0 mục');
     }
 }

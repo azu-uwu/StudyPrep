@@ -10,13 +10,14 @@
 
 {{-- ===== ĐANG HỌC ===== --}}
 @auth
+@if (count($inProgressItems) > 0)
 <div class="lt-section" data-section="dang-hoc">
     <div class="lt-section-header">
         <h2 class="lt-section-title">Đang học</h2>
         <span class="lt-badge-count">{{ count($inProgressItems) }} mục</span>
     </div>
 
-    @forelse ($inProgressItems as $item)
+    @foreach ($inProgressItems as $item)
         <div class="lt-progress-card">
             <div class="lt-progress-icon lt-progress-icon--{{ $item['icon_type'] }}" aria-hidden="true">
                 @switch($item['icon_type'])
@@ -51,10 +52,9 @@
                 <span class="lt-progress-pct">{{ $item['progress_pct'] }}% hoàn thành</span>
             </div>
         </div>
-    @empty
-        <p class="lt-progress-empty">Bạn chưa có mục nào đang làm dang dở. Hãy chọn kỹ năng hoặc bộ từ vựng bên dưới để bắt đầu học.</p>
-    @endforelse
+    @endforeach
 </div>
+@endif
 @endauth
 
 {{-- ===== LUYỆN THEO KỸ NĂNG ===== --}}
