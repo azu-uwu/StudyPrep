@@ -174,6 +174,9 @@ Route::get('/thi-thu/ket-qua', function () {
 })->name('thi-thu-ket-qua');
 
 Route::get('/tu-vung', [VocabularyPracticeController::class, 'index'])->name('tu-vung');
+Route::post('/tu-vung/tao-phien-am', [PersonalTopicController::class, 'generatePronunciation'])
+    ->middleware(['auth', 'throttle:45,1'])
+    ->name('tu-vung.pronunciation.generate');
 Route::post('/tu-vung/check-answer', [VocabularyPracticeController::class, 'checkAnswer'])->name('tu-vung.check-answer');
 Route::get('/tu-vung/chu-de-ca-nhan', [PersonalTopicController::class, 'myTopics'])->middleware('auth')->name('tu-vung.topics.mine');
 Route::post('/tu-vung/chu-de', [PersonalTopicController::class, 'store'])->middleware('auth')->name('tu-vung.topics.store');

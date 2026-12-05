@@ -63,4 +63,16 @@ return [
         'timeout' => (int) env('AI_WORKER_TIMEOUT', 60),
     ],
 
+    'ipa' => [
+        'dictionary_api_url' => env('IPA_DICTIONARY_API_URL', 'https://api.dictionaryapi.dev/api/v2/entries/en'),
+        'http_connect_timeout' => (int) env('IPA_HTTP_CONNECT_TIMEOUT', 3),
+        'http_timeout' => (int) env('IPA_HTTP_TIMEOUT', 5),
+        'cache_ttl_seconds' => (int) env('IPA_CACHE_TTL_SECONDS', 2592000),
+        'refresh_cooldown_seconds' => (int) env('IPA_REFRESH_COOLDOWN_SECONDS', 10),
+        'dictionary_dir' => storage_path('app/dictionaries'),
+        'espeak_enabled' => (bool) env('IPA_ESPEAK_ENABLED', true),
+        'espeak_binary' => env('IPA_ESPEAK_BINARY', 'espeak-ng'),
+        'espeak_timeout' => (int) env('IPA_ESPEAK_TIMEOUT', 4),
+    ],
+
 ];

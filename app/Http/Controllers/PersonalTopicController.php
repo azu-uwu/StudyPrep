@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Topic;
 use App\Models\Vocabulary;
+use App\Services\IpaPronunciationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -350,6 +351,49 @@ class PersonalTopicController extends Controller
     }
 
     /**
+     * Tra cứu / sinh phiên âm IPA tự động cho từ vựng cá nhân (chỉ trả kết quả gợi ý, không tự ghi vào CSDL).
+     */
+    public function generatePronunciation(Request $request, IpaPronunciationService $ipaService): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            abort(401, 'Vui lòng đăng nhập để thực hiện chức năng này.');
+        }
+
+        if (method_exists($user, 'isLocked') && $user->isLocked()) {
+            abort(403, 'Tài khoản của bạn đã bị khóa.');
+        }
+
+        $request->merge([
+            'word' => is_string($request->input('word')) ? trim($request->input('word')) : $request->input('word'),
+            'part_of_speech' => is_string($request->input('part_of_speech')) && trim($request->input('part_of_speech')) !== ''
+                ? trim($request->input('part_of_speech'))
+                : null,
+        ]);
+
+        $validated = $request->validate([
+            'word' => ['required', 'string', 'max:150'],
+            'part_of_speech' => ['nullable', 'string', 'max:30'],
+            'force_refresh' => ['nullable', 'boolean'],
+        ], [
+            'word.required' => 'Vui lòng nhập từ tiếng Anh.',
+            'word.string' => 'Từ tiếng Anh phải là chuỗi ký tự.',
+            'word.max' => 'Từ tiếng Anh không được vượt quá 150 ký tự.',
+            'part_of_speech.string' => 'Loại từ phải là chuỗi ký tự.',
+            'part_of_speech.max' => 'Loại từ không được vượt quá 30 ký tự.',
+        ]);
+
+        $result = $ipaService->lookup(
+            $validated['word'],
+            $validated['part_of_speech'] ?? null,
+            (bool) ($validated['force_refresh'] ?? false)
+        );
+
+        return response()->json($result);
+    }
+
+    /**
      * Sao chép một từ vựng hệ thống thành bản sao độc lập trong chủ đề cá nhân của học viên.
      */
     public function copySystemVocabulary(Request $request, int|string $topic): JsonResponse
@@ -541,22 +585,31 @@ class PersonalTopicController extends Controller
             ->where('vocabulary_id', (int) $vocabulary)
             ->firstOrFail();
 
+        $hasPronunciationField = $request->exists('pronunciation');
+
         // Chuẩn hóa dữ liệu đầu vào: trim khoảng trắng ở đầu và cuối chuỗi, chuỗi rỗng chuyển về null
-        $request->merge([
+        $mergePayload = [
             'word' => is_string($request->input('word')) ? trim($request->input('word')) : $request->input('word'),
             'meaning_vi' => is_string($request->input('meaning_vi')) ? trim($request->input('meaning_vi')) : $request->input('meaning_vi'),
             'part_of_speech' => is_string($request->input('part_of_speech')) && trim($request->input('part_of_speech')) !== '' ? trim($request->input('part_of_speech')) : null,
-            'pronunciation' => is_string($request->input('pronunciation')) && trim($request->input('pronunciation')) !== '' ? trim($request->input('pronunciation')) : null,
             'example_en' => is_string($request->input('example_en')) && trim($request->input('example_en')) !== '' ? trim($request->input('example_en')) : null,
             'example_vi' => is_string($request->input('example_vi')) && trim($request->input('example_vi')) !== '' ? trim($request->input('example_vi')) : null,
             'image_url' => is_string($request->input('image_url')) && trim($request->input('image_url')) !== '' ? trim($request->input('image_url')) : null,
-        ]);
+        ];
+
+        if ($hasPronunciationField) {
+            $mergePayload['pronunciation'] = is_string($request->input('pronunciation')) && trim($request->input('pronunciation')) !== ''
+                ? trim($request->input('pronunciation'))
+                : null;
+        }
+
+        $request->merge($mergePayload);
 
         $validated = $request->validate([
             'word' => ['required', 'string', 'max:150'],
             'meaning_vi' => ['required', 'string'],
             'part_of_speech' => ['nullable', 'string', 'max:30'],
-            'pronunciation' => ['nullable', 'string', 'max:150'],
+            'pronunciation' => ['sometimes', 'nullable', 'string', 'max:150'],
             'example_en' => ['nullable', 'string'],
             'example_vi' => ['nullable', 'string'],
             'image_url' => ['nullable', 'string', 'max:500', 'url'],
@@ -577,14 +630,33 @@ class PersonalTopicController extends Controller
             'image_url.url' => 'URL hình ảnh không hợp lệ (phải bắt đầu bằng http:// hoặc https://).',
         ]);
 
-        // Cập nhật bản ghi trong bảng vocabularies
+        // Bảo vệ phiên âm hiện tại:
+        // - Nếu request không gửi trường pronunciation -> giữ nguyên giá trị hiện tại trong CSDL.
+        // - Nếu từ đã có phiên âm và request gắn cờ tự động ghi đè khi chưa xác nhận -> giữ nguyên phiên âm cũ.
+        $existingPronunciation = is_string($vocabModel->pronunciation) && trim($vocabModel->pronunciation) !== ''
+            ? trim($vocabModel->pronunciation)
+            : null;
+
+        if (! $hasPronunciationField) {
+            $nextPronunciation = $existingPronunciation;
+        } elseif (
+            $existingPronunciation !== null
+            && $request->boolean('is_auto_pronunciation')
+            && ! $request->boolean('confirm_pronunciation_overwrite')
+        ) {
+            $nextPronunciation = $existingPronunciation;
+        } else {
+            $nextPronunciation = ! empty($validated['pronunciation']) ? $validated['pronunciation'] : null;
+        }
+
+        // Cập nhật bản ghi trong bảng vocabularies (tuyệt đối không tự gọi service sinh IPA)
         // Tuyệt đối không thay đổi vocabulary_id, topic_id hoặc user_id
         // Không sửa user_vocabulary, không sửa tiến độ hay năng lượng
         $vocabModel->update([
             'word' => $validated['word'],
             'meaning_vi' => $validated['meaning_vi'],
             'part_of_speech' => ! empty($validated['part_of_speech']) ? $validated['part_of_speech'] : null,
-            'pronunciation' => ! empty($validated['pronunciation']) ? $validated['pronunciation'] : null,
+            'pronunciation' => $nextPronunciation,
             'example_en' => ! empty($validated['example_en']) ? $validated['example_en'] : null,
             'example_vi' => ! empty($validated['example_vi']) ? $validated['example_vi'] : null,
             'image_url' => ! empty($validated['image_url']) ? $validated['image_url'] : null,
