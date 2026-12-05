@@ -66,6 +66,17 @@
                     <span id="saveStateDot" style="width: 7px; height: 7px; border-radius: 50%; background: #10b981;"></span>
                     <span id="saveStateText">Đã lưu lúc {{ $lastSavedAt ?? now()->format('H:i') }}</span>
                 </span>
+
+                {{-- Badge Trạng thái Xuất bản ra trang Thi thử --}}
+                @if (!empty($test['is_public']))
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">
+                        ✓ Đã xuất bản cho người dùng{{ !empty($test['published_at']) ? ' (' . $test['published_at'] . ')' : '' }}
+                    </span>
+                @else
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: #f8fafc; color: #64748b; border: 1px solid #cbd5e1;">
+                        Chưa xuất bản (Đang ẩn với người dùng)
+                    </span>
+                @endif
             </div>
             <p class="user-page-subtitle" style="margin-top: 4px;">
                 Loại đề: <strong>{{ $test['type_name'] }}</strong> - Thời gian chuẩn: <strong>{{ $test['total_time'] }} phút</strong> - Ngày tạo: <strong>{{ $test['created_at'] ?: '-' }}</strong>
@@ -138,17 +149,27 @@
                 </button>
             </form>
 
-            {{-- Nút Duyệt & Xuất bản đề thi --}}
-            <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
-                @csrf
-                <input type="hidden" name="action_type" value="approve">
-                <button type="submit" class="btn-admin-primary" style="background: #059669; border-color: #059669;" title="Duyệt tất cả câu hỏi trong đề và xuất bản chính thức">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>Duyệt &amp; Xuất bản</span>
-                </button>
-            </form>
+            {{-- Nút Duyệt & Xuất bản / Gỡ xuất bản đề thi --}}
+            @if (!empty($test['is_public']))
+                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
+                    @csrf
+                    <input type="hidden" name="action_type" value="unpublish">
+                    <button type="submit" class="btn-admin-action" style="color: #b45309; border-color: #fcd34d; background: #fffbeb; font-weight: 700;" title="Tạm ẩn đề thi khỏi màn hình người dùng">
+                        <span>Gỡ xuất bản (Ẩn đề)</span>
+                    </button>
+                </form>
+            @else
+                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
+                    @csrf
+                    <input type="hidden" name="action_type" value="approve">
+                    <button type="submit" class="btn-admin-primary" style="background: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }}; border-color: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }};" title="{{ !empty($test['is_ready_for_publish']) ? 'Đề đã đạt chuẩn 100% — Nhấn để duyệt và hiển thị cho người dùng' : 'Chỉ có thể xuất bản khi đủ số câu chuẩn từng Part và không còn lỗi kiểm định' }}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <span>Duyệt &amp; Xuất bản</span>
+                    </button>
+                </form>
+            @endif
         </div>
     </div>
 
@@ -461,8 +482,28 @@
                                                         </div>
                                                     @endif
                                                     @if (!empty($item['stimulus_text']))
-                                                        <div style="margin-bottom: 6px; font-style: italic; color: #334155;">
-                                                            {{ $item['stimulus_text'] }}
+                                                        @php
+                                                            $stimulusHtml = strip_tags((string) $item['stimulus_text'], '<div><img><table><thead><tbody><tfoot><tr><th><td><p><br><strong><em>');
+                                                            $stimulusHtml = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $stimulusHtml) ?? $stimulusHtml;
+                                                            $stimulusHtml = preg_replace_callback('/<img\b[^>]*>/iu', static function (array $matches): string {
+                                                                if (preg_match('/\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\')/iu', $matches[0], $srcMatch) !== 1) {
+                                                                    return '';
+                                                                }
+                                                                $src = trim($srcMatch[1] !== '' ? $srcMatch[1] : ($srcMatch[2] ?? ''));
+                                                                if (preg_match('/^(?:https?:\/\/|data:image\/)/i', $src) === 1) {
+                                                                    $resolvedSrc = $src;
+                                                                } elseif (str_starts_with($src, '/')) {
+                                                                    $resolvedSrc = asset(ltrim($src, '/'));
+                                                                } elseif (str_starts_with($src, 'storage/')) {
+                                                                    $resolvedSrc = asset($src);
+                                                                } else {
+                                                                    $resolvedSrc = asset('storage/'.ltrim($src, '/'));
+                                                                }
+                                                                return '<img src="'.e($resolvedSrc).'" alt="Reading passage visual" style="max-width:100%;height:auto;display:block;margin:6px 0;border-radius:8px;border:1px solid #cbd5e1;">';
+                                                            }, $stimulusHtml) ?? $stimulusHtml;
+                                                        @endphp
+                                                        <div style="margin-bottom: 6px; color: #334155; overflow-x: auto;">
+                                                            {!! $stimulusHtml !!}
                                                         </div>
                                                     @endif
                                                     @if (!empty($item['transcript']))
@@ -1666,7 +1707,31 @@
         var stimBox = document.getElementById('previewStimulusBox');
         if (q.stimulus_text) {
             stimBox.style.display = 'block';
-            stimBox.textContent = q.stimulus_text;
+            var stimText = String(q.stimulus_text);
+            if (/<(?:table|img|div)\b/i.test(stimText)) {
+                var tmpStimulus = document.createElement('div');
+                tmpStimulus.innerHTML = stimText
+                    .replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                    } else if (el.tagName === 'IMG') {
+                        var src = String(el.getAttribute('src') || '').trim();
+                        if (!src) {
+                            el.remove();
+                        } else {
+                            el.style.maxWidth = '100%';
+                            el.style.height = 'auto';
+                            el.style.display = 'block';
+                            el.style.borderRadius = '8px';
+                        }
+                    }
+                });
+                stimBox.innerHTML = tmpStimulus.innerHTML;
+            } else {
+                stimBox.textContent = stimText;
+            }
         } else {
             stimBox.style.display = 'none';
         }

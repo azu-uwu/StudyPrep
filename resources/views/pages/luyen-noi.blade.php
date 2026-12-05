@@ -157,221 +157,9 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
-        .sp-exit-modal-backdrop {
-            position: fixed;
-            inset: 0;
-            z-index: 9999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: rgba(15, 23, 42, 0.55);
-            backdrop-filter: blur(2px);
-            padding: 16px;
-        }
-        .sp-exit-modal-backdrop[hidden] {
-            display: none !important;
-        }
-        .sp-exit-modal-dialog {
-            width: min(100%, 440px);
-            background: #ffffff;
-            border-radius: 14px;
-            padding: 24px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
-        }
-        .sp-exit-modal-title {
-            margin: 0 0 10px;
-            font-size: 17px;
-            font-weight: 800;
-            color: #0f172a;
-        }
-        .sp-exit-modal-body {
-            margin: 0;
-            font-size: 13.5px;
-            line-height: 1.6;
-            color: #475569;
-        }
-        .sp-exit-modal-actions {
-            display: flex;
-            justify-content: flex-end;
-            gap: 10px;
-            margin-top: 20px;
-        }
-        .sp-exit-btn-stay {
-            border: 1px solid #cbd5e1;
-            background: #ffffff;
-            color: #334155;
-            font-size: 13px;
-            font-weight: 700;
-            padding: 8px 16px;
-            border-radius: 8px;
-            cursor: pointer;
-        }
-        .sp-exit-btn-stay:hover {
-            background: #f1f5f9;
-        }
-        .sp-exit-btn-leave {
-            border: 1px solid #dc2626;
-            background: #dc2626;
-            color: #ffffff;
-            font-size: 13px;
-            font-weight: 700;
-            padding: 8px 16px;
-            border-radius: 8px;
-            cursor: pointer;
-        }
-        .sp-exit-btn-leave:hover {
-            background: #b91c1c;
-        }
-        /* CHỐNG GIAN LẬN: TOÀN MÀN HÌNH & CẢNH BÁO DI CHUỘT / CHUYỂN TAB */
-        body.sp-speaking-locked {
-            user-select: none;
-            -webkit-user-select: none;
-        }
-        body.sp-speaking-locked textarea,
-        body.sp-speaking-locked input {
-            user-select: text;
-            -webkit-user-select: text;
-        }
-        .sp-anticheat-mouse-banner {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            z-index: 10020;
-            background: linear-gradient(90deg, #dc2626 0%, #b91c1c 100%);
-            color: #ffffff;
-            font-size: 13px;
-            font-weight: 800;
-            text-align: center;
-            padding: 10px 16px;
-            box-shadow: 0 4px 18px rgba(220, 38, 38, 0.35);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-        }
-        .sp-anticheat-mouse-banner[hidden] {
-            display: none !important;
-        }
-        .sp-anticheat-gate-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 10010;
-            background: rgba(15, 23, 42, 0.88);
-            backdrop-filter: blur(8px);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
-        .sp-anticheat-gate-overlay[hidden] {
-            display: none !important;
-        }
-        .sp-anticheat-gate-card {
-            width: min(100%, 470px);
-            background: #ffffff;
-            border-radius: 16px;
-            padding: 28px 26px;
-            text-align: center;
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-        }
-        .sp-anticheat-gate-icon {
-            width: 56px;
-            height: 56px;
-            margin: 0 auto 14px;
-            border-radius: 14px;
-            background: #fef2f2;
-            color: #dc2626;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 26px;
-            border: 1.5px solid #fecaca;
-        }
-        .sp-anticheat-gate-title {
-            margin: 0 0 10px;
-            font-size: 18px;
-            font-weight: 800;
-            color: #0f172a;
-        }
-        .sp-anticheat-gate-desc {
-            margin: 0 0 16px;
-            font-size: 13.5px;
-            line-height: 1.65;
-            color: #475569;
-        }
-        .sp-anticheat-violation-pill {
-            display: inline-block;
-            background: #fef2f2;
-            color: #dc2626;
-            border: 1px solid #fca5a5;
-            border-radius: 999px;
-            padding: 4px 12px;
-            font-size: 12px;
-            font-weight: 800;
-            margin-bottom: 16px;
-        }
-        .sp-anticheat-violation-pill[hidden] {
-            display: none !important;
-        }
-        .sp-anticheat-btn-primary {
-            width: 100%;
-            border: none;
-            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-            color: #ffffff;
-            font-size: 14px;
-            font-weight: 800;
-            padding: 12px 18px;
-            border-radius: 10px;
-            cursor: pointer;
-            margin-bottom: 10px;
-            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-        }
-        .sp-anticheat-btn-primary:hover {
-            opacity: 0.95;
-        }
-        .sp-anticheat-btn-secondary {
-            width: 100%;
-            border: 1px solid #e2e8f0;
-            background: #f8fafc;
-            color: #64748b;
-            font-size: 12.5px;
-            font-weight: 700;
-            padding: 9px 14px;
-            border-radius: 9px;
-            cursor: pointer;
-        }
-        .sp-anticheat-btn-secondary:hover {
-            background: #f1f5f9;
-            color: #0f172a;
-        }
     </style>
 </head>
-<body class="sp-speaking-locked">
-
-    {{-- Cảnh báo tức thì khi di chuột ra khỏi màn hình luyện Nói --}}
-    <div class="sp-anticheat-mouse-banner" id="speakingMouseBanner" hidden>
-        <span>⚠️</span>
-        <span id="speakingMouseBannerText">Cảnh báo chống gian lận: Không được di chuột ra khỏi màn hình luyện tập hoặc mở tab khác!</span>
-    </div>
-
-    {{-- Màn hình khóa Toàn màn hình chống gian lận --}}
-    <div class="sp-anticheat-gate-overlay" id="speakingFullscreenGate">
-        <div class="sp-anticheat-gate-card" role="dialog" aria-modal="true" aria-labelledby="speakingGateTitle">
-            <div class="sp-anticheat-gate-icon">🔒</div>
-            <h2 class="sp-anticheat-gate-title" id="speakingGateTitle">Chế độ luyện Nói toàn màn hình</h2>
-            <div class="sp-anticheat-violation-pill" id="speakingViolationPill" hidden>Vi phạm: 0 lần</div>
-            <p class="sp-anticheat-gate-desc" id="speakingGateDesc">
-                Nhấn nút bên dưới để bật <strong>Toàn màn hình</strong> (ẩn thanh Tab &amp; thanh địa chỉ trình duyệt). Không di chuột ra ngoài màn hình, không chuyển tab khi đang luyện tập hoặc ghi âm.
-            </p>
-            <button type="button" class="sp-anticheat-btn-primary" id="btnEnterSpeakingFullscreen" onclick="enterSpeakingFullscreen()">
-                🔒 Vào toàn màn hình &amp; Bắt đầu luyện Nói
-            </button>
-            <button type="button" class="sp-anticheat-btn-secondary" onclick="openSpeakingExitModal()">
-                Thoát phòng luyện Nói
-            </button>
-        </div>
-    </div>
+<body>
 
     @php
         $type = request('type', 'sentence'); // 'sentence' hoặc 'passage'
@@ -381,17 +169,17 @@
 
     <div class="sp-speaking-page">
 
-        {{-- 1. Top Header Bar: Logo (không link thoát) + Nút ✕ có xác nhận + Tiêu đề bài + Bookmark/Báo cáo --}}
+        {{-- 1. Top Header Bar: Logo + Nút ✕ + Tiêu đề bài + Bookmark/Báo cáo --}}
         <header class="sp-speaking-header">
-            <div class="sp-speaking-logo-wrap" style="cursor: default; user-select: none;" aria-label="StudyPrep">
+            <a href="{{ url('/luyen-tap') }}" class="sp-speaking-logo-wrap" title="Về trang chủ StudyPrep">
                 <img class="sp-speaking-logo" src="{{ asset('images/logo.svg') }}" alt="StudyPrep">
-            </div>
+            </a>
 
-            <button type="button" id="speakingExitBtn" class="sp-speaking-close-btn" onclick="openSpeakingExitModal()" title="Thoát bài luyện nói" aria-label="Đóng bài luyện nói">
+            <a href="{{ $backUrl }}" class="sp-speaking-close-btn" title="Thoát bài luyện nói" aria-label="Đóng bài luyện nói">
                 <svg viewBox="0 0 24 24" fill="none">
                     <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
-            </button>
+            </a>
 
             <h2 class="sp-speaking-header-title" id="speakingHeaderTitle">1. If you have a good job, think smart.</h2>
 
@@ -567,20 +355,6 @@
             </div>
         </footer>
 
-    </div>
-
-    {{-- Modal xác nhận thoát khỏi màn hình luyện tập Nói --}}
-    <div class="sp-exit-modal-backdrop" id="speakingExitModal" hidden>
-        <div class="sp-exit-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="speakingExitModalTitle">
-            <h2 class="sp-exit-modal-title" id="speakingExitModalTitle">Rời khỏi bài luyện tập Nói?</h2>
-            <p class="sp-exit-modal-body">
-                Bạn đang ở trong phòng luyện tập kỹ năng Nói. Các bản ghi âm chưa gửi chấm điểm sẽ không được lưu nếu bạn rời khỏi màn hình này.
-            </p>
-            <div class="sp-exit-modal-actions">
-                <button type="button" class="sp-exit-btn-stay" onclick="closeSpeakingExitModal()">Ở lại luyện tiếp</button>
-                <button type="button" class="sp-exit-btn-leave" onclick="confirmSpeakingExit()">Xác nhận thoát</button>
-            </div>
-        </div>
     </div>
 
     {{-- JavaScript điều khiển toàn bộ tương tác --}}
@@ -935,11 +709,9 @@
             const toast = document.getElementById('recordingToast');
 
             if (!isRecording) {
-                // Yêu cầu quyền Micro thật từ trình duyệt (tạm bỏ qua blur do hộp thoại xin quyền micro)
-                suppressSpeakingAntiCheat = true;
+                // Yêu cầu quyền Micro thật từ trình duyệt
                 try {
                     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    setTimeout(() => { suppressSpeakingAntiCheat = false; }, 350);
                     audioChunks = [];
                     activeFinalTranscript = '';
                     activeInterimTranscript = '';
@@ -1024,12 +796,6 @@
 
                         stopAudioAndSpeechMonitors();
 
-                        if (discardCurrentRecording) {
-                            discardCurrentRecording = false;
-                            audioChunks = [];
-                            stream.getTracks().forEach(track => track.stop());
-                            return;
-                        }
                         const audioBlob = new Blob(audioChunks, { type: 'audio/webm;codecs=opus' });
                         const audioUrl = URL.createObjectURL(audioBlob);
                         const durationSec = Math.max(1, Math.round(capturedDuration));
@@ -1069,7 +835,6 @@
 
                 } catch (err) {
                     stopAudioAndSpeechMonitors();
-                    setTimeout(() => { suppressSpeakingAntiCheat = false; }, 200);
                     alert('Không thể truy cập microphone. Vui lòng cấp quyền micro trên trình duyệt để ghi âm.');
                     console.error('Microphone access error:', err);
                 }
@@ -1332,18 +1097,14 @@
 
         // Báo cáo & Ghi chú Toast
         function openReportModal() {
-            suppressSpeakingAntiCheat = true;
             const reason = prompt('Nhập nội dung báo cáo góp ý cho bài học này:', 'Lỗi phát âm / lỗi hiển thị từ vựng');
-            setTimeout(() => { suppressSpeakingAntiCheat = false; }, 300);
             if (reason) {
                 showToastNotification('Cảm ơn bạn! Báo cáo đã được ghi nhận.');
             }
         }
 
         function showNoteToast() {
-            suppressSpeakingAntiCheat = true;
             prompt('Ghi chú của bạn cho bài học này:', '');
-            setTimeout(() => { suppressSpeakingAntiCheat = false; }, 300);
         }
 
         function showToastNotification(msg) {
@@ -1354,226 +1115,6 @@
                 toast.classList.remove('is-visible');
             }, 2500);
         }
-
-        // Khóa thoát màn hình luyện tập Nói & Chống gian lận (Toàn màn hình, chặn di chuột ra ngoài, chuyển tab)
-        const speakingBackUrl = @json($backUrl);
-        let allowSpeakingExit = false;
-        let suppressSpeakingAntiCheat = false;
-        let speakingAntiCheatActive = false;
-        let speakingViolationCount = 0;
-        let lastSpeakingViolationAt = 0;
-        let speakingMouseTimer = null;
-        let discardCurrentRecording = false;
-
-        function isSpeakingInFullscreen() {
-            return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
-        }
-
-        function enterSpeakingFullscreen() {
-            const el = document.documentElement;
-            const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-            const gate = document.getElementById('speakingFullscreenGate');
-            const banner = document.getElementById('speakingMouseBanner');
-            if (typeof req === 'function') {
-                try {
-                    const p = req.call(el);
-                    if (p && typeof p.then === 'function') {
-                        p.then(function () {
-                            speakingAntiCheatActive = true;
-                            if (gate) gate.hidden = true;
-                            if (banner) banner.hidden = true;
-                        }).catch(function () {
-                            speakingAntiCheatActive = true;
-                            if (gate) gate.hidden = true;
-                        });
-                        return;
-                    }
-                } catch (e) {}
-            }
-            speakingAntiCheatActive = true;
-            if (gate) gate.hidden = true;
-        }
-
-        function showSpeakingMouseWarning(msg) {
-            if (!speakingAntiCheatActive || allowSpeakingExit || suppressSpeakingAntiCheat) {
-                return;
-            }
-            const banner = document.getElementById('speakingMouseBanner');
-            const textEl = document.getElementById('speakingMouseBannerText');
-            if (textEl && msg) textEl.textContent = msg;
-            if (banner) banner.hidden = false;
-            clearTimeout(speakingMouseTimer);
-            speakingMouseTimer = setTimeout(function () {
-                if (banner) banner.hidden = true;
-            }, 4000);
-        }
-
-        function abortRecordingOnViolation() {
-            if (typeof isRecording !== 'undefined' && isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
-                discardCurrentRecording = true;
-                isRecording = false;
-                clearInterval(recordTimerInterval);
-                const micBtn = document.getElementById('mainMicBtn');
-                const toast = document.getElementById('recordingToast');
-                if (micBtn) micBtn.classList.remove('is-recording');
-                if (toast) toast.classList.remove('is-visible');
-                try { mediaRecorder.stop(); } catch (e) {}
-            }
-        }
-
-        function recordSpeakingViolation(reasonText) {
-            if (!speakingAntiCheatActive || allowSpeakingExit || suppressSpeakingAntiCheat) {
-                return;
-            }
-            const exitModal = document.getElementById('speakingExitModal');
-            if (exitModal && !exitModal.hidden) {
-                return;
-            }
-            const now = Date.now();
-            if (now - lastSpeakingViolationAt < 1500) {
-                return;
-            }
-            lastSpeakingViolationAt = now;
-            speakingViolationCount += 1;
-
-            abortRecordingOnViolation();
-
-            const gate = document.getElementById('speakingFullscreenGate');
-            const titleEl = document.getElementById('speakingGateTitle');
-            const descEl = document.getElementById('speakingGateDesc');
-            const pillEl = document.getElementById('speakingViolationPill');
-            const btnEl = document.getElementById('btnEnterSpeakingFullscreen');
-
-            if (pillEl) {
-                pillEl.hidden = false;
-                pillEl.textContent = 'Cảnh báo vi phạm: ' + speakingViolationCount + ' lần';
-            }
-            if (titleEl) titleEl.textContent = 'Phát hiện rời khỏi màn hình luyện Nói!';
-            if (descEl) {
-                descEl.innerHTML = '<strong>' + reasonText + '</strong><br>Bản ghi âm đang chạy (nếu có) đã bị hủy để chống gian lận. Vui lòng quay lại chế độ toàn màn hình để tiếp tục.';
-            }
-            if (btnEl) btnEl.textContent = '🔒 Quay lại toàn màn hình & Tiếp tục';
-            if (gate) gate.hidden = false;
-        }
-
-        function openSpeakingExitModal() {
-            const modal = document.getElementById('speakingExitModal');
-            if (modal) {
-                modal.hidden = false;
-            }
-        }
-
-        function closeSpeakingExitModal() {
-            const modal = document.getElementById('speakingExitModal');
-            if (modal) {
-                modal.hidden = true;
-            }
-        }
-
-        function confirmSpeakingExit() {
-            allowSpeakingExit = true;
-            suppressSpeakingAntiCheat = true;
-            try {
-                if (typeof isRecording !== 'undefined' && isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
-                    discardCurrentRecording = true;
-                    mediaRecorder.stop();
-                }
-                if ('speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
-                }
-                if (document.fullscreenElement && document.exitFullscreen) {
-                    document.exitFullscreen().catch(function () {});
-                }
-            } catch (e) {}
-            window.location.href = speakingBackUrl;
-        }
-
-        // 1. Phát hiện di chuột ra khỏi khung màn hình (đặc biệt mép trên lên thanh Tab trình duyệt)
-        document.documentElement.addEventListener('mouseleave', function (e) {
-            if (!speakingAntiCheatActive || allowSpeakingExit || suppressSpeakingAntiCheat) {
-                return;
-            }
-            if (e.clientY <= 4) {
-                showSpeakingMouseWarning('⚠️ CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
-                if (!isSpeakingInFullscreen()) {
-                    recordSpeakingViolation('Bạn đã đưa chuột ra mép trên màn hình để truy cập thanh Tab trình duyệt.');
-                }
-            } else {
-                showSpeakingMouseWarning('⚠️ Cảnh báo: Vui lòng giữ con trỏ chuột bên trong màn hình luyện tập Nói!');
-            }
-        });
-
-        document.documentElement.addEventListener('mouseenter', function () {
-            const banner = document.getElementById('speakingMouseBanner');
-            if (banner) banner.hidden = true;
-        });
-
-        // 2. Phát hiện chuyển Tab trình duyệt
-        document.addEventListener('visibilitychange', function () {
-            if (document.hidden) {
-                recordSpeakingViolation('Hệ thống phát hiện bạn vừa chuyển sang Tab khác hoặc thu nhỏ cửa sổ trình duyệt.');
-            }
-        });
-
-        // 3. Phát hiện rời cửa sổ trình duyệt (Alt+Tab / click sang cửa sổ khác)
-        window.addEventListener('blur', function () {
-            setTimeout(function () {
-                if (!document.hasFocus()) {
-                    recordSpeakingViolation('Hệ thống phát hiện bạn đã rời khỏi cửa sổ luyện tập Nói.');
-                }
-            }, 120);
-        });
-
-        // 4. Phát hiện thoát chế độ Toàn màn hình
-        function handleSpeakingFullscreenChange() {
-            if (speakingAntiCheatActive && !isSpeakingInFullscreen() && !allowSpeakingExit && !suppressSpeakingAntiCheat) {
-                recordSpeakingViolation('Bạn vừa thoát khỏi chế độ Toàn màn hình khi đang luyện tập Nói.');
-            }
-        }
-        document.addEventListener('fullscreenchange', handleSpeakingFullscreenChange);
-        document.addEventListener('webkitfullscreenchange', handleSpeakingFullscreenChange);
-
-        // 5. Chặn chuột phải & phím tắt gian lận
-        document.addEventListener('contextmenu', function (e) {
-            e.preventDefault();
-            showSpeakingMouseWarning('⚠️ Chuột phải đã bị vô hiệu hóa trong phòng luyện tập Nói.');
-        });
-
-        window.addEventListener('beforeunload', function (e) {
-            if (allowSpeakingExit) {
-                return;
-            }
-            e.preventDefault();
-            e.returnValue = '';
-        });
-
-        try {
-            window.history.pushState({ speakingLocked: true }, '', window.location.href);
-            window.addEventListener('popstate', function () {
-                if (allowSpeakingExit) {
-                    return;
-                }
-                window.history.pushState({ speakingLocked: true }, '', window.location.href);
-                openSpeakingExitModal();
-            });
-        } catch (e) {}
-
-        document.addEventListener('keydown', function (e) {
-            const key = (e.key || '').toLowerCase();
-            if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-                e.preventDefault();
-                openSpeakingExitModal();
-                return;
-            }
-            if (
-                e.key === 'F12' ||
-                (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(key)) ||
-                (e.ctrlKey && ['u', 't', 'n', 'c', 'v', 'x'].includes(key))
-            ) {
-                e.preventDefault();
-                showSpeakingMouseWarning('⚠️ Phím tắt này đã bị khóa trong chế độ luyện tập chống gian lận.');
-            }
-        });
 
         // Khởi tạo
         document.addEventListener('DOMContentLoaded', function() {

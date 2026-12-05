@@ -965,7 +965,7 @@
             <h3 class="admin-modal-title" id="edit-modal-title">Cập nhật câu hỏi</h3>
             <button type="button" class="admin-modal-close" onclick="closeAdminModal('modal-edit-question')">&times;</button>
         </div>
-        <form id="form-edit-question" method="POST" action="">
+        <form id="form-edit-question" method="POST" action="" enctype="multipart/form-data">
             @csrf
             @method('PUT')
             <div class="admin-modal-body">
@@ -1022,6 +1022,14 @@
                         <audio id="edit_audio_player" controls style="width: 100%; height: 34px;"></audio>
                     </div>
                     <div id="edit_tts_status" style="font-size: 12px; color: #64748b; margin-top: 4px;"></div>
+                </div>
+
+                <div style="border-top: 1px solid #edf0f7; padding-top: 12px; margin-top: 10px;">
+                    <label for="edit_image_file">Hình ảnh minh họa (Part 1, Speaking T2, Writing T1)</label>
+                    <input type="file" id="edit_image_file" name="image_file" accept="image/png,image/jpeg,image/gif,image/webp" class="form-control-admin">
+                    <div id="edit_image_preview_wrap" style="display: none; margin-top: 8px;">
+                        <img id="edit_image_preview" src="" alt="Preview" style="max-width: 100%; max-height: 150px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: contain;">
+                    </div>
                 </div>
             </div>
             <div class="admin-modal-footer">
@@ -1350,6 +1358,7 @@
         document.getElementById('edit_question_id').value = q.question_id;
         document.getElementById('edit_section_id').value = q.section_id || '5';
         document.getElementById('edit_content').value = q.content || '';
+        document.getElementById('edit_content').required = (String((q.section && q.section.code) ? q.section.code : '').toUpperCase() !== 'PART1');
         document.getElementById('edit_difficulty').value = q.difficulty || 'MEDIUM';
         document.getElementById('edit_status').value = q.status || 'ACTIVE';
         document.getElementById('edit_explanation').value = q.explanation || '';
@@ -1369,6 +1378,20 @@
                 audioPlayer.removeAttribute('src');
                 audioWrap.style.display = 'none';
                 if (ttsStatus) ttsStatus.textContent = '';
+            }
+        }
+        var imageFileInput = document.getElementById('edit_image_file');
+        var imageWrap = document.getElementById('edit_image_preview_wrap');
+        var imagePreview = document.getElementById('edit_image_preview');
+        if (imageFileInput) imageFileInput.value = '';
+        if (imageWrap && imagePreview) {
+            var existingImage = qSet ? (qSet.resolved_media_url || '') : '';
+            if (existingImage) {
+                imagePreview.src = existingImage;
+                imageWrap.style.display = 'block';
+            } else {
+                imagePreview.removeAttribute('src');
+                imageWrap.style.display = 'none';
             }
         }
         openAdminModal('modal-edit-question');

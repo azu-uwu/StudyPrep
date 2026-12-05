@@ -131,17 +131,21 @@ def has_photograph_region(pil_img: Image.Image) -> bool:
     sw, sh = small.size
     pixels = small.load()
 
-    min_row_dark = max(16, int(sw * 0.22))
+    min_row_dark = max(24, int(sw * 0.25))
     best_span = 0
+    best_start = 0
+    best_end = 0
     in_band = False
     band_start = 0
     gap_count = 0
 
+    row_counts: List[int] = []
     for y in range(sh):
         cnt = 0
         for x in range(sw):
-            if pixels[x, y] < 235:
+            if pixels[x, y] < 215:
                 cnt += 1
+        row_counts.append(cnt)
         if cnt >= min_row_dark:
             if not in_band:
                 in_band = True
@@ -149,13 +153,25 @@ def has_photograph_region(pil_img: Image.Image) -> bool:
             gap_count = 0
         elif in_band:
             gap_count += 1
-            if gap_count > 2:
-                best_span = max(best_span, (y - gap_count) - band_start)
+            if gap_count > 0:
+                span = (y - gap_count) - band_start
+                if span > best_span:
+                    best_span = span
+                    best_start = band_start
+                    best_end = y - gap_count
                 in_band = False
     if in_band:
-        best_span = max(best_span, (sh - 1) - band_start)
+        span = (sh - 1) - band_start
+        if span > best_span:
+            best_span = span
+            best_start = band_start
+            best_end = sh - 1
 
-    return best_span >= int(sh * 0.28)
+    if best_span < int(sh * 0.28):
+        return False
+
+    avg_density = sum(row_counts[best_start : best_end + 1]) / max(1, (best_end - best_start + 1) * sw)
+    return avg_density >= 0.30
 
 
 WATERMARK_PATTERNS = [
@@ -347,6 +363,46 @@ def sort_blocks_reading_order(
     return top_headers + left_blocks + right_blocks + other_headers
 
 
+def join_wrapped_reading_group_headers(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Keep split Questions N-M refer to headers intact across text lines and adjacent blocks."""
+    normalized_blocks = [dict(block) for block in blocks]
+
+    for block in normalized_blocks:
+        text = str(block.get("text", ""))
+        text = re.sub(
+            r"(?im)^\s*(Questions?\s+\d{3}\s*[-–—])\s*[\r\n]+\s*(\d{3}\s+refer\s+to\b)",
+            r"\1\2",
+            text,
+        )
+        text = re.sub(
+            r"(?im)^\s*(Questions?)\s*[\r\n]+\s*(\d{3}\s*[-–—]\s*\d{3}\s+refer\s+to\b)",
+            r"\1 \2",
+            text,
+        )
+        block["text"] = text
+
+    for index in range(1, len(normalized_blocks)):
+        previous_text = str(normalized_blocks[index - 1].get("text", ""))
+        current_text = str(normalized_blocks[index].get("text", ""))
+        previous_match = re.search(
+            r"(?is)(Questions?\s+\d{3}\s*[-–—]\s*)$",
+            previous_text,
+        )
+        current_match = re.match(r"(?is)^\s*(\d{3}\s+refer\s+to\b.*)$", current_text)
+        if previous_match is None:
+            previous_match = re.search(r"(?is)(Questions?)\s*$", previous_text)
+            current_match = re.match(r"(?is)^\s*(\d{3}\s*[-–—]\s*\d{3}\s+refer\s+to\b.*)$", current_text)
+
+        if previous_match is None or current_match is None:
+            continue
+
+        previous_text = previous_text[:previous_match.start()] + previous_match.group(1)
+        normalized_blocks[index - 1]["text"] = previous_text + " " + current_match.group(1)
+        normalized_blocks[index]["text"] = current_text[current_match.end():].lstrip()
+
+    return [block for block in normalized_blocks if str(block.get("text", "")).strip()]
+
+
 def has_table_grid_lines(f_page: Any, min_lines: int = 4) -> bool:
     """Fast PyMuPDF check for >= 4 horizontal/vertical table lines before calling pdfplumber."""
     try:
@@ -387,7 +443,10 @@ PRE_PART7_BOOKLET_RE = re.compile(
     r"(?:\bPART\s*[1-6]\b|Questions?\s+(?:3[2-9]|[4-9]\d|1[0-3]\d|14[0-6])\s*[-–—]|\b10[1-9]\s*[\.\)]|\b1[1-4]\d\s*[\.\)])",
     re.IGNORECASE,
 )
-ANSWER_SCRIPT_TABLE_RE = re.compile(r"(?:\bSTT\b|Transcript|Đáp\s*án|Giải\s*thích|Answer\s*Key)", re.IGNORECASE)
+ANSWER_SCRIPT_TABLE_RE = re.compile(
+    r"(?:\bS?STT\b|Transcript|Đáp\s*án|Giải\s*thích|Answer\s*Key|SCRIPT\s+AND\s+KEY|\bSCRIPT\b.*\bKEY\b)",
+    re.IGNORECASE,
+)
 
 
 def _merge_nearby_bboxes(bboxes: List[tuple], gap: float = 8.0) -> List[tuple]:
@@ -1041,6 +1100,7 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
 
             is_two_col = detect_two_column(text_blocks, page_width)
             sorted_blocks = sort_blocks_reading_order(text_blocks, page_width, is_two_col)
+            sorted_blocks = join_wrapped_reading_group_headers(sorted_blocks)
 
             # Check whether this page is a Part 1 Directions / Example page (skip all images on it)
             page_text = " ".join(b["text"] for b in sorted_blocks)
@@ -1085,9 +1145,10 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                 and not is_answer_script_page
             )
 
-            # Skip pdfplumber on Part 1-6 question booklet pages unless it has "Look at the graphic"
+            # Skip pdfplumber on Part 1-6 question booklet pages unless it has "Look at the graphic" or scope is ANSWER
             is_pre_part7_question_page = (
-                not reached_part7
+                scope_upper != "ANSWER"
+                and not reached_part7
                 and not is_listening_graphic_page
                 and bool(PRE_PART7_BOOKLET_RE.search(page_text))
                 and not is_answer_script_page
@@ -1342,8 +1403,29 @@ def extract_pdf(pdf_path: str, image_output_dir: str, scope: str = "AUTO") -> Di
                             except Exception:
                                 continue
 
-                        # Skip cover pages (0 photos) and Part 1 Directions/Example pages (only bottom half has 1 Example photo)
+                        # Skip cover pages (0 photos) and Part 1 Directions/Example pages (1 Example photo, even if it spans the 0.48/0.49 midline)
                         photo_count_on_page = sum(1 for _, _, isp in cropped_pairs if isp)
+                        if photo_count_on_page == 2:
+                            try:
+                                mid_clip = fitz.Rect(page_width * 0.15, page_height * 0.40, page_width * 0.85, page_height * 0.52)
+                                mid_pix = f_page.get_pixmap(clip=mid_clip, dpi=72)
+                                mid_gray = Image.frombytes("RGB", [mid_pix.width, mid_pix.height], mid_pix.samples).convert("L")
+                                mw, mh = mid_gray.size
+                                m_px = mid_gray.load()
+                                white_run = 0
+                                has_white_gap = False
+                                for yy in range(mh):
+                                    if sum(1 for xx in range(mw) if m_px[xx, yy] < 215) < int(mw * 0.12):
+                                        white_run += 1
+                                        if white_run >= 3:
+                                            has_white_gap = True
+                                            break
+                                    else:
+                                        white_run = 0
+                                if not has_white_gap:
+                                    photo_count_on_page = 1
+                            except Exception:
+                                pass
                         if photo_count_on_page < 2:
                             is_directions_or_example = True
                             cropped_pairs = []

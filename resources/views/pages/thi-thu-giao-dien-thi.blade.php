@@ -713,7 +713,7 @@
     .exam-modal-backdrop {
         position: fixed;
         inset: 0;
-        z-index: 9999;
+        z-index: 10050;
         display: grid;
         place-items: center;
         padding: 18px;
@@ -993,7 +993,21 @@
       <article class="question-item" style="margin-bottom: 12px;">
         <h2 class="panel-title">Câu {{ $qItem['sequence_no'] }} ({{ $qItem['part_code'] }})</h2>
         @if (! empty($qItem['stimulus_text']))
-          <div class="prompt-box" style="margin-bottom: 8px;">{{ $qItem['stimulus_text'] }}</div>
+          @php
+            $studentStimulusHtml = strip_tags((string) $qItem['stimulus_text'], '<div><img><table><thead><tbody><tfoot><tr><th><td><p><br><strong><em>');
+            $studentStimulusHtml = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $studentStimulusHtml) ?? $studentStimulusHtml;
+            $studentStimulusHtml = preg_replace_callback('/<img\b[^>]*>/iu', static function (array $matches): string {
+              if (preg_match('/\bsrc\s*=\s*(?:"([^"]+)"|\'([^\']+)\')/iu', $matches[0], $srcMatch) !== 1) {
+                return '';
+              }
+              $src = trim($srcMatch[1] !== '' ? $srcMatch[1] : ($srcMatch[2] ?? ''));
+              $resolvedSrc = preg_match('/^(?:https?:\/\/|data:image\/)/i', $src) === 1
+                ? $src
+                : asset(ltrim(str_starts_with($src, 'storage/') ? $src : ('storage/'.ltrim($src, '/')), '/'));
+              return '<img src="'.e($resolvedSrc).'" alt="Reading passage visual" style="max-width:100%;height:auto;display:block;margin:6px 0;border-radius:8px;border:1px solid #cbd5e1;">';
+            }, $studentStimulusHtml) ?? $studentStimulusHtml;
+          @endphp
+          <div class="prompt-box" style="margin-bottom: 8px; overflow-x: auto;">{!! $studentStimulusHtml !!}</div>
         @endif
         <div class="prompt-box"><p>{{ $qItem['content'] }}</p></div>
         @if (! empty($qItem['options']))
@@ -1557,7 +1571,25 @@
         if (c.stimulus_text || c.title) {
             stimulusBox.style.display = 'block';
             stimulusTitle.textContent = c.title || '';
-            stimulusText.textContent = c.stimulus_text || '';
+            var stimulusHtml = String(c.stimulus_text || '');
+            if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
+                var tmpStimulus = document.createElement('div');
+                tmpStimulus.innerHTML = stimulusHtml
+                    .replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                    } else if (el.tagName === 'IMG') {
+                        el.style.maxWidth = '100%';
+                        el.style.height = 'auto';
+                        el.style.display = 'block';
+                    }
+                });
+                stimulusText.innerHTML = tmpStimulus.innerHTML;
+            } else {
+                stimulusText.textContent = stimulusHtml;
+            }
         } else {
             stimulusBox.style.display = 'none';
         }
@@ -2000,7 +2032,7 @@
             return;
         }
         if (antiCheatMouseText && msg) {
-            antiCheatMouseText.textContent = msg;
+            antiCheatMouseText.textContent = String(msg).replace(/^\s*⚠️\s*/u, '');
         }
         if (antiCheatMouseBanner) {
             antiCheatMouseBanner.hidden = false;
@@ -2069,8 +2101,28 @@
         });
     }
 
+    const examListUrl = @json(route('thi-thu'));
+    const currentAttemptId = {{ (int) ($attempt->attempt_id ?? 0) }};
+
+    function exitExamDiscardImmediately() {
+        allowExamNavigation();
+        const discardForm = document.getElementById('discardForm');
+        if (currentAttemptId > 0 && discardForm) {
+            discardForm.submit();
+            return;
+        }
+        window.location.href = examListUrl;
+    }
+
     if (btnGateExitExam) {
         btnGateExitExam.addEventListener('click', function () {
+            const hasAnsweredAnything = Object.keys(userAnswers).some(function (k) {
+                return String(userAnswers[k] || '').trim() !== '';
+            });
+            if (!examAntiCheatActive && !hasAnsweredAnything) {
+                exitExamDiscardImmediately();
+                return;
+            }
             exitConfirmModal.hidden = false;
         });
     }
@@ -2081,12 +2133,12 @@
             return;
         }
         if (e.clientY <= 4) {
-            showMouseLeaveWarning('⚠️ CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
+            showMouseLeaveWarning('CẢNH BÁO: Không được đưa chuột lên thanh Tab / thanh địa chỉ trình duyệt!');
             if (!isInFullscreen()) {
                 recordAntiCheatViolation('Bạn đã đưa chuột ra mép trên màn hình để truy cập thanh Tab trình duyệt.');
             }
         } else {
-            showMouseLeaveWarning('⚠️ Cảnh báo: Vui lòng giữ con trỏ chuột bên trong khu vực làm bài thi!');
+            showMouseLeaveWarning('Cảnh báo: Vui lòng giữ con trỏ chuột bên trong khu vực làm bài thi!');
         }
     });
 
@@ -2124,7 +2176,7 @@
     // 5. Chặn chuột phải & các phím tắt gian lận / mở tab / DevTools
     document.addEventListener('contextmenu', function (e) {
         e.preventDefault();
-        showMouseLeaveWarning('⚠️ Chuột phải đã bị vô hiệu hóa trong quá trình làm bài thi.');
+        showMouseLeaveWarning('Chuột phải đã bị vô hiệu hóa trong quá trình làm bài thi.');
     });
 
     // Khóa rời màn hình thi: chặn đóng tab / tải lại trang nhầm
@@ -2167,7 +2219,7 @@
             (!isTypingField && e.ctrlKey && ['c', 'v', 'x'].includes(key))
         ) {
             e.preventDefault();
-            showMouseLeaveWarning('⚠️ Phím tắt này đã bị khóa trong chế độ thi chống gian lận.');
+            showMouseLeaveWarning('Phím tắt này đã bị khóa trong chế độ thi chống gian lận.');
         }
     });
 
@@ -2207,13 +2259,7 @@
     const btnDiscardExit = document.getElementById('btnDiscardExit');
     if (btnDiscardExit) {
         btnDiscardExit.addEventListener('click', function () {
-            suppressAntiCheat = true;
-            if (confirm('Bạn có chắc chắn muốn thoát không lưu? Lượt thi này sẽ được hủy và không làm rác CSDL.')) {
-                allowExamNavigation();
-                document.getElementById('discardForm').submit();
-            } else {
-                suppressAntiCheat = false;
-            }
+            exitExamDiscardImmediately();
         });
     }
 
@@ -2221,6 +2267,10 @@
     if (btnSaveExit) {
         btnSaveExit.addEventListener('click', function () {
             allowExamNavigation();
+            if (currentAttemptId <= 0) {
+                window.location.href = examListUrl;
+                return;
+            }
             const form = document.getElementById('saveAndExitForm');
             const container = document.getElementById('saveExitHiddenInputs');
             container.innerHTML = '';

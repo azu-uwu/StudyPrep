@@ -64,6 +64,26 @@
     .srev-is-hidden { display: none !important; }
     .srev-part-empty-label { font-size: 11.5px; color: #64748b; font-weight: 600; }
     .srev-part-empty-label.is-part1 { color: #b91c1c; }
+    .srev-review-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: start; }
+    .srev-review-main { min-width: 0; }
+    .srev-question-nav { position: sticky; top: 150px; max-height: calc(100vh - 170px); overflow-y: auto; padding: 12px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; box-shadow: 0 6px 20px rgba(15, 23, 42, .08); }
+    .srev-question-nav.is-hidden { display: none; }
+    .srev-question-nav-head { position: sticky; top: -12px; z-index: 2; display: flex; justify-content: space-between; gap: 6px; align-items: start; padding: 2px 0 10px; background: #fff; }
+    .srev-question-nav-search { width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 12px; }
+    .srev-question-nav-group { padding-top: 8px; margin-top: 8px; border-top: 1px solid #e2e8f0; }
+    .srev-question-nav-title { margin-bottom: 6px; font-size: 10.5px; font-weight: 800; color: #475569; }
+    .srev-question-nav-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+    .srev-question-nav-cell { min-width: 0; aspect-ratio: 1; padding: 0; border: 1px solid #86efac; border-radius: 6px; background: #dcfce7; color: #166534; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .srev-question-nav-cell[data-nav-status="warning"] { border-color: #f59e0b; background: #fef3c7; color: #92400e; }
+    .srev-question-nav-cell[data-nav-status="error"] { border-color: #ef4444; background: #fee2e2; color: #b91c1c; }
+    .srev-question-nav-cell.is-selected { border: 2px solid #0F62FE; background: #0F62FE; color: #fff; }
+    .srev-question-nav-legend { padding-top: 8px; margin-top: 8px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 10px; line-height: 1.5; }
+    .srev-explanation-warning { display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid #f59e0b; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 10.5px; font-weight: 700; }
+    .srev-q-box.is-nav-selected { outline: 3px solid #0F62FE; outline-offset: 2px; }
+    @media (max-width: 1100px) {
+        .srev-review-layout { grid-template-columns: 1fr; }
+        .srev-question-nav { position: relative; top: auto; max-height: 340px; order: -1; }
+    }
 </style>
 
 <div class="qbank-page">
@@ -122,7 +142,7 @@
                         <option value="DRAFT" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'DRAFT' ? 'selected' : '' }}>Bản nháp (DRAFT)</option>
                     </select>
 
-                    <select name="target_test_id" class="srev-input" style="width: auto; max-width: 240px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
+                    <select name="target_test_id" id="srev-target-test-id" class="srev-input" style="width: auto; max-width: 240px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
                         <option value="">-- Chỉ lưu Ngân hàng --</option>
                         @foreach ($availableTests as $testOption)
                             <option value="{{ $testOption->test_form_id }}" {{ (int) ($staging['target_test_id'] ?? 0) === (int) $testOption->test_form_id ? 'selected' : '' }}>
@@ -130,8 +150,27 @@
                             </option>
                         @endforeach
                     </select>
+
+                    <select name="target_attach_mode" id="srev-target-attach-mode" class="srev-input" style="width: auto; max-width: 210px; padding: 4px 8px; font-size: 12px; font-weight: 700; {{ empty($staging['target_test_id']) ? 'display: none;' : '' }}">
+                        <option value="replace_parts" selected>Thay câu cũ cùng Part</option>
+                        <option value="replace_all">Thay toàn bộ câu của đề</option>
+                        <option value="append">Chỉ gắn thêm vào chỗ trống</option>
+                    </select>
                 </div>
             </div>
+            <script>
+                (function () {
+                    const testSelect = document.getElementById('srev-target-test-id');
+                    const modeSelect = document.getElementById('srev-target-attach-mode');
+                    if (testSelect && modeSelect) {
+                        const syncModeVisibility = () => {
+                            modeSelect.style.display = testSelect.value ? '' : 'none';
+                        };
+                        testSelect.addEventListener('change', syncModeVisibility);
+                        syncModeVisibility();
+                    }
+                })();
+            </script>
 
             {{-- Thanh đối soát nhanh chỉ tiêu từng Part chuẩn ETS --}}
             <div id="srev-part-quota-bar" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 11.5px;">
@@ -141,6 +180,8 @@
         </div>
 
         {{-- 2. KHUNG ĐỐI CHIẾU 2 CỘT (40% TRÁI / 60% PHẢI) --}}
+        <div class="srev-review-layout">
+        <main class="srev-review-main">
         @if (isset($errors) && $errors->any())
             <div style="background: #fef2f2; border: 1.5px solid #fecaca; color: #b91c1c; padding: 12px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 13px;">
                 <strong>Không thể lưu vào Ngân hàng đề:</strong>
@@ -367,7 +408,7 @@
                             @if ($showStimulus)
                                 @php
                                     $rawStimulusVal = (string) ($set['stimulus'] ?? '');
-                                    $hasStimulusVisual = ! $isCollapsedByDefault && (stripos($rawStimulusVal, '<table') !== false || stripos($rawStimulusVal, '<img') !== false);
+                                    $hasStimulusVisual = stripos($rawStimulusVal, '<table') !== false || stripos($rawStimulusVal, '<img') !== false;
                                     $safeStimulusTableHtml = '';
                                     if ($hasStimulusVisual) {
                                         $stripped = strip_tags($rawStimulusVal, '<div><img><table><thead><tbody><tfoot><tr><th><td><br><p><strong><em>');
@@ -382,7 +423,9 @@
                                             }
                                             $normSrc = '/'.ltrim($src, '/');
 
-                                            return '<img src="'.e($normSrc).'" class="img-fluid rounded border" style="max-width:100%;height:auto;display:block;margin:6px 0;" alt="Reading passage visual">';
+                                            $assetSrc = asset(ltrim($normSrc, '/'));
+
+                                            return '<img src="'.e($assetSrc).'" class="img-fluid rounded border" style="max-width:100%;height:auto;display:block;margin:6px 0;" alt="Reading passage visual">';
                                         }, $stripped);
                                     }
                                 @endphp
@@ -419,10 +462,11 @@
                                     $qErrors = $q['errors'] ?? [];
                                     $isProductive = in_array($partCode, ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5', 'WRITING_T1', 'WRITING_T2', 'WRITING_T3'], true);
                                 @endphp
-                                <div class="srev-q-box {{ ! empty($qErrors) ? 'has-error' : '' }}">
+                                <div class="srev-q-box {{ ! empty($qErrors) ? 'has-error' : '' }}" id="srev-question-{{ $sIdx }}-{{ $qIdx }}" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" data-seq="{{ $q['seq'] ?? ($qIdx + 1) }}">
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
                                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                                             <strong style="font-size: 13px; color: #4338ca;">Câu #{{ $q['seq'] ?? ($qIdx + 1) }}</strong>
+                                            <span class="srev-explanation-warning {{ ! empty($q['correct']) && trim((string) ($q['explanation'] ?? '')) === '' ? '' : 'srev-is-hidden' }}">⚠ Có đáp án đúng nhưng thiếu giải thích.</span>
                                             @foreach ($qErrors as $qErr)
                                                 <span class="srev-err-badge">⚠ {{ $qErr }}</span>
                                             @endforeach
@@ -509,6 +553,69 @@
                 </div>
             </div>
         @endforeach
+        </main>
+
+        <aside class="srev-question-nav" id="srev-question-nav" aria-label="Bảng điều hướng câu hỏi">
+            <div class="srev-question-nav-head">
+                <div style="flex: 1; min-width: 0;">
+                    <strong style="display: block; margin-bottom: 7px; color: #0f172a; font-size: 13px;">Điều hướng câu hỏi</strong>
+                    <input type="search" class="srev-question-nav-search" id="srev-question-nav-search" inputmode="numeric" placeholder="Nhập số câu rồi Enter" aria-label="Nhập số câu để điều hướng">
+                </div>
+                <button type="button" class="srev-filter-btn" style="padding: 2px 7px;" onclick="toggleQuestionNavigator(false)" aria-label="Ẩn bảng điều hướng">×</button>
+            </div>
+            @php $navIndex = 0; @endphp
+            @foreach ($sets as $navSetIdx => $navSet)
+                @php
+                    $navPart = strtoupper((string) ($navSet['part'] ?? 'PART5'));
+                    $navQuestions = $navSet['questions'] ?? [];
+                    $navGroupCount = count($navQuestions);
+                    $navGroupWarning = ($navPart === 'PART6' && $navGroupCount !== 4)
+                        || ($navPart === 'PART7' && ($navGroupCount < 2 || $navGroupCount > 5));
+                    $navProductive = in_array($navPart, ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5', 'WRITING_T1', 'WRITING_T2', 'WRITING_T3'], true);
+                @endphp
+                @if (count($navQuestions) > 0)
+                    <div class="srev-question-nav-group">
+                        <div class="srev-question-nav-title">{{ $navPart }} · {{ $navSet['title'] ?? ('Cụm #'.($navSetIdx + 1)) }}</div>
+                        <div class="srev-question-nav-grid">
+                            @foreach ($navQuestions as $navQIdx => $navQuestion)
+                                @php
+                                    $navOptions = is_array($navQuestion['options'] ?? null) ? $navQuestion['options'] : [];
+                                    $navMissingContent = trim((string) ($navQuestion['content'] ?? '')) === ''
+                                        && ! ($navPart === 'PART6' && trim((string) ($navSet['stimulus'] ?? '')) !== '')
+                                        && $navPart !== 'PART1';
+                                    $navMissingOptions = ! $navProductive && array_filter(['A', 'B', 'C', 'D'], static fn (string $letter): bool => trim((string) ($navOptions[$letter] ?? '')) === []) !== [];
+                                    $navMissingCorrect = ! $navProductive && trim((string) ($navQuestion['correct'] ?? '')) === '';
+                                    $navMissingExplanation = trim((string) ($navQuestion['explanation'] ?? '')) === '';
+                                    $navStatus = ($navMissingContent || $navMissingOptions || $navMissingCorrect)
+                                        ? 'error'
+                                        : (($navMissingExplanation || $navGroupWarning) ? 'warning' : 'complete');
+                                    $navSeq = (int) ($navQuestion['seq'] ?? ($navQIdx + 1));
+                                @endphp
+                                <button type="button"
+                                        class="srev-question-nav-cell"
+                                        id="srev-nav-q-{{ $navSetIdx }}-{{ $navQIdx }}"
+                                        data-nav-index="{{ $navIndex }}"
+                                        data-nav-seq="{{ $navSeq }}"
+                                        data-nav-sidx="{{ $navSetIdx }}"
+                                        data-nav-qidx="{{ $navQIdx }}"
+                                        data-nav-status="{{ $navStatus }}"
+                                        aria-label="Đi tới câu {{ $navSeq }} ({{ $navStatus }})"
+                                        onclick="navigateToStagingQuestion(Number(this.dataset.navSidx), Number(this.dataset.navQidx), Number(this.dataset.navIndex))">
+                                    {{ $navSeq }}
+                                </button>
+                                @php $navIndex++; @endphp
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            @endforeach
+            <div class="srev-question-nav-legend">
+                <div>🟩 Đủ dữ liệu · 🟨 Thiếu giải thích / cụm cần rà soát · 🟥 Thiếu nội dung hoặc đáp án</div>
+                <div>G: mở lưới · Alt+←/→: câu trước/sau</div>
+                <div>[ / ]: câu trước/sau · Alt+E: mục cần sửa</div>
+            </div>
+        </aside>
+        </div>
     </form>
 </div>
 
@@ -530,6 +637,137 @@
 
 @push('scripts')
 <script>
+    var selectedQuestionNavIndex = -1;
+
+    function toggleQuestionNavigator(forceOpen) {
+        var navigator = document.getElementById('srev-question-nav');
+        if (!navigator) return;
+
+        var shouldOpen = typeof forceOpen === 'boolean'
+            ? forceOpen
+            : navigator.classList.contains('is-hidden');
+        navigator.classList.toggle('is-hidden', !shouldOpen);
+        if (shouldOpen) {
+            var search = document.getElementById('srev-question-nav-search');
+            if (search) search.focus();
+        }
+    }
+
+    function navigateToStagingQuestion(sIdx, qIdx, navIndex) {
+        var question = document.getElementById('srev-question-' + sIdx + '-' + qIdx);
+        var card = document.getElementById('srev-set-' + sIdx);
+        if (!question || !card) return;
+
+        document.querySelectorAll('.srev-set-card').forEach(function (setCard) {
+            setCard.style.display = 'block';
+        });
+        var partFilter = document.getElementById('partFilterSelect');
+        if (partFilter) partFilter.value = 'ALL';
+
+        var splitGrid = document.getElementById('srev-split-grid-' + sIdx);
+        if (splitGrid && card.getAttribute('data-collapsed') === '1') {
+            var collapseButton = card.querySelector('.srev-collapse-btn');
+            if (collapseButton) toggleSetCollapse(sIdx, collapseButton);
+        }
+
+        var formPane = document.getElementById('srev-form-pane-' + sIdx);
+        var xmlPane = document.getElementById('srev-xml-pane-' + sIdx);
+        if (formPane) formPane.style.display = 'block';
+        if (xmlPane) xmlPane.style.display = 'none';
+
+        document.querySelectorAll('.srev-q-box.is-nav-selected').forEach(function (box) {
+            box.classList.remove('is-nav-selected');
+        });
+        document.querySelectorAll('.srev-question-nav-cell.is-selected').forEach(function (cell) {
+            cell.classList.remove('is-selected');
+        });
+        question.classList.add('is-nav-selected');
+        var navCell = document.getElementById('srev-nav-q-' + sIdx + '-' + qIdx);
+        if (navCell) navCell.classList.add('is-selected');
+        selectedQuestionNavIndex = navIndex;
+
+        question.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var firstInput = question.querySelector('textarea[name$="[content]"], input[type="text"]');
+        if (firstInput) firstInput.focus({ preventScroll: true });
+    }
+
+    function navigateQuestionByOffset(offset) {
+        var cells = Array.prototype.slice.call(document.querySelectorAll('.srev-question-nav-cell'));
+        if (cells.length === 0) return;
+        var nextIndex = selectedQuestionNavIndex < 0
+            ? (offset < 0 ? cells.length - 1 : 0)
+            : (selectedQuestionNavIndex + offset + cells.length) % cells.length;
+        var cell = cells[nextIndex];
+        navigateToStagingQuestion(
+            Number(cell.dataset.navSidx),
+            Number(cell.dataset.navQidx),
+            nextIndex
+        );
+    }
+
+    function navigateToNextQuestionNeedingReview() {
+        var cells = Array.prototype.slice.call(document.querySelectorAll('.srev-question-nav-cell'));
+        if (cells.length === 0) return;
+        var startIndex = selectedQuestionNavIndex < 0 ? 0 : (selectedQuestionNavIndex + 1) % cells.length;
+
+        for (var offset = 0; offset < cells.length; offset++) {
+            var index = (startIndex + offset) % cells.length;
+            if (cells[index].dataset.navStatus !== 'complete') {
+                navigateToStagingQuestion(
+                    Number(cells[index].dataset.navSidx),
+                    Number(cells[index].dataset.navQidx),
+                    index
+                );
+                return;
+            }
+        }
+    }
+
+    function refreshQuestionNavigator() {
+        document.querySelectorAll('.srev-question-nav-cell').forEach(function (cell, index) {
+            cell.dataset.navIndex = String(index);
+            var sIdx = cell.dataset.navSidx;
+            var qIdx = cell.dataset.navQidx;
+            var question = document.getElementById('srev-question-' + sIdx + '-' + qIdx);
+            var card = document.getElementById('srev-set-' + sIdx);
+            if (!question || !card) {
+                cell.remove();
+                return;
+            }
+
+            var partCode = String(card.getAttribute('data-part') || 'PART5').toUpperCase();
+            var productive = PRODUCTIVE_PARTS_JS.indexOf(partCode) !== -1;
+            var content = question.querySelector('textarea[name$="[content]"]');
+            var missingContent = content && content.value.trim() === ''
+                && !(partCode === 'PART6' && card.querySelector('textarea[name$="[stimulus]"]') && card.querySelector('textarea[name$="[stimulus]"]').value.trim() !== '')
+                && partCode !== 'PART1'
+                && partCode !== 'PART2';
+            var missingOption = false;
+            var missingCorrect = false;
+            if (!productive) {
+                var expectedLetters = partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+                expectedLetters.forEach(function (letter) {
+                    var option = question.querySelector('input[name$="[options][' + letter + ']"]');
+                    if (!option || option.value.trim() === '') missingOption = true;
+                });
+                missingCorrect = !question.querySelector('input[name$="[correct]"]:checked');
+            }
+            var explanation = question.querySelector('textarea[name$="[explanation]"]');
+            var missingExplanation = !explanation || explanation.value.trim() === '';
+            var groupCount = card.querySelectorAll('.srev-q-box').length;
+            var unusualGroup = (partCode === 'PART6' && groupCount !== 4)
+                || (partCode === 'PART7' && (groupCount < 2 || groupCount > 5));
+            var status = missingContent || missingOption || missingCorrect
+                ? 'error'
+                : ((missingExplanation || unusualGroup) ? 'warning' : 'complete');
+
+            cell.dataset.navStatus = status;
+            cell.setAttribute('aria-label', 'Đi tới câu ' + cell.dataset.navSeq + ' (' + status + ')');
+            var warning = question.querySelector('.srev-explanation-warning');
+            if (warning) warning.classList.toggle('srev-is-hidden', productive || !question.querySelector('input[name$="[correct]"]:checked') || !missingExplanation);
+        });
+    }
+
     function toggleSetCollapse(sIdx, btn) {
         var card = document.getElementById('srev-set-' + sIdx);
         var grid = document.getElementById('srev-split-grid-' + sIdx);
@@ -948,7 +1186,7 @@
                 var qHasError = false;
                 var qDynamicErrs = [];
 
-                if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1') {
+                if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1' && partCode !== 'PART2') {
                     qHasError = true;
                     qDynamicErrs.push('Thiếu nội dung câu hỏi.');
                 }
@@ -1004,8 +1242,13 @@
                 if (!qDynBadge) {
                     qDynBadge = document.createElement('div');
                     qDynBadge.className = 'srev-q-dyn-err';
-                    qDynBadge.style.cssText = 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;';
-                    box.appendChild(qDynBadge);
+                    qDynBadge.style.cssText = 'margin:4px 0 6px;display:flex;flex-wrap:wrap;gap:4px;';
+                    var qHeadRow = box.firstElementChild;
+                    if (qHeadRow && qHeadRow.parentNode === box) {
+                        qHeadRow.insertAdjacentElement('afterend', qDynBadge);
+                    } else {
+                        box.appendChild(qDynBadge);
+                    }
                 }
                 qDynBadge.innerHTML = qDynamicErrs.map(function (msg) {
                     return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
@@ -1076,6 +1319,13 @@
         var file = input && input.files && input.files[0] ? input.files[0] : null;
         if (!file) return;
 
+        var commitForm = document.getElementById('stagingCommitForm');
+        var uploadUrl = commitForm ? commitForm.getAttribute('data-upload-image-url') : '';
+        if (uploadUrl && window.fetch) {
+            uploadClipboardOrFileToStaging(sIdx, file);
+            return;
+        }
+
         var blobUrl = URL.createObjectURL(file);
         var previewImg = document.getElementById('set-image-preview-' + sIdx);
         var previewWrap = document.getElementById('set-image-preview-wrap-' + sIdx);
@@ -1137,6 +1387,8 @@
         }
     }
 
+    var pendingImageUploads = {};
+
     function uploadClipboardOrFileToStaging(sIdx, file) {
         var commitForm = document.getElementById('stagingCommitForm');
         var uploadUrl = commitForm ? commitForm.getAttribute('data-upload-image-url') : '';
@@ -1147,6 +1399,21 @@
         var emptyWrap = document.getElementById('set-image-empty-' + sIdx);
         var mediaHidden = document.getElementById('set-media-' + sIdx);
         var fileInput = document.getElementById('set-image-file-' + sIdx);
+
+        if (fileInput && typeof DataTransfer !== 'undefined') {
+            try {
+                var dt = new DataTransfer();
+                dt.items.add(file);
+                fileInput.files = dt.files;
+            } catch (e) {}
+        }
+        if (mediaHidden) mediaHidden.value = '__PENDING_UPLOAD__:' + (file.name || ('clipboard_' + sIdx + '.png'));
+        var setCardInit = document.getElementById('srev-set-' + sIdx);
+        if (setCardInit) {
+            setCardInit.querySelectorAll('.srev-q-box input[name$="[media_url]"]').forEach(function (qMediaInput) {
+                qMediaInput.value = mediaHidden ? mediaHidden.value : '';
+            });
+        }
 
         if (previewImg) {
             var oldBlob = previewImg.getAttribute('data-blob-url');
@@ -1166,7 +1433,7 @@
         if (uploadUrl && csrfToken && window.fetch) {
             var fd = new FormData();
             fd.append('image', file, file.name || ('clipboard_' + sIdx + '.png'));
-            fetch(uploadUrl, {
+            var uploadPromise = fetch(uploadUrl, {
                 method: 'POST',
                 headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
                 body: fd
@@ -1185,7 +1452,10 @@
                     }
                     recalculateReviewStats();
                 }
-            }).catch(function () {});
+            }).catch(function () {}).finally(function () {
+                delete pendingImageUploads[sIdx];
+            });
+            pendingImageUploads[sIdx] = uploadPromise;
         }
     }
 
@@ -1305,6 +1575,14 @@
         updateToggleAllButtonLabel();
 
         commitForm.addEventListener('submit', function (e) {
+            var activeUploads = Object.keys(pendingImageUploads).map(function (k) { return pendingImageUploads[k]; });
+            if (activeUploads.length > 0) {
+                e.preventDefault();
+                Promise.all(activeUploads).then(function () {
+                    commitForm.requestSubmit ? commitForm.requestSubmit() : commitForm.submit();
+                });
+                return;
+            }
             recalculateReviewStats();
             var blockingCards = commitForm.querySelectorAll('.review-set-card[data-has-error="1"]');
             var criticalBadges = [];
@@ -1402,6 +1680,66 @@
                 el.disabled = true;
             });
         });
+    })();
+
+    (function () {
+        var search = document.getElementById('srev-question-nav-search');
+        var form = document.getElementById('stagingCommitForm');
+        if (search) {
+            search.addEventListener('keydown', function (event) {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                var sequence = search.value.trim();
+                var match = Array.prototype.slice.call(document.querySelectorAll('.srev-question-nav-cell'))
+                    .find(function (cell) { return cell.dataset.navSeq === sequence; });
+                if (match) {
+                    navigateToStagingQuestion(
+                        Number(match.dataset.navSidx),
+                        Number(match.dataset.navQidx),
+                        Number(match.dataset.navIndex)
+                    );
+                }
+            });
+        }
+
+        if (form) {
+            form.addEventListener('input', refreshQuestionNavigator);
+            form.addEventListener('change', refreshQuestionNavigator);
+        }
+
+        document.addEventListener('keydown', function (event) {
+            var target = event.target;
+            var isTyping = target instanceof HTMLElement
+                && (target.matches('input, textarea, select') || target.isContentEditable);
+
+            if ((event.key.toLowerCase() === 'g' && !isTyping) || (event.altKey && event.key.toLowerCase() === 'g')) {
+                event.preventDefault();
+                toggleQuestionNavigator();
+                return;
+            }
+            if (event.altKey && event.key === 'ArrowLeft') {
+                event.preventDefault();
+                navigateQuestionByOffset(-1);
+                return;
+            }
+            if (event.altKey && event.key === 'ArrowRight') {
+                event.preventDefault();
+                navigateQuestionByOffset(1);
+                return;
+            }
+            if (event.altKey && event.key.toLowerCase() === 'e') {
+                event.preventDefault();
+                navigateToNextQuestionNeedingReview();
+                return;
+            }
+            if (!isTyping && event.key === '[') {
+                navigateQuestionByOffset(-1);
+            } else if (!isTyping && event.key === ']') {
+                navigateQuestionByOffset(1);
+            }
+        });
+
+        refreshQuestionNavigator();
     })();
 </script>
 @endpush

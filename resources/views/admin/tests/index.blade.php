@@ -351,9 +351,27 @@
                                         Đang biên soạn
                                     </span>
                                 @endif
+                                @if (!empty($test['is_public']))
+                                    <div style="margin-top: 5px;">
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">
+                                            ✓ Đã xuất bản (Public)
+                                        </span>
+                                    </div>
+                                @else
+                                    <div style="margin-top: 5px;">
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f8fafc; color: #64748b; border: 1px solid #e2e8f0;">
+                                            Ẩn với người dùng
+                                        </span>
+                                    </div>
+                                @endif
                                 @if (!empty($test['duplicate_count']) && $test['duplicate_count'] > 0)
                                     <div style="margin-top: 4px; font-size: 11px; font-weight: 700; color: #b45309;">
                                         ⚠ Trùng {{ $test['duplicate_count'] }} câu
+                                    </div>
+                                @endif
+                                @if (!empty($test['format_issue_count']) && $test['format_issue_count'] > 0)
+                                    <div style="margin-top: 3px; font-size: 11px; font-weight: 700; color: #b91c1c;">
+                                        ⚠ Lỗi định dạng {{ $test['format_issue_count'] }} câu
                                     </div>
                                 @endif
                             </td>

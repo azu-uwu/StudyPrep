@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\ExamSection;
 use App\Models\Question;
+use App\Models\QuestionSet;
 use App\Models\TestAttempt;
 use App\Models\TestForm;
 use App\Models\User;
+use App\Services\TestFormService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -27,6 +31,116 @@ class MockTestFlowTest extends TestCase
     }
 
     /**
+     * Tạo tạm 1 đề TOEIC Writing đạt chuẩn 100% (5 T1 có ảnh + 2 T2 + 1 T3) để test luồng kiểm định & xuất bản.
+     *
+     * @return array{test_form: TestForm, question_ids: list<int>, set_ids: list<int>}
+     */
+    private function createStandardWritingTest(bool $published = false): array
+    {
+        /** @var TestFormService $service */
+        $service = app(TestFormService::class);
+        $testForm = $service->create([
+            'title' => 'Standard Writing Test '.uniqid(),
+            'exam_type' => TestForm::EXAM_TYPE_WRITING,
+        ]);
+
+        $sections = ExamSection::query()
+            ->whereIn('code', ['WRITING_T1', 'WRITING_T2', 'WRITING_T3'])
+            ->pluck('section_id', 'code');
+        $questionTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+
+        $questionIds = [];
+        $setIds = [];
+
+        // 5 câu WRITING_T1 (có ảnh + từ khóa)
+        for ($i = 1; $i <= 5; $i++) {
+            $qSet = QuestionSet::query()->create([
+                'title' => "Writing T1 Picture {$i} ".uniqid(),
+                'media_type' => 'IMAGE',
+                'media_url' => 'images/part1_q1.png',
+                'stimulus_text' => "Keywords: office{$i}, laptop{$i}",
+            ]);
+            $setIds[] = (int) $qSet->question_set_id;
+
+            $q = Question::query()->create([
+                'section_id' => $sections['WRITING_T1'],
+                'question_type_id' => $questionTypeId,
+                'question_set_id' => $qSet->question_set_id,
+                'content' => "Write ONE sentence describing picture {$i} using office{$i} and laptop{$i}.",
+                'difficulty' => 'MEDIUM',
+                'points' => 1.00,
+                'status' => Question::STATUS_ACTIVE,
+                'created_at' => now(),
+            ]);
+            $questionIds[] = (int) $q->question_id;
+        }
+
+        // 2 câu WRITING_T2
+        for ($i = 1; $i <= 2; $i++) {
+            $q = Question::query()->create([
+                'section_id' => $sections['WRITING_T2'],
+                'question_type_id' => $questionTypeId,
+                'content' => "Direction: Reply to client email #{$i} regarding schedule confirmation and room booking.",
+                'explanation' => "Dear Client, Thank you for email #{$i}. We confirm the room booking.",
+                'difficulty' => 'MEDIUM',
+                'points' => 1.00,
+                'status' => Question::STATUS_ACTIVE,
+                'created_at' => now(),
+            ]);
+            $questionIds[] = (int) $q->question_id;
+        }
+
+        // 1 câu WRITING_T3
+        $q3 = Question::query()->create([
+            'section_id' => $sections['WRITING_T3'],
+            'question_type_id' => $questionTypeId,
+            'content' => 'Do you agree or disagree that remote work increases employee productivity? Give specific reasons and examples.',
+            'difficulty' => 'HARD',
+            'points' => 1.00,
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+        $questionIds[] = (int) $q3->question_id;
+
+        $service->attachQuestions($testForm, $questionIds);
+
+        if ($published && Schema::hasColumn('test_form', 'is_published')) {
+            $testForm->update([
+                'is_published' => true,
+                'published_at' => now(),
+            ]);
+        }
+
+        return [
+            'test_form' => $testForm->fresh(['blueprint', 'questions']),
+            'question_ids' => $questionIds,
+            'set_ids' => $setIds,
+        ];
+    }
+
+    /**
+     * @param  array{test_form: TestForm, question_ids: list<int>, set_ids: list<int>}  $fixture
+     */
+    private function cleanupStandardWritingTest(array $fixture): void
+    {
+        $testId = $fixture['test_form']->test_form_id;
+        $attemptIds = TestAttempt::query()->where('test_form_id', $testId)->pluck('attempt_id')->all();
+        if (! empty($attemptIds)) {
+            DB::table('attempt_response')->whereIn('attempt_id', $attemptIds)->delete();
+            DB::table('score_result')->whereIn('attempt_id', $attemptIds)->delete();
+            DB::table('attempts')->whereIn('attempt_id', $attemptIds)->delete();
+        }
+        DB::table('test_form_question')->where('test_form_id', $testId)->delete();
+        TestForm::query()->where('test_form_id', $testId)->delete();
+        if (! empty($fixture['question_ids'])) {
+            Question::query()->whereIn('question_id', $fixture['question_ids'])->delete();
+        }
+        if (! empty($fixture['set_ids'])) {
+            QuestionSet::query()->whereIn('question_set_id', $fixture['set_ids'])->delete();
+        }
+    }
+
+    /**
      * Test nút Tiếp tục làm bài hiển thị khi có attempt IN_PROGRESS
      */
     public function test_intro_page_shows_continue_button_for_in_progress_attempt(): void
@@ -35,29 +149,28 @@ class MockTestFlowTest extends TestCase
             $this->markTestSkipped('Database tables not migrated in current environment.');
         }
 
-        $testForm = TestForm::query()->first();
-        if (! $testForm) {
-            $this->markTestSkipped('No test form in DB.');
+        $fixture = $this->createStandardWritingTest(published: true);
+
+        try {
+            $testForm = $fixture['test_form'];
+            $userId = User::query()->value('user_id') ?? 1;
+
+            $attempt = TestAttempt::query()->create([
+                'user_id' => $userId,
+                'test_form_id' => $testForm->test_form_id,
+                'session_type' => 'FULL_TEST',
+                'started_at' => now(),
+                'status' => 'IN_PROGRESS',
+            ]);
+
+            $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
+                ->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
+
+            $response->assertStatus(200);
+            $response->assertSee('Tiếp tục làm bài');
+        } finally {
+            $this->cleanupStandardWritingTest($fixture);
         }
-
-        $userId = User::query()->value('user_id') ?? 1;
-
-        $attempt = TestAttempt::query()->create([
-            'user_id' => $userId,
-            'test_form_id' => $testForm->test_form_id,
-            'session_type' => 'FULL_TEST',
-            'started_at' => now(),
-            'status' => 'IN_PROGRESS',
-        ]);
-
-        $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
-            ->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
-
-        $response->assertStatus(200);
-        $response->assertSee('Tiếp tục làm bài');
-
-        // Cleanup
-        $attempt->delete();
     }
 
     /**
@@ -69,42 +182,38 @@ class MockTestFlowTest extends TestCase
             $this->markTestSkipped('Database tables not migrated in current environment.');
         }
 
-        $testForm = TestForm::query()->first();
-        if (! $testForm) {
-            $this->markTestSkipped('No test form in DB.');
+        $fixture = $this->createStandardWritingTest(published: true);
+
+        try {
+            $testForm = $fixture['test_form'];
+            $userId = User::query()->value('user_id') ?? 1;
+
+            TestAttempt::query()->create([
+                'user_id' => $userId,
+                'test_form_id' => $testForm->test_form_id,
+                'session_type' => 'FULL_TEST',
+                'started_at' => now()->subDays(6),
+                'status' => 'IN_PROGRESS',
+            ]);
+
+            TestAttempt::query()->create([
+                'user_id' => $userId,
+                'test_form_id' => $testForm->test_form_id,
+                'session_type' => 'FULL_TEST',
+                'started_at' => now()->subMinutes(30),
+                'ended_at' => now()->subMinutes(10),
+                'status' => 'COMPLETED',
+            ]);
+
+            $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
+                ->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
+
+            $response->assertStatus(200);
+            $response->assertDontSee('Tiếp tục làm bài');
+            $response->assertDontSee('Bạn có bài thi đang làm dở');
+        } finally {
+            $this->cleanupStandardWritingTest($fixture);
         }
-
-        $userId = User::query()->value('user_id') ?? 1;
-
-        // Attempt cũ từ nhiều ngày trước đang IN_PROGRESS
-        $oldAttempt = TestAttempt::query()->create([
-            'user_id' => $userId,
-            'test_form_id' => $testForm->test_form_id,
-            'session_type' => 'FULL_TEST',
-            'started_at' => now()->subDays(6),
-            'status' => 'IN_PROGRESS',
-        ]);
-
-        // Attempt mới hơn đã hoàn thành COMPLETED
-        $completedAttempt = TestAttempt::query()->create([
-            'user_id' => $userId,
-            'test_form_id' => $testForm->test_form_id,
-            'session_type' => 'FULL_TEST',
-            'started_at' => now()->subMinutes(30),
-            'ended_at' => now()->subMinutes(10),
-            'status' => 'COMPLETED',
-        ]);
-
-        $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
-            ->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
-
-        $response->assertStatus(200);
-        $response->assertDontSee('Tiếp tục làm bài');
-        $response->assertDontSee('Bạn có bài thi đang làm dở');
-
-        // Cleanup
-        $oldAttempt->delete();
-        $completedAttempt->delete();
     }
 
     /**
@@ -358,5 +467,189 @@ class MockTestFlowTest extends TestCase
         $attempt->responses()->delete();
         $attempt->scoreResult()->delete();
         $attempt->delete();
+    }
+
+    /**
+     * Test kiểm định xuất bản đề thi:
+     * - Đề chưa đạt chuẩn hoặc chưa được Admin duyệt phải bị ẩn khỏi /thi-thu và chặn vào làm bài.
+     * - Admin không thể duyệt xuất bản đề còn thiếu câu hỏi.
+     * - Đề đạt chuẩn 100% + 0 lỗi sau khi Admin duyệt xuất bản mới hiển thị cho người dùng.
+     */
+    public function test_only_standard_admin_approved_tests_are_public_on_mock_test(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasColumn('test_form', 'is_published')) {
+            $this->markTestSkipped('test_form.is_published column not migrated.');
+        }
+
+        $admin = User::query()->where('role', 'ADMIN')->first() ?? User::query()->first();
+        if (! $admin) {
+            $this->markTestSkipped('No user found in DB.');
+        }
+
+        $fixture = $this->createStandardWritingTest(published: false);
+        $incompleteTest = app(TestFormService::class)->create([
+            'title' => 'Incomplete Test '.uniqid(),
+            'exam_type' => TestForm::EXAM_TYPE_WRITING,
+        ]);
+
+        try {
+            $standardTest = $fixture['test_form'];
+
+            // 1. Admin bấm duyệt đề rỗng -> bị chặn kèm thông báo lỗi
+            $this->actingAs($admin)
+                ->withSession(['admin_authenticated' => true])
+                ->post(route('admin.tests.save', $incompleteTest->test_form_id), ['action_type' => 'approve'])
+                ->assertRedirect(route('admin.tests.show', $incompleteTest->test_form_id))
+                ->assertSessionHas('error');
+
+            $incompleteTest->refresh();
+            $this->assertFalse((bool) $incompleteTest->is_published);
+
+            // 2. Đề đạt chuẩn 100% nhưng CHƯA được Admin duyệt -> vẫn bị ẩn khỏi /thi-thu và bị chặn intro
+            $this->get(route('thi-thu'))
+                ->assertStatus(200)
+                ->assertDontSee($standardTest->title);
+
+            $this->get(route('thi-thu.gioi-thieu-de', $standardTest->test_form_id))
+                ->assertRedirect(route('thi-thu'));
+
+            // 3. Admin bấm Duyệt & Xuất bản đề đạt chuẩn -> thành công và hiển thị lên /thi-thu
+            $this->actingAs($admin)
+                ->withSession(['admin_authenticated' => true])
+                ->post(route('admin.tests.save', $standardTest->test_form_id), ['action_type' => 'approve'])
+                ->assertRedirect(route('admin.tests.index'))
+                ->assertSessionHas('success');
+
+            $standardTest->refresh();
+            $this->assertTrue((bool) $standardTest->is_published);
+
+            $this->get(route('thi-thu'))
+                ->assertStatus(200)
+                ->assertSee($standardTest->title);
+
+            $this->get(route('thi-thu.gioi-thieu-de', $standardTest->test_form_id))
+                ->assertStatus(200)
+                ->assertSee($standardTest->title);
+
+            // 4. Admin gỡ xuất bản -> lập tức ẩn khỏi người dùng
+            $this->actingAs($admin)
+                ->withSession(['admin_authenticated' => true])
+                ->post(route('admin.tests.save', $standardTest->test_form_id), ['action_type' => 'unpublish'])
+                ->assertRedirect(route('admin.tests.show', $standardTest->test_form_id));
+
+            $standardTest->refresh();
+            $this->assertFalse((bool) $standardTest->is_published);
+
+            $this->get(route('thi-thu'))
+                ->assertStatus(200)
+                ->assertDontSee(route('thi-thu.gioi-thieu-de', $standardTest->test_form_id));
+
+            $this->get(route('thi-thu.gioi-thieu-de', $standardTest->test_form_id))
+                ->assertRedirect(route('thi-thu'));
+        } finally {
+            TestForm::query()->where('test_form_id', $incompleteTest->test_form_id)->delete();
+            $this->cleanupStandardWritingTest($fixture);
+        }
+    }
+
+    /**
+     * Test chấm điểm AI chuẩn ETS (0–200) cho bài Thi thử kỹ năng Viết:
+     * - Câu bỏ trống bị chấm 0 điểm ngay lập tức (không cộng 1 điểm ảo).
+     * - Câu có bài viết được chấm qua Gemini API với 4 tiêu chí + điểm ETS (0–3/0–4/0–5) và quy đổi thang 0–200.
+     */
+    public function test_mock_test_writing_grading_scores_ets_scale_without_fake_points(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasTable('attempts')) {
+            $this->markTestSkipped('Database tables not migrated.');
+        }
+
+        $fixture = $this->createStandardWritingTest(published: true);
+        $userId = User::query()->value('user_id') ?? 1;
+
+        try {
+            $testForm = $fixture['test_form'];
+            $qT1 = $fixture['question_ids'][0]; // WRITING_T1 (max 3)
+            $qT2 = $fixture['question_ids'][5]; // WRITING_T2 (max 4)
+            $qT3 = $fixture['question_ids'][7]; // WRITING_T3 (max 5)
+
+            $attempt = TestAttempt::query()->create([
+                'user_id' => $userId,
+                'test_form_id' => $testForm->test_form_id,
+                'session_type' => 'PARTIAL',
+                'started_at' => now()->subMinutes(10),
+                'status' => 'IN_PROGRESS',
+            ]);
+
+            session([
+                "attempt_{$attempt->attempt_id}_question_ids" => [$qT1, $qT2, $qT3],
+                "attempt_{$attempt->attempt_id}_duration" => 60,
+            ]);
+
+            // Nộp bài: qT1 bỏ trống, qT2 có bài viết email, qT3 có bài luận
+            $this->post(route('thi-thu.nop-bai', $attempt->attempt_id), [
+                'answers' => [
+                    $qT1 => '',
+                    $qT2 => 'Dear Client, Thank you for your message. I confirm that Conference Room B has been reserved for Tuesday at 10 AM.',
+                    $qT3 => 'I strongly agree that remote work improves employee productivity because it saves commuting time and allows focused work.',
+                ],
+            ])->assertRedirect(route('thi-thu.ket-qua', $attempt->attempt_id));
+
+            // Câu bỏ trống phải có score = 0 ngay lập tức; câu có bài viết chưa chấm phải có score = null (không phải 1.00 ảo!)
+            $respT1 = DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->where('question_id', $qT1)->first();
+            $respT2 = DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->where('question_id', $qT2)->first();
+            $this->assertEquals(0.0, (float) $respT1->score);
+            $this->assertNull($respT2->score);
+
+            // Mock phản hồi Gemini JSON chuẩn cho 2 câu còn lại (T2 = 3/4, T3 = 4/5)
+            config([
+                'services.gemini.key' => 'fake-test-key',
+                'services.gemini.model' => 'gemini-2.5-flash',
+            ]);
+
+            $buildFakeGemini = static fn (int $etsScore): array => [
+                'candidates' => [[
+                    'finishReason' => 'STOP',
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'ets_score' => $etsScore,
+                                'summary' => 'Bài viết rõ ý, bám sát yêu cầu đề bài.',
+                                'criteria' => [
+                                    'task' => ['score' => 20, 'feedback' => 'Đáp ứng tốt yêu cầu.', 'suggestion' => 'Bổ sung chi tiết cụ thể hơn.'],
+                                    'organization' => ['score' => 19, 'feedback' => 'Bố cục rõ ràng.', 'suggestion' => 'Thêm từ nối giữa các ý.'],
+                                    'grammar' => ['score' => 21, 'feedback' => 'Ngữ pháp chính xác.', 'suggestion' => 'Dùng thêm câu phức.'],
+                                    'vocabulary' => ['score' => 18, 'feedback' => 'Từ vựng phù hợp ngữ cảnh.', 'suggestion' => 'Đa dạng hóa động từ.'],
+                                ],
+                                'corrections' => [],
+                            ], JSON_UNESCAPED_UNICODE),
+                        ]],
+                    ],
+                ]],
+            ];
+
+            Http::fakeSequence('https://generativelanguage.googleapis.com/*')
+                ->push($buildFakeGemini(3), 200)
+                ->push($buildFakeGemini(4), 200);
+
+            $gradeResp = $this->postJson(route('thi-thu.cham-viet', $attempt->attempt_id));
+            $gradeResp->assertStatus(200);
+            $gradeResp->assertJsonPath('success', true);
+            $gradeResp->assertJsonPath('graded_count', 3);
+            // Tổng ETS: (0 + 3 + 4) / (3 + 4 + 5) = 7/12 -> 116.67 -> làm tròn bội số 10 = 120/200
+            $gradeResp->assertJsonPath('writing_score_200', 120);
+
+            $scoreRow = DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->first();
+            $this->assertEquals(120.0, (float) $scoreRow->writing_score);
+
+            // Trang kết quả hiển thị điểm 120/200 và nhận xét chi tiết
+            $this->get(route('thi-thu.ket-qua', $attempt->attempt_id))
+                ->assertStatus(200)
+                ->assertSee('120/200')
+                ->assertSee('ETS: 3/4')
+                ->assertSee('ETS: 4/5')
+                ->assertSee('Đáp ứng yêu cầu đề bài');
+        } finally {
+            $this->cleanupStandardWritingTest($fixture);
+        }
     }
 }

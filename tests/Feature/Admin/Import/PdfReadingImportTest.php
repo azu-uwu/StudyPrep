@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\DocxToStandardXmlService;
 use App\Services\PdfImport\Contracts\PdfLayoutExtractorInterface;
 use App\Services\PdfImport\OptionalGeminiPatchService;
+use App\Services\PdfImport\Parsers\PdfAnswerScriptParser;
 use App\Services\PdfImport\Parsers\PdfReadingQuestionParser;
 use App\Services\PdfImport\PdfExamImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1651,5 +1652,92 @@ class PdfReadingImportTest extends TestCase
             $this->assertGreaterThanOrEqual(2, count($set['questions']), 'Orphan single-question PART7 set found: '.($set['title'] ?? ''));
         }
         $this->assertStringContainsString('<table', (string) ($part7Sets->first()['stimulus'] ?? ''));
+    }
+
+    public function test_pdf_reading_splits_six_questions_under_one_passage_header_into_groups_of_at_most_five(): void
+    {
+        $this->seedToeicSections();
+        $admin = User::factory()->admin()->create();
+        $questionText = "PART 7\nQuestions 147-152 refer to the following notice.\nNotice: The office will change its hours next month.";
+        for ($seq = 147; $seq <= 152; $seq++) {
+            $questionText .= "\n{$seq}. What is stated in the notice?\n(A) Choice A{$seq} (B) Choice B{$seq} (C) Choice C{$seq} (D) Choice D{$seq}";
+        }
+        $questionDoc = [
+            'page_count' => 1,
+            'has_text_layer' => true,
+            'pages' => [[
+                'page_no' => 1,
+                'width' => 595.0,
+                'height' => 842.0,
+                'is_two_column' => false,
+                'blocks' => [
+                    ['x0' => 40, 'y0' => 40, 'x1' => 550, 'y1' => 780, 'text' => $questionText],
+                ],
+                'tables' => [],
+                'images' => [],
+                'context_images' => [],
+            ]],
+        ];
+
+        $this->bindFakePdfExtractor(static fn (string $pdfPath): array => $questionDoc);
+
+        $response = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => UploadedFile::fake()->create('reading_groups.pdf', 100, 'application/pdf'),
+            'import_scope' => 'READING',
+            'publish_status' => 'ACTIVE',
+        ]);
+        $response->assertRedirect();
+
+        $staging = app(DocxToStandardXmlService::class)->getStagingPayload(basename((string) $response->headers->get('Location')));
+        $part7Sets = collect($staging['sets'] ?? [])->where('part', 'PART7')->values();
+        $groupSizes = $part7Sets->map(static fn (array $set): int => count($set['questions']))->all();
+
+        $this->assertSame([3, 3], $groupSizes);
+        $this->assertLessThanOrEqual(5, max($groupSizes));
+
+        app(DocxToStandardXmlService::class)->forgetStagingPayload(basename((string) $response->headers->get('Location')));
+    }
+
+    public function test_answer_script_vietnamese_reading_passage_never_becomes_fallback_stimulus(): void
+    {
+        $parsed = app(PdfAnswerScriptParser::class)->parse([
+            'page_count' => 1,
+            'pages' => [[
+                'page_no' => 1,
+                'blocks' => [[
+                    'text' => "Questions 167-171 refer to the following notice.\nTrở lại vào cuối tháng 6 để hoàn thành đăng ký.\nNgười nhận: Doug Abruzzo\n167. (A)\n168. (B)\n169. (C)",
+                ]],
+                'tables' => [],
+            ]],
+        ]);
+
+        foreach ([167, 168, 169] as $seq) {
+            $stimulus = (string) ($parsed['fallback_questions'][$seq]['stimulus_text'] ?? '');
+            $this->assertSame('', $stimulus);
+            $this->assertStringNotContainsString('Trở lại', $stimulus);
+            $this->assertStringNotContainsString('Người nhận', $stimulus);
+        }
+    }
+
+    public function test_pdf_answer_script_keeps_multiline_explanation_paragraphs_until_the_next_sequence(): void
+    {
+        $parsed = app(PdfAnswerScriptParser::class)->parse([
+            'page_count' => 1,
+            'pages' => [[
+                'page_no' => 1,
+                'blocks' => [[
+                    'text' => "155. (A)\nGiải thích: Chọn A vì thông báo xác nhận ngày khai trương.\n\nDịch nghĩa: Cửa hàng sẽ khai trương vào thứ Hai.\nTừ vựng: grand opening nghĩa là lễ khai trương.\nDẫn chứng: The grand opening will take place on Monday.\n156. (B)\nGiải thích: This belongs to the next question.",
+                ]],
+                'tables' => [],
+            ]],
+        ]);
+        $explanation = (string) ($parsed['explanations'][155] ?? '');
+
+        $this->assertSame('A', $parsed['answers'][155]);
+        $this->assertStringContainsString('Chọn A vì thông báo xác nhận ngày khai trương.', $explanation);
+        $this->assertStringContainsString('Cửa hàng sẽ khai trương vào thứ Hai.', $explanation);
+        $this->assertStringContainsString('grand opening nghĩa là lễ khai trương.', $explanation);
+        $this->assertStringContainsString('The grand opening will take place on Monday.', $explanation);
+        $this->assertStringNotContainsString('This belongs to the next question.', $explanation);
     }
 }

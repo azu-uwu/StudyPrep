@@ -558,8 +558,11 @@ class QuestionController extends Controller
      */
     public function update(Request $request, Question $question): RedirectResponse
     {
+        $section = ExamSection::query()->find((int) $request->input('section_id'));
+        $isPart1 = $section && strtoupper((string) $section->code) === 'PART1';
+
         $validated = $request->validate([
-            'content' => 'required|string|min:5',
+            'content' => $isPart1 ? 'nullable|string' : 'required|string|min:5',
             'section_id' => 'required|exists:exam_section,section_id',
             'difficulty' => 'required|in:EASY,MEDIUM,HARD,UNSET',
             'points' => 'nullable|numeric|min:0.5|max:10',
@@ -600,7 +603,7 @@ class QuestionController extends Controller
         }
 
         DB::transaction(function () use ($question, $validated, $request, $savedImagePath, $savedAudioPath): void {
-            $question->content = $validated['content'];
+            $question->content = (string) ($validated['content'] ?? '');
             $question->section_id = $validated['section_id'];
             $newSection = ExamSection::query()->find((int) $validated['section_id']);
             if ($newSection) {

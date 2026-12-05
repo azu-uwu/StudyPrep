@@ -339,8 +339,8 @@ class PdfExamImportService
                 continue;
             }
             $pageNo = (int) ($page['page_no'] ?? 1);
-            // Với PDF Scan nguyên cuốn đề Listening (>= 10 trang, 0 text layer): trang 1 là bìa, trang 2 là Directions/Example
-            if (! $hasAnyText && $pageCount >= 10 && $pageNo <= 2) {
+            // Với PDF Scan nguyên cuốn đề Listening (>= 10 trang, 0 text layer): trang 1 là bìa, trang 2 là Directions/Example (trừ khi đã cắt được >= 2 ảnh thật)
+            if (! $hasAnyText && $pageCount >= 10 && $pageNo <= 2 && count($page['images'] ?? []) < 2) {
                 continue;
             }
             $pageText = '';
@@ -525,7 +525,7 @@ class PdfExamImportService
                     if ($bestGroup !== null) {
                         $imgTag = '<div class="toeic-context-image my-2"><img src="'.e($reg['url']).'" class="img-fluid rounded border" alt="Reading context"></div>';
                         foreach ($bestGroup['indices'] as $qIdx) {
-                            $existingStim = trim((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
+                            $existingStim = $this->sanitizeReadingStimulus((string) ($fallbackQuestions[$qIdx]['stimulus_text'] ?? ''));
                             if (str_contains($existingStim, $reg['url'])) {
                                 continue;
                             }
@@ -582,51 +582,64 @@ class PdfExamImportService
         $fallbackBySeq = [];
         foreach ($answerData['fallback_questions'] ?? [] as $fq) {
             $fqNum = (int) ($fq['question_number'] ?? 0);
-            if ($fqNum >= 1 && $fqNum <= 6) {
+            if ($fqNum >= 1 && $fqNum <= 31) {
                 $fallbackBySeq[$fqNum] = $fq;
             }
         }
 
-        for ($seq = 1; $seq <= 6; $seq++) {
-            $fbP1 = $fallbackBySeq[$seq] ?? null;
-            $tr = (string) ($answerData['transcripts'][$seq] ?? ($fbP1['transcript'] ?? ''));
+        for ($seq = 1; $seq <= 31; $seq++) {
+            $isPart2 = $seq >= 7;
+            $allowedLetters = $isPart2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            $fbP = $fallbackBySeq[$seq] ?? null;
+            $tr = (string) ($answerData['transcripts'][$seq] ?? ($fbP['transcript'] ?? ''));
+
+            if ($isPart2 && ! isset($existingBySeq[$seq]) && $fbP === null && ! isset($answerData['answers'][$seq]) && $tr === '') {
+                continue;
+            }
+
             $parsedOpts = [];
             if ($tr !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $tr, $om, PREG_SET_ORDER)) {
                 foreach ($om as $m) {
                     $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
                     $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
-                    if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && $val !== '') {
+                    if (in_array($lbl, $allowedLetters, true) && $val !== '') {
                         $parsedOpts[$lbl] = $val;
                     }
                 }
             }
-            $fbOpts = is_array($fbP1['options'] ?? null) ? $fbP1['options'] : [];
+            $fbOpts = is_array($fbP['options'] ?? null) ? $fbP['options'] : [];
 
             if (! isset($existingBySeq[$seq])) {
                 $opts = ! empty($fbOpts) ? $fbOpts : $parsedOpts;
+                if ($isPart2) {
+                    unset($opts['D']);
+                }
                 ksort($opts);
                 $existingBySeq[$seq] = [
                     'question_number' => $seq,
-                    'part_code' => 'PART1',
+                    'part_code' => $isPart2 ? 'PART2' : 'PART1',
                     'group_key' => null,
                     'group_title' => null,
                     'stimulus_text' => null,
-                    'content' => '',
+                    'content' => $isPart2 ? (string) ($fbP['content'] ?? '') : '',
                     'options' => $opts,
-                    'correct_answer' => $answerData['answers'][$seq] ?? ($fbP1['correct_answer'] ?? null),
+                    'correct_answer' => $answerData['answers'][$seq] ?? ($fbP['correct_answer'] ?? null),
                     'transcript' => $tr !== '' ? $tr : null,
-                    'explanation' => $answerData['explanations'][$seq] ?? ($fbP1['explanation'] ?? null),
+                    'explanation' => $answerData['explanations'][$seq] ?? ($fbP['explanation'] ?? null),
                     'media_url' => null,
                 ];
             } else {
                 $curOpts = is_array($existingBySeq[$seq]['options'] ?? null) ? $existingBySeq[$seq]['options'] : [];
                 $filledCount = count(array_filter($curOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
-                if ($filledCount < 4) {
+                if ($filledCount < count($allowedLetters)) {
                     $mergedOpts = $curOpts;
-                    foreach (['A', 'B', 'C', 'D'] as $lbl) {
+                    foreach ($allowedLetters as $lbl) {
                         if (trim((string) ($mergedOpts[$lbl] ?? '')) === '') {
                             $mergedOpts[$lbl] = trim((string) ($fbOpts[$lbl] ?? $parsedOpts[$lbl] ?? ''));
                         }
+                    }
+                    if ($isPart2) {
+                        unset($mergedOpts['D']);
                     }
                     ksort($mergedOpts);
                     $existingBySeq[$seq]['options'] = $mergedOpts;
@@ -736,7 +749,7 @@ class PdfExamImportService
                                     $geminiQuestions[$qIdx]['media_url'] = ltrim($url, '/');
                                 }
                             } else {
-                                $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                                $existingStim = $this->sanitizeReadingStimulus((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
                                 if (! str_contains($existingStim, $url)) {
                                     $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
                                     $geminiQuestions[$qIdx]['stimulus_text'] = $existingStim === '' ? $imgTag : $existingStim."\n".$imgTag;
@@ -783,7 +796,7 @@ class PdfExamImportService
 
                 $imgTag = '<img src="'.e($url).'" class="img-fluid rounded border my-2" alt="Bảng biểu đề thi (Trang '.$pNo.')" />';
                 foreach ($targetIndices as $qIdx) {
-                    $existingStim = trim((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
+                    $existingStim = $this->sanitizeReadingStimulus((string) ($geminiQuestions[$qIdx]['stimulus_text'] ?? ''));
                     if (str_contains($existingStim, $url)) {
                         continue;
                     }
@@ -1250,7 +1263,8 @@ class PdfExamImportService
             }
 
             $gKey = (string) ($parsedQuestions[$idx]['group_key'] ?? '');
-            $stim = trim((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $stim = $this->sanitizeReadingStimulus((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $parsedQuestions[$idx]['stimulus_text'] = $stim !== '' ? $stim : null;
             if ($gKey !== '' && $stim !== '') {
                 if (! isset($groupStimuli[$gKey])) {
                     $groupStimuli[$gKey] = $stim;
@@ -1301,11 +1315,65 @@ class PdfExamImportService
             }
         }
 
+        $parsedQuestions = $this->splitOversizedPart7Questions($parsedQuestions);
+
         // Chống rơi câu đơn Part 7 (147..200): không cho phép bất kỳ câu Part 7 nào đứng đơn lẻ 1 câu
         $parsedQuestions = $this->mergeOrphanPart7Questions($parsedQuestions);
 
         $answerData['answers'] = $answers;
         $answerData['explanations'] = $explanations;
+
+        return $parsedQuestions;
+    }
+
+    /**
+     * Splits oversized Part 7 groups into balanced passage groups of no more than five questions.
+     *
+     * @param  list<array<string, mixed>>  $parsedQuestions
+     * @return list<array<string, mixed>>
+     */
+    private function splitOversizedPart7Questions(array $parsedQuestions): array
+    {
+        $indicesByGroup = [];
+        foreach ($parsedQuestions as $index => $question) {
+            if ((int) ($question['question_number'] ?? 0) < 147) {
+                continue;
+            }
+
+            $groupKey = (string) ($question['group_key'] ?? '');
+            if ($groupKey === '') {
+                continue;
+            }
+            $indicesByGroup[$groupKey][] = $index;
+        }
+
+        foreach ($indicesByGroup as $indices) {
+            if (count($indices) <= 5) {
+                continue;
+            }
+
+            usort($indices, static fn (int $left, int $right): int => ((int) ($parsedQuestions[$left]['question_number'] ?? 0)) <=> ((int) ($parsedQuestions[$right]['question_number'] ?? 0))
+            );
+            $groupCount = (int) ceil(count($indices) / 5);
+            $baseSize = intdiv(count($indices), $groupCount);
+            $remainder = count($indices) % $groupCount;
+            $offset = 0;
+
+            for ($groupIndex = 0; $groupIndex < $groupCount; $groupIndex++) {
+                $groupSize = $baseSize + ($groupIndex < $remainder ? 1 : 0);
+                $groupIndices = array_slice($indices, $offset, $groupSize);
+                $offset += $groupSize;
+                $firstSeq = (int) ($parsedQuestions[$groupIndices[0]]['question_number'] ?? 0);
+                $lastSeq = (int) ($parsedQuestions[$groupIndices[count($groupIndices) - 1]]['question_number'] ?? $firstSeq);
+                $groupKey = "R_P7_{$firstSeq}_{$lastSeq}";
+                $groupTitle = "Questions {$firstSeq}-{$lastSeq}";
+
+                foreach ($groupIndices as $questionIndex) {
+                    $parsedQuestions[$questionIndex]['group_key'] = $groupKey;
+                    $parsedQuestions[$questionIndex]['group_title'] = $groupTitle;
+                }
+            }
+        }
 
         return $parsedQuestions;
     }
@@ -1339,7 +1407,7 @@ class PdfExamImportService
                     'min_seq' => $qNum,
                     'max_seq' => $qNum,
                     'indices' => [],
-                    'stimulus' => trim((string) ($q['stimulus_text'] ?? '')),
+                    'stimulus' => $this->sanitizeReadingStimulus((string) ($q['stimulus_text'] ?? '')),
                     'group_title' => trim((string) ($q['group_title'] ?? '')),
                     'merged' => false,
                 ];
@@ -1374,12 +1442,16 @@ class PdfExamImportService
                 && (int) $rm[2] > (int) $rm[1];
             if (count($mergedList[$i]['indices']) === 1 && ! $hasExplicitMultiRange) {
                 $targetIdx = null;
-                if ($i > 0 && count($mergedList[$i - 1]['indices']) + 1 <= 5) {
+                $canMergeBefore = $i > 0
+                    && count($mergedList[$i - 1]['indices']) + 1 <= 5
+                    && $this->canMergePart7Stimuli($mergedList[$i - 1]['stimulus'], $mergedList[$i]['stimulus']);
+                $canMergeAfter = $i + 1 < count($mergedList)
+                    && count($mergedList[$i + 1]['indices']) + 1 <= 5
+                    && $this->canMergePart7Stimuli($mergedList[$i + 1]['stimulus'], $mergedList[$i]['stimulus']);
+                if ($canMergeBefore) {
                     $targetIdx = $i - 1;
-                } elseif ($i + 1 < count($mergedList) && count($mergedList[$i + 1]['indices']) + 1 <= 5) {
+                } elseif ($canMergeAfter) {
                     $targetIdx = $i + 1;
-                } elseif ($i > 0) {
-                    $targetIdx = $i - 1;
                 }
 
                 if ($targetIdx !== null) {
@@ -1418,5 +1490,89 @@ class PdfExamImportService
         }
 
         return $parsedQuestions;
+    }
+
+    private function sanitizeReadingStimulus(string $stimulus): string
+    {
+        $stimulus = trim(str_replace("\r\n", "\n", $stimulus));
+        if ($stimulus === '') {
+            return '';
+        }
+
+        $blocks = preg_split('/\n{2,}|\r{2,}/u', $stimulus) ?: [];
+        $kept = [];
+        foreach ($blocks as $block) {
+            $block = trim($block);
+            if ($block === '') {
+                continue;
+            }
+
+            if (stripos($block, '<img') !== false || stripos($block, '<table') !== false) {
+                foreach (preg_split('/\R/u', $block) ?: [] as $htmlLine) {
+                    $htmlLine = trim($htmlLine);
+                    if ($htmlLine === '') {
+                        continue;
+                    }
+                    if (stripos($htmlLine, '<table') !== false) {
+                        if (! in_array($htmlLine, $kept, true)) {
+                            $kept[] = $htmlLine;
+                        }
+
+                        continue;
+                    }
+                    if (stripos($htmlLine, '<img') !== false) {
+                        preg_match_all('/<img\b[^>]*src=["\'][^"\']+["\'][^>]*>/iu', $htmlLine, $imgMatches);
+                        foreach (array_unique(array_map('trim', $imgMatches[0])) as $imgTag) {
+                            $imgHtml = str_contains($htmlLine, 'toeic-context-image')
+                                ? $htmlLine
+                                : '<div class="toeic-context-image my-2">'.$imgTag.'</div>';
+                            if (! in_array($imgHtml, $kept, true)) {
+                                $kept[] = $imgHtml;
+                            }
+                        }
+
+                        continue;
+                    }
+                    $plainHtmlLine = trim(strip_tags($htmlLine));
+                    if ($plainHtmlLine !== '' && ! $this->looksLikeVietnameseText($plainHtmlLine) && ! in_array($plainHtmlLine, $kept, true)) {
+                        $kept[] = $plainHtmlLine;
+                    }
+                }
+            }
+
+            foreach (preg_split('/\R/u', strip_tags($block)) ?: [] as $plainLine) {
+                $plain = trim($plainLine);
+                if ($plain === '' || $this->looksLikeVietnameseText($plain)) {
+                    continue;
+                }
+
+                if (! in_array($plain, $kept, true)) {
+                    $kept[] = $plain;
+                }
+            }
+        }
+
+        return implode("\n", $kept);
+    }
+
+    private function looksLikeVietnameseText(string $text): bool
+    {
+        if (preg_match('/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu', $text) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(?:người nhận|trở lại|cuối tháng|hợp đồng|dịch nghĩa|bản dịch|nghĩa là|theo như|được gửi|nhận xét|lịch trình)\b/iu', $text) === 1;
+    }
+
+    private function canMergePart7Stimuli(string $targetStimulus, string $orphanStimulus): bool
+    {
+        $targetStimulus = trim($targetStimulus);
+        $orphanStimulus = trim($orphanStimulus);
+
+        return $targetStimulus === ''
+            || $orphanStimulus === ''
+            || $targetStimulus === $orphanStimulus
+            || str_contains($targetStimulus, $orphanStimulus)
+            || str_contains($orphanStimulus, $targetStimulus);
     }
 }

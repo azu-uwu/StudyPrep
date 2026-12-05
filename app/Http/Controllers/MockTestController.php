@@ -8,6 +8,9 @@ use App\Models\TestAttempt;
 use App\Models\TestForm;
 use App\Models\User;
 use App\Services\ExamSampleDataService;
+use App\Services\MockTestWritingGradingService;
+use App\Services\TestFormService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +19,11 @@ use Illuminate\View\View;
 
 class MockTestController extends Controller
 {
+    public function __construct(
+        protected TestFormService $testFormService,
+        protected MockTestWritingGradingService $writingGradingService
+    ) {}
+
     /**
      * Bản đồ thời lượng ước tính chuẩn cho từng Part (phút).
      */
@@ -80,26 +88,30 @@ class MockTestController extends Controller
     ];
 
     /**
-     * BƯỚC 1: Danh sách đề thi thật từ CSDL
+     * BƯỚC 1: Danh sách đề thi đạt chuẩn 100% và đã được Admin duyệt xuất bản từ CSDL
      */
     public function index(): View
     {
         $query = TestForm::query()
             ->with([
                 'blueprint',
-                'questions' => fn ($q) => $q->select('questions.question_id', 'questions.section_id', 'questions.status')
-                    ->with('section:section_id,code'),
+                'questions' => fn ($q) => $q->select('questions.question_id', 'questions.section_id', 'questions.question_set_id', 'questions.status', 'questions.content')
+                    ->with([
+                        'section:section_id,code',
+                        'questionSet:question_set_id,media_type,media_url,audio_url,transcript,stimulus_text',
+                        'options',
+                    ]),
             ])
             ->whereHas('blueprint', fn ($q) => $q->where('status', 'ACTIVE'));
 
-        if (Schema::hasColumn('test_form', 'status')) {
-            $query->where(function ($q) {
-                $q->whereIn('status', ['published', 'active', 'COMPLETED', ''])
-                    ->orWhereNull('status');
-            });
+        if (Schema::hasColumn('test_form', 'is_published')) {
+            $query->where('is_published', true);
         }
 
-        $allTests = $query->orderByDesc('test_form_id')->get();
+        $allTests = $query->orderByDesc('test_form_id')
+            ->get()
+            ->filter(fn (TestForm $test): bool => $this->testFormService->isPublicForMockTest($test))
+            ->values();
 
         $placementTests = [];
         $lrTests = [];
@@ -157,15 +169,20 @@ class MockTestController extends Controller
     /**
      * BƯỚC 2: Trang giới thiệu đề thi thực tế và chọn 3 hình thức thi
      */
-    public function intro(int $id): View
+    public function intro(int $id): View|RedirectResponse
     {
         $test = TestForm::query()
             ->with([
                 'blueprint',
                 'questions' => fn ($q) => $q->orderBy('test_form_question.sequence_no')
-                    ->with(['section', 'questionSet']),
+                    ->with(['section', 'questionSet', 'options']),
             ])
             ->findOrFail($id);
+
+        if (! $this->testFormService->isPublicForMockTest($test)) {
+            return redirect()->route('thi-thu')
+                ->with('error', 'Đề thi này chưa đạt tiêu chuẩn hoặc chưa được Admin duyệt xuất bản.');
+        }
 
         $examType = (string) ($test->blueprint?->exam_type ?? TestForm::EXAM_TYPE_LR);
         $definition = ExamSampleDataService::BLUEPRINTS[$examType] ?? ExamSampleDataService::BLUEPRINTS[TestForm::EXAM_TYPE_LR];
@@ -331,8 +348,13 @@ class MockTestController extends Controller
         ]);
 
         $test = TestForm::query()
-            ->with(['blueprint'])
+            ->with(['blueprint', 'questions.section', 'questions.questionSet', 'questions.options'])
             ->findOrFail($id);
+
+        if (! $this->testFormService->isPublicForMockTest($test)) {
+            return redirect()->route('thi-thu')
+                ->with('error', 'Đề thi này chưa đạt tiêu chuẩn hoặc chưa được Admin duyệt xuất bản.');
+        }
 
         $examMode = $validated['exam_mode'];
         $selectedSkill = $validated['selected_skill'] ?? null;
@@ -781,13 +803,29 @@ class MockTestController extends Controller
 
                 if ($isWriting) {
                     $text = trim((string) ($writingTexts[$qId] ?? $answers[$qId] ?? ''));
-                    $response->update([
-                        'text_response' => $text,
-                        'score' => ! empty($text) ? 1.00 : 0.00,
-                        'submitted_at' => now(),
-                    ]);
-                    if (! empty($text)) {
-                        $wrtScore += 1.00;
+                    $normPart = $this->writingGradingService->normalizePartCode($secCode);
+                    $spec = $this->writingGradingService->specFor($normPart);
+
+                    if ($text === '' || ! preg_match('/[^\p{Z}\s]/u', $text)) {
+                        $emptyEval = $this->writingGradingService->buildEmptyResponseEvaluation($normPart);
+                        $response->update([
+                            'text_response' => null,
+                            'score' => 0.00,
+                            'feedback' => json_encode($emptyEval, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'submitted_at' => now(),
+                        ]);
+                    } else {
+                        $response->update([
+                            'text_response' => $text,
+                            'score' => null,
+                            'feedback' => json_encode([
+                                'source' => 'mock-writing-ai-pending',
+                                'part_code' => $normPart,
+                                'part_title' => $spec['title'],
+                                'ets_max' => $spec['ets_max'],
+                            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'submitted_at' => now(),
+                        ]);
                     }
                 } elseif ($isSpeaking) {
                     $mediaPath = $answers[$qId] ?? null;
@@ -855,6 +893,165 @@ class MockTestController extends Controller
     }
 
     /**
+     * BƯỚC 5b: Chấm điểm AI chuẩn ETS TOEIC Writing (0–200) cho các câu Viết trong bài thi thử.
+     */
+    public function gradeWriting(Request $request, int $attemptId): JsonResponse
+    {
+        $attempt = TestAttempt::query()
+            ->with([
+                'scoreResult',
+                'responses' => fn ($q) => $q->orderBy('sequence_no')->with([
+                    'question.section',
+                    'question.questionSet',
+                ]),
+            ])
+            ->findOrFail($attemptId);
+
+        if ($attempt->status !== TestAttempt::STATUS_COMPLETED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bài thi chưa được nộp nên chưa thể chấm điểm AI.',
+            ], 422);
+        }
+
+        $targetResponseId = $request->filled('response_id') ? (int) $request->input('response_id') : null;
+        $forceRegrade = (bool) $request->boolean('force', false);
+
+        $writingResponses = $attempt->responses->filter(function ($resp): bool {
+            $code = strtoupper((string) ($resp->question?->section?->code ?? ''));
+
+            return str_starts_with($code, 'WRITING_');
+        })->values();
+
+        if ($writingResponses->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bài thi này không có câu hỏi kỹ năng Viết.',
+            ], 404);
+        }
+
+        $itemsOut = [];
+        $errors = [];
+
+        foreach ($writingResponses as $resp) {
+            $existing = json_decode((string) $resp->feedback, true);
+            $alreadyGraded = is_array($existing) && ($existing['source'] ?? null) === 'mock-writing-ai';
+
+            $shouldGrade = ($targetResponseId === null || (int) $resp->response_id === $targetResponseId)
+                && ($forceRegrade || ! $alreadyGraded);
+
+            if ($shouldGrade) {
+                $result = $this->writingGradingService->gradeResponse($resp);
+
+                if (($result['success'] ?? false) && isset($result['evaluation'])) {
+                    $eval = $result['evaluation'];
+                    $resp->update([
+                        'score' => (float) $eval['ets_score'],
+                        'feedback' => json_encode($eval, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                    ]);
+                    $itemsOut[] = [
+                        'response_id' => (int) $resp->response_id,
+                        'status' => 'graded',
+                        'evaluation' => $eval,
+                    ];
+                } else {
+                    $errMsg = (string) ($result['message'] ?? 'Chấm điểm AI thất bại. Vui lòng thử lại.');
+                    $normPart = $this->writingGradingService->normalizePartCode($resp->question?->section?->code);
+                    $spec = $this->writingGradingService->specFor($normPart);
+
+                    if (! $alreadyGraded) {
+                        $resp->update([
+                            'feedback' => json_encode([
+                                'source' => 'mock-writing-ai-error',
+                                'part_code' => $normPart,
+                                'part_title' => $spec['title'],
+                                'ets_max' => $spec['ets_max'],
+                                'message' => $errMsg,
+                            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                        ]);
+                    }
+
+                    $errors[] = $errMsg;
+                    $itemsOut[] = [
+                        'response_id' => (int) $resp->response_id,
+                        'status' => 'failed',
+                        'message' => $errMsg,
+                    ];
+                }
+            } elseif ($alreadyGraded) {
+                $itemsOut[] = [
+                    'response_id' => (int) $resp->response_id,
+                    'status' => 'graded',
+                    'evaluation' => $existing,
+                ];
+            }
+        }
+
+        // Tính lại điểm tổng Writing thang ETS 0–200 trên toàn bộ các câu Writing của lượt thi
+        $attempt->load('responses.question.section', 'scoreResult');
+        $etsSummaryItems = [];
+        $gradedCount = 0;
+        $totalWritingCount = 0;
+
+        foreach ($attempt->responses as $resp) {
+            $code = strtoupper((string) ($resp->question?->section?->code ?? ''));
+            if (! str_starts_with($code, 'WRITING_')) {
+                continue;
+            }
+            $totalWritingCount++;
+            $spec = $this->writingGradingService->specFor($code);
+            $decoded = json_decode((string) $resp->feedback, true);
+            $isGraded = is_array($decoded) && ($decoded['source'] ?? null) === 'mock-writing-ai';
+
+            if ($isGraded) {
+                $gradedCount++;
+                $etsSummaryItems[] = [
+                    'ets_score' => (int) ($decoded['ets_score'] ?? 0),
+                    'ets_max' => (int) ($decoded['ets_max'] ?? $spec['ets_max']),
+                ];
+            } else {
+                $etsSummaryItems[] = [
+                    'ets_score' => 0,
+                    'ets_max' => $spec['ets_max'],
+                ];
+            }
+        }
+
+        $writingScore200 = $this->writingGradingService->calculateToeicWritingScaleScore($etsSummaryItems);
+
+        if ($gradedCount > 0) {
+            $existingScore = $attempt->scoreResult;
+            $lcScore = (float) ($existingScore?->listening_score ?? 0);
+            $rcScore = (float) ($existingScore?->reading_score ?? 0);
+            $spkScore = (float) ($existingScore?->speaking_score ?? 0);
+            $totalScore = $lcScore + $rcScore + $spkScore + $writingScore200;
+
+            ScoreResult::query()->updateOrCreate(
+                ['attempt_id' => $attempt->attempt_id],
+                [
+                    'listening_score' => $lcScore,
+                    'reading_score' => $rcScore,
+                    'speaking_score' => $spkScore,
+                    'writing_score' => $writingScore200,
+                    'total_score' => $totalScore,
+                    'graded_at' => now(),
+                ]
+            );
+        }
+
+        return response()->json([
+            'success' => empty($errors),
+            'message' => empty($errors)
+                ? 'Đã chấm điểm TOEIC Writing chuẩn ETS hoàn tất.'
+                : $errors[0],
+            'writing_score_200' => $writingScore200,
+            'graded_count' => $gradedCount,
+            'total_writing_count' => $totalWritingCount,
+            'items' => $itemsOut,
+        ], empty($errors) ? 200 : 502);
+    }
+
+    /**
      * BƯỚC 5 (tiếp): Xem kết quả chi tiết bài thi
      */
     public function result(int $attemptId): View
@@ -863,15 +1060,23 @@ class MockTestController extends Controller
             ->with([
                 'testForm.blueprint',
                 'scoreResult',
-                'responses.question.section.skill',
-                'responses.question.options',
+                'responses' => fn ($q) => $q->orderBy('sequence_no')->with([
+                    'question.section.skill',
+                    'question.questionSet',
+                    'question.options',
+                ]),
             ])
             ->findOrFail($attemptId);
 
         $totalQuestions = $attempt->responses->count();
         $answeredCount = 0;
         $correctCount = 0;
+        $objectiveCount = 0;
         $partStats = [];
+        $writingResults = [];
+        $writingEarnedRaw = 0;
+        $writingMaxRaw = 0;
+        $writingPendingCount = 0;
 
         foreach ($attempt->responses as $resp) {
             $q = $resp->question;
@@ -880,6 +1085,8 @@ class MockTestController extends Controller
             }
 
             $partCode = strtoupper((string) ($q->section?->code ?? 'UNKNOWN'));
+            $isWriting = str_starts_with($partCode, 'WRITING_');
+
             if (! isset($partStats[$partCode])) {
                 $partStats[$partCode] = [
                     'code' => $partCode,
@@ -887,15 +1094,63 @@ class MockTestController extends Controller
                     'total' => 0,
                     'correct' => 0,
                     'percentage' => 0,
+                    'is_writing' => $isWriting,
                 ];
             }
 
-            $partStats[$partCode]['total']++;
-
-            $hasAnswered = ! empty($resp->text_response) || ! empty($resp->media_url);
+            $hasAnswered = ! empty(trim((string) ($resp->text_response ?? ''))) || ! empty($resp->media_url);
             if ($hasAnswered) {
                 $answeredCount++;
             }
+
+            if ($isWriting) {
+                $normPart = $this->writingGradingService->normalizePartCode($partCode);
+                $spec = $this->writingGradingService->specFor($normPart);
+                $decoded = json_decode((string) $resp->feedback, true);
+
+                $status = 'pending';
+                $evaluation = null;
+                $errorMessage = null;
+
+                if (is_array($decoded) && ($decoded['source'] ?? null) === 'mock-writing-ai') {
+                    $status = 'graded';
+                    $evaluation = $decoded;
+                    $earned = (int) ($decoded['ets_score'] ?? 0);
+                    $max = (int) ($decoded['ets_max'] ?? $spec['ets_max']);
+                    $writingEarnedRaw += $earned;
+                    $writingMaxRaw += $max;
+                    $partStats[$partCode]['correct'] += $earned;
+                    $partStats[$partCode]['total'] += $max;
+                } else {
+                    $writingMaxRaw += $spec['ets_max'];
+                    $partStats[$partCode]['total'] += $spec['ets_max'];
+                    $writingPendingCount++;
+                    if (is_array($decoded) && ($decoded['source'] ?? null) === 'mock-writing-ai-error') {
+                        $status = 'failed';
+                        $errorMessage = (string) ($decoded['message'] ?? 'Chấm điểm AI thất bại. Vui lòng thử lại.');
+                    }
+                }
+
+                $writingResults[] = [
+                    'response_id' => (int) $resp->response_id,
+                    'sequence_no' => (int) $resp->sequence_no,
+                    'part_code' => $normPart,
+                    'part_title' => $spec['title'],
+                    'ets_max' => $spec['ets_max'],
+                    'prompt' => trim((string) ($q->content ?? '')),
+                    'stimulus_text' => trim((string) ($q->questionSet?->stimulus_text ?? '')),
+                    'image_url' => $q->questionSet?->resolved_media_url,
+                    'text_response' => trim((string) ($resp->text_response ?? '')),
+                    'status' => $status,
+                    'evaluation' => $evaluation,
+                    'error_message' => $errorMessage,
+                ];
+
+                continue;
+            }
+
+            $objectiveCount++;
+            $partStats[$partCode]['total']++;
 
             $correctOption = $q->options->firstWhere('is_correct', true);
             $correctLabel = strtoupper((string) ($correctOption?->label ?? ''));
@@ -912,8 +1167,28 @@ class MockTestController extends Controller
         }
         unset($stat);
 
-        $accuracy = $totalQuestions > 0 ? (int) round(($correctCount / $totalQuestions) * 100) : 0;
-        $incorrectCount = max(0, $answeredCount - $correctCount);
+        $hasWritingQuestions = ! empty($writingResults);
+        $writingScaleScore = $hasWritingQuestions
+            ? ($attempt->scoreResult && $attempt->scoreResult->writing_score > 0
+                ? (int) round((float) $attempt->scoreResult->writing_score)
+                : $this->writingGradingService->calculateToeicWritingScaleScore(
+                    array_map(fn (array $w): array => [
+                        'ets_score' => (int) ($w['evaluation']['ets_score'] ?? 0),
+                        'ets_max' => (int) $w['ets_max'],
+                    ], $writingResults)
+                ))
+            : 0;
+
+        if ($objectiveCount > 0) {
+            $accuracy = (int) round(($correctCount / $objectiveCount) * 100);
+            $incorrectCount = max(0, min($answeredCount, $objectiveCount) - $correctCount);
+        } elseif ($hasWritingQuestions && $writingMaxRaw > 0) {
+            $accuracy = (int) round(($writingEarnedRaw / $writingMaxRaw) * 100);
+            $incorrectCount = 0;
+        } else {
+            $accuracy = 0;
+            $incorrectCount = 0;
+        }
         $unansweredCount = max(0, $totalQuestions - $answeredCount);
 
         $durationFormatted = '00:00';
@@ -939,6 +1214,12 @@ class MockTestController extends Controller
             'durationMinutes' => $durationMinutes,
             'partStats' => $partStats,
             'scoreResult' => $attempt->scoreResult,
+            'hasWritingQuestions' => $hasWritingQuestions,
+            'writingResults' => $writingResults,
+            'writingScaleScore' => $writingScaleScore,
+            'writingEarnedRaw' => $writingEarnedRaw,
+            'writingMaxRaw' => $writingMaxRaw,
+            'writingPendingCount' => $writingPendingCount,
         ]);
     }
 

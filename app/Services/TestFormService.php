@@ -100,7 +100,7 @@ class TestFormService
                 'questions' => fn ($q) => $q->select('questions.question_id', 'questions.section_id', 'questions.question_set_id', 'questions.status', 'questions.content')
                     ->with([
                         'section:section_id,code',
-                        'questionSet:question_set_id,media_url,audio_url,transcript,stimulus_text',
+                        'questionSet:question_set_id,media_type,media_url,audio_url,transcript,stimulus_text',
                         'options',
                     ]),
             ]);
@@ -287,17 +287,18 @@ class TestFormService
      * - Chặn câu hỏi làm vượt quá số lượng tối đa của Part hoặc tổng chỉ tiêu đề.
      *
      * @param  array<int, int|string>  $questionIds
-     * @return array{attached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
+     * @return array{attached: int, detached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
      */
     public function attachQuestions(
         TestForm $testForm,
         array $questionIds,
         ?int $preferredSequenceNo = null,
-        bool $autoActivateDrafts = true
+        bool $autoActivateDrafts = true,
+        string $replaceMode = 'append'
     ): array {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $questionIds), fn (int $id): bool => $id > 0)));
         if (empty($cleanIds)) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
         $testForm->loadMissing('blueprint');
@@ -312,10 +313,46 @@ class TestFormService
             ->keyBy('question_id');
 
         if ($candidates->isEmpty()) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
-        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts): array {
+        $normalizedReplaceMode = in_array($replaceMode, ['append', 'replace_parts', 'replace_all'], true)
+            ? $replaceMode
+            : 'append';
+
+        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts, $normalizedReplaceMode): array {
+            $detachedCount = 0;
+            if ($normalizedReplaceMode === 'replace_all') {
+                $detachedCount = DB::table('test_form_question')
+                    ->where('test_form_id', $testForm->test_form_id)
+                    ->delete();
+            } elseif ($normalizedReplaceMode === 'replace_parts') {
+                $incomingPartCodes = $candidates
+                    ->map(fn (Question $q): string => strtoupper((string) ($q->section?->code ?? '')))
+                    ->filter(fn (string $code): bool => $code !== '' && array_key_exists($code, $partTargets))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (! empty($incomingPartCodes)) {
+                    $detachIds = DB::table('test_form_question')
+                        ->join('questions', 'questions.question_id', '=', 'test_form_question.question_id')
+                        ->join('exam_section', 'exam_section.section_id', '=', 'questions.section_id')
+                        ->where('test_form_question.test_form_id', $testForm->test_form_id)
+                        ->whereIn(DB::raw('UPPER(exam_section.code)'), $incomingPartCodes)
+                        ->pluck('test_form_question.question_id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->all();
+
+                    if (! empty($detachIds)) {
+                        $detachedCount = DB::table('test_form_question')
+                            ->where('test_form_id', $testForm->test_form_id)
+                            ->whereIn('question_id', $detachIds)
+                            ->delete();
+                    }
+                }
+            }
+
             $existingRows = DB::table('test_form_question')
                 ->where('test_form_id', $testForm->test_form_id)
                 ->get(['question_id', 'sequence_no']);
@@ -407,6 +444,7 @@ class TestFormService
 
             return [
                 'attached' => count($rows),
+                'detached' => $detachedCount,
                 'skipped' => $skippedDuplicate,
                 'rejected_skill' => $rejectedSkill,
                 'rejected_limit' => $rejectedLimit,
@@ -526,8 +564,12 @@ class TestFormService
      *     cleanup_ids: list<int>
      * }
      */
-    public function analyzeTestQuality(TestForm $testForm, string $examType, Collection $attachedQuestions): array
-    {
+    public function analyzeTestQuality(
+        TestForm $testForm,
+        string $examType,
+        Collection $attachedQuestions,
+        bool $assumeDraftsActive = false
+    ): array {
         $definition = ExamSampleDataService::BLUEPRINTS[$examType] ?? ExamSampleDataService::BLUEPRINTS[TestForm::EXAM_TYPE_LR];
         $partTargets = TestForm::partTargetsFor($examType);
         $partNames = [];
@@ -545,6 +587,7 @@ class TestFormService
             $partCode = strtoupper((string) ($question->section?->code ?? ''));
             $qId = (int) $question->question_id;
             $qCode = '#Q-'.$qId;
+            $qStatus = strtoupper((string) $question->status);
 
             if ($partCode === '' || ! array_key_exists($partCode, $partTargets)) {
                 $wrongSkillIds[] = $qId;
@@ -552,12 +595,13 @@ class TestFormService
                 continue;
             }
 
-            if (strtoupper((string) $question->status) === Question::STATUS_ACTIVE) {
+            if ($qStatus === Question::STATUS_ACTIVE || ($assumeDraftsActive && $qStatus !== Question::STATUS_ARCHIVED)) {
                 $countsByPart[$partCode] = ($countsByPart[$partCode] ?? 0) + 1;
             }
 
             // Kiểm tra định dạng bắt buộc theo từng Part
             $qSet = $question->questionSet;
+            $hasContent = trim((string) ($question->content ?? '')) !== '';
             $hasAudio = ! empty($qSet?->resolved_audio_url);
             $hasTranscript = trim((string) ($qSet?->transcript ?? '')) !== '';
             $hasImage = ! empty($qSet?->resolved_media_url);
@@ -588,6 +632,46 @@ class TestFormService
                     'code' => $qCode,
                     'part_code' => $partCode,
                     'reason' => "{$partCode} đang thiếu đoạn văn đọc hiểu (stimulus_text)",
+                ];
+            }
+
+            if ($partCode === 'WRITING_T1') {
+                if (! $hasImage) {
+                    $formatIssues[] = [
+                        'question_id' => $qId,
+                        'code' => $qCode,
+                        'part_code' => $partCode,
+                        'reason' => 'Writing Part 1 (Viết câu theo tranh) đang thiếu hình ảnh minh họa',
+                    ];
+                }
+                if (! $hasContent && ! $hasStimulus) {
+                    $formatIssues[] = [
+                        'question_id' => $qId,
+                        'code' => $qCode,
+                        'part_code' => $partCode,
+                        'reason' => 'Writing Part 1 đang thiếu từ khóa gợi ý / yêu cầu đề bài',
+                    ];
+                }
+            } elseif (in_array($partCode, ['WRITING_T2', 'WRITING_T3'], true) && ! $hasContent && ! $hasStimulus) {
+                $formatIssues[] = [
+                    'question_id' => $qId,
+                    'code' => $qCode,
+                    'part_code' => $partCode,
+                    'reason' => "{$partCode} đang thiếu nội dung đề bài",
+                ];
+            } elseif ($partCode === 'SPK_T2' && ! $hasImage) {
+                $formatIssues[] = [
+                    'question_id' => $qId,
+                    'code' => $qCode,
+                    'part_code' => $partCode,
+                    'reason' => 'Speaking Part 2 (Mô tả tranh) đang thiếu hình ảnh minh họa',
+                ];
+            } elseif (in_array($partCode, ['SPK_T1', 'SPK_T3', 'SPK_T4', 'SPK_T5'], true) && ! $hasContent && ! $hasStimulus) {
+                $formatIssues[] = [
+                    'question_id' => $qId,
+                    'code' => $qCode,
+                    'part_code' => $partCode,
+                    'reason' => "{$partCode} đang thiếu nội dung câu hỏi Speaking",
                 ];
             }
 
@@ -663,6 +747,142 @@ class TestFormService
             'duplicate_groups' => $duplicateGroups,
             'cleanup_ids' => $cleanupIds,
         ];
+    }
+
+    /**
+     * Kiểm định điều kiện xuất bản đề thi lên màn hình người dùng:
+     * - Đủ chính xác chỉ tiêu câu hỏi trên từng Part theo chuẩn ETS (status = COMPLETED)
+     * - Không có câu sai kỹ năng, không có câu trùng lặp, không có lỗi định dạng/đáp án/media
+     * - Tất cả câu hỏi trong đề ở trạng thái ACTIVE (trừ khi $assumeDraftsActive = true lúc Admin bấm duyệt)
+     *
+     * @return array{
+     *     is_ready: bool,
+     *     is_published: bool,
+     *     is_public: bool,
+     *     reasons: list<string>,
+     *     quality: array<string, mixed>,
+     *     evaluation: array<string, mixed>
+     * }
+     */
+    public function evaluatePublishReadiness(TestForm $testForm, bool $assumeDraftsActive = false): array
+    {
+        $testForm->loadMissing([
+            'blueprint',
+            'questions.section',
+            'questions.questionSet',
+            'questions.options',
+        ]);
+
+        $examType = $this->examTypeOf($testForm);
+        $attachedQuestions = $testForm->questions;
+
+        $countsByPart = [];
+        $unapprovedCount = 0;
+
+        foreach ($attachedQuestions as $question) {
+            $qStatus = strtoupper((string) $question->status);
+            $isCounted = $qStatus === Question::STATUS_ACTIVE
+                || ($assumeDraftsActive && $qStatus !== Question::STATUS_ARCHIVED);
+
+            if (! $isCounted) {
+                $unapprovedCount++;
+
+                continue;
+            }
+
+            $code = strtoupper((string) ($question->section?->code ?? '__UNKNOWN__'));
+            $countsByPart[$code] = ($countsByPart[$code] ?? 0) + 1;
+        }
+
+        $evaluation = TestForm::evaluateStructure($countsByPart, $examType);
+        $quality = $this->analyzeTestQuality($testForm, $examType, $attachedQuestions, $assumeDraftsActive);
+
+        $reasons = [];
+
+        if ($attachedQuestions->isEmpty()) {
+            $reasons[] = "Đề thi chưa có câu hỏi nào (0/{$evaluation['target_questions']} câu)";
+        } else {
+            if ($evaluation['status'] !== TestForm::STATUS_COMPLETED) {
+                if (! empty($quality['quota_issues'])) {
+                    foreach (array_slice($quality['quota_issues'], 0, 4) as $qi) {
+                        $reasons[] = (string) $qi['message'];
+                    }
+                    if (count($quality['quota_issues']) > 4) {
+                        $reasons[] = 'và '.(count($quality['quota_issues']) - 4).' Part khác chưa đúng chỉ tiêu';
+                    }
+                } else {
+                    $reasons[] = "Số lượng câu hợp lệ chưa đủ chuẩn ({$evaluation['valid_count']}/{$evaluation['target_questions']} câu)";
+                }
+            }
+
+            if ($unapprovedCount > 0) {
+                $reasons[] = "Còn {$unapprovedCount} câu hỏi chưa được duyệt (DRAFT/PENDING/ARCHIVED)";
+            }
+
+            if (! empty($quality['wrong_skill_ids'])) {
+                $reasons[] = 'Có '.count($quality['wrong_skill_ids']).' câu hỏi sai kỹ năng / sai Part';
+            }
+
+            if (! empty($quality['duplicate_ids'])) {
+                $reasons[] = 'Có '.count($quality['duplicate_ids']).' câu hỏi trùng lặp nội dung';
+            }
+
+            if (! empty($quality['format_issues'])) {
+                $reasons[] = 'Có '.count($quality['format_issues']).' câu lỗi định dạng (thiếu đáp án đúng/ảnh/audio/đoạn văn)';
+            }
+        }
+
+        $isReady = empty($reasons);
+        $hasPublishColumn = Schema::hasColumn('test_form', 'is_published');
+        $isPublished = $hasPublishColumn ? (bool) $testForm->is_published : false;
+
+        return [
+            'is_ready' => $isReady,
+            'is_published' => $isPublished,
+            'is_public' => $isReady && $isPublished,
+            'reasons' => $reasons,
+            'quality' => $quality,
+            'evaluation' => $evaluation,
+        ];
+    }
+
+    /**
+     * Chỉ cho phép hiển thị đề thi ra giao diện người dùng khi đề ĐẠT CHUẨN 100% và ĐÃ ĐƯỢC ADMIN DUYỆT XUẤT BẢN.
+     */
+    public function isPublicForMockTest(TestForm $testForm): bool
+    {
+        if (Schema::hasColumn('test_form', 'is_published') && ! (bool) $testForm->is_published) {
+            return false;
+        }
+
+        return $this->evaluatePublishReadiness($testForm)['is_public'];
+    }
+
+    /**
+     * Tự động gỡ trạng thái xuất bản nếu đề thi sau khi chỉnh sửa không còn đạt chuẩn 100%.
+     */
+    public function syncPublishState(TestForm $testForm): bool
+    {
+        if (! Schema::hasColumn('test_form', 'is_published') || ! (bool) $testForm->is_published) {
+            return false;
+        }
+
+        $fresh = $testForm->fresh(['blueprint', 'questions.section', 'questions.questionSet', 'questions.options']);
+        if (! $fresh) {
+            return false;
+        }
+
+        $readiness = $this->evaluatePublishReadiness($fresh);
+        if (! $readiness['is_ready']) {
+            $fresh->update([
+                'is_published' => false,
+                'published_at' => null,
+            ]);
+
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -871,10 +1091,12 @@ class TestFormService
             $activeCountsByPart[$code] = ($activeCountsByPart[$code] ?? 0) + 1;
         }
 
-        $evaluation = TestForm::evaluateStructure($activeCountsByPart, $examType);
+        $readiness = $this->evaluatePublishReadiness($testForm);
+        $evaluation = $readiness['evaluation'];
+        $quality = $readiness['quality'];
         $validQuestions = $evaluation['valid_count'];
-        $duplicateAnalysis = $this->detectDuplicateQuestions($attachedQuestions);
-        $duplicateCount = count($duplicateAnalysis['duplicate_ids']);
+        $duplicateCount = count($quality['duplicate_ids']);
+        $formatIssueCount = count($quality['format_issues']);
 
         return [
             'id' => $testForm->test_form_id,
@@ -893,10 +1115,16 @@ class TestFormService
             'total_attached_questions' => $attachedQuestions->count(),
             'wrong_skill_count' => $evaluation['wrong_skill_count'],
             'duplicate_count' => $duplicateCount,
+            'format_issue_count' => $formatIssueCount,
             'unapproved_count' => $unapprovedCount,
             'completion_rate' => $this->completionRate($validQuestions, $targetQuestions),
             'status' => $evaluation['status'],
             'issue_reason' => $evaluation['issue_reason'],
+            'is_published' => $readiness['is_published'],
+            'published_at' => $testForm->published_at?->format('d/m/Y H:i'),
+            'is_ready_for_publish' => $readiness['is_ready'],
+            'is_public' => $readiness['is_public'],
+            'publish_block_reasons' => $readiness['reasons'],
             'created_at' => $testForm->created_at?->format('d/m/Y H:i') ?? '-',
             'is_newly_created' => $highlightTestId !== null && $highlightTestId === $testForm->test_form_id,
         ];
