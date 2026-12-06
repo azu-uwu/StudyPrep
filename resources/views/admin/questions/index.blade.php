@@ -535,6 +535,9 @@
                                             </span>
                                         @endif
                                         <span class="q-source-pill">{{ $q->source_tag }}</span>
+                                        @if (in_array(strtoupper((string) ($q->section?->code ?? '')), ['PART6', 'PART7'], true) && trim((string) ($q->questionSet?->stimulus_text ?? '')) === '' && empty($q->questionSet?->resolved_media_url))
+                                            <span class="q-source-pill" style="background: #fef2f2; color: #b91c1c; border-color: #fecaca;">Thiếu đoạn văn</span>
+                                        @endif
                                     </div>
                                 </td>
 
@@ -912,6 +915,11 @@
                     </select>
                 </div>
 
+                <div class="form-group-admin" id="edit_stimulus_wrap" style="display: none;">
+                    <label for="edit_stimulus_text">Đoạn văn đọc hiểu chung (Part 6 / Part 7)</label>
+                    <textarea id="edit_stimulus_text" name="stimulus_text" class="form-control-admin" rows="4" placeholder="Nhập đoạn văn đọc hiểu (cập nhật đồng bộ cho cả cụm)..."></textarea>
+                </div>
+
                 <div class="form-group-admin">
                     <label>Nội dung câu hỏi <span style="color: #dc2626;">*</span></label>
                     <textarea name="content" class="form-control-admin" rows="3" placeholder="Nhập đề bài hoặc câu trắc nghiệm..." required></textarea>
@@ -987,6 +995,11 @@
                             <option value="{{ $sec->section_id }}">{{ $sec->name }}</option>
                         @endforeach
                     </select>
+                </div>
+
+                <div class="form-group-admin" id="edit_stimulus_wrap" style="display: none;">
+                    <label for="edit_stimulus_text">Đoạn văn đọc hiểu chung (Part 6 / Part 7)</label>
+                    <textarea id="edit_stimulus_text" name="stimulus_text" class="form-control-admin" rows="4" placeholder="Nhập đoạn văn đọc hiểu (cập nhật đồng bộ cho cả cụm)..."></textarea>
                 </div>
 
                 <div class="form-group-admin">
@@ -1383,6 +1396,14 @@
         document.getElementById('edit_explanation').value = q.explanation || '';
 
         var qSet = q.question_set || null;
+        var partCodeEdit = String((q.section && q.section.code) ? q.section.code : '').toUpperCase();
+        var stimWrap = document.getElementById('edit_stimulus_wrap');
+        var stimEl = document.getElementById('edit_stimulus_text');
+        if (stimWrap && stimEl) {
+            var showStim = partCodeEdit === 'PART6' || partCodeEdit === 'PART7' || (qSet && qSet.stimulus_text);
+            stimWrap.style.display = showStim ? 'block' : 'none';
+            stimEl.value = qSet ? (qSet.stimulus_text || '') : '';
+        }
         var existingAudio = qSet ? (qSet.resolved_audio_url || '') : '';
         document.getElementById('edit_audio_url').value = qSet ? (qSet.audio_url || '') : '';
         var audioWrap = document.getElementById('edit_audio_preview_wrap');

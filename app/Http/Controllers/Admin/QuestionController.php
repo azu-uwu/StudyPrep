@@ -572,6 +572,7 @@ class QuestionController extends Controller
             'status' => 'required|in:ACTIVE,PENDING,REPORTED,DRAFT',
             'explanation' => 'nullable|string',
             'transcript' => 'nullable|string',
+            'stimulus_text' => 'nullable|string',
             'audio_url' => 'nullable|string|max:500',
             'image_file' => 'nullable|image|mimes:jpg,jpeg,png,gif,webp|max:5120',
             'audio_file' => 'nullable|file|mimes:mp3,wav,ogg,m4a,webm|max:15360',
@@ -618,18 +619,22 @@ class QuestionController extends Controller
             $question->explanation = $validated['explanation'] ?? $question->explanation;
 
             $transcriptProvided = array_key_exists('transcript', $validated) && trim((string) ($validated['transcript'] ?? '')) !== '';
-            if ($savedImagePath !== null || $savedAudioPath !== null || $transcriptProvided) {
+            $stimulusProvided = $request->has('stimulus_text');
+            $trimmedStimulus = $stimulusProvided ? trim((string) ($validated['stimulus_text'] ?? '')) : '';
+
+            if ($savedImagePath !== null || $savedAudioPath !== null || $transcriptProvided || $stimulusProvided) {
                 $qSet = $question->questionSet;
-                if (! $qSet) {
+                if (! $qSet && ($savedImagePath !== null || $savedAudioPath !== null || $transcriptProvided || $trimmedStimulus !== '')) {
                     $qSet = QuestionSet::query()->create([
                         'title' => 'Ngữ cảnh #Q-'.$question->question_id,
+                        'stimulus_text' => $trimmedStimulus !== '' ? $trimmedStimulus : null,
                         'media_url' => $savedImagePath,
                         'audio_url' => $savedAudioPath,
-                        'media_type' => $savedImagePath !== null ? 'IMAGE' : 'AUDIO',
+                        'media_type' => $savedImagePath !== null ? 'IMAGE' : ($savedAudioPath !== null || $transcriptProvided ? 'AUDIO' : 'READING_PASSAGE'),
                         'transcript' => $transcriptProvided ? trim((string) $validated['transcript']) : null,
                     ]);
                     $question->question_set_id = $qSet->question_set_id;
-                } else {
+                } elseif ($qSet) {
                     if ($savedImagePath !== null) {
                         $qSet->media_url = $savedImagePath;
                         $qSet->media_type = 'IMAGE';
@@ -642,6 +647,9 @@ class QuestionController extends Controller
                     }
                     if ($transcriptProvided) {
                         $qSet->transcript = trim((string) $validated['transcript']);
+                    }
+                    if ($stimulusProvided) {
+                        $qSet->stimulus_text = $trimmedStimulus !== '' ? $trimmedStimulus : null;
                     }
                     $qSet->save();
                 }

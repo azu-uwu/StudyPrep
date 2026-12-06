@@ -884,6 +884,7 @@ class QuestionBulkImportController extends Controller
         }
 
         $savedQuestionIds = [];
+        $missingStimulusQuestionIds = [];
         $attachResult = null;
 
         DB::transaction(function () use (
@@ -893,6 +894,7 @@ class QuestionBulkImportController extends Controller
             $targetTestId,
             $targetAttachMode,
             &$savedQuestionIds,
+            &$missingStimulusQuestionIds,
             &$attachResult
         ): void {
             foreach ($preparedSets as $setData) {
@@ -942,6 +944,11 @@ class QuestionBulkImportController extends Controller
                         $difficulty = 'UNSET';
                     }
 
+                    $isMissingReadingStimulus = in_array($partCode, ['PART6', 'PART7'], true)
+                        && $stimulus === ''
+                        && $setMedia === null
+                        && empty($qItem['media_url']);
+
                     $question = Question::query()->create([
                         'section_id' => $sectionId,
                         'question_type_id' => Question::resolveQuestionTypeIdForPart($partCode),
@@ -949,10 +956,14 @@ class QuestionBulkImportController extends Controller
                         'content' => trim((string) $qItem['content']),
                         'difficulty' => $difficulty,
                         'points' => '1.00',
-                        'status' => $publishStatus,
+                        'status' => $isMissingReadingStimulus ? Question::STATUS_DRAFT : $publishStatus,
                         'explanation' => trim((string) ($qItem['explanation'] ?? '')) ?: null,
                         'created_at' => now(),
                     ]);
+
+                    if ($isMissingReadingStimulus) {
+                        $missingStimulusQuestionIds[] = (int) $question->question_id;
+                    }
 
                     if (! $isProductive) {
                         $rawCorrect = strtoupper(trim((string) ($qItem['correct'] ?? '')));
@@ -984,8 +995,18 @@ class QuestionBulkImportController extends Controller
                     $attachResult = $testFormService->attachQuestions(
                         $testForm,
                         $savedQuestionIds,
-                        replaceMode: $targetAttachMode
+                        replaceMode: $targetAttachMode,
+                        autoActivateDrafts: empty($missingStimulusQuestionIds)
                     );
+                    if (! empty($missingStimulusQuestionIds)) {
+                        $activatableIds = array_values(array_diff($savedQuestionIds, $missingStimulusQuestionIds));
+                        if (! empty($activatableIds)) {
+                            Question::query()
+                                ->whereIn('question_id', $activatableIds)
+                                ->where('status', Question::STATUS_DRAFT)
+                                ->update(['status' => Question::STATUS_ACTIVE]);
+                        }
+                    }
                     $testFormService->syncPublishState($testForm);
                     session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
                 }
@@ -1057,10 +1078,15 @@ class QuestionBulkImportController extends Controller
         }
         $msg .= '!';
 
-        if ($targetTestId !== null && $targetTestId > 0 && $attachResult !== null) {
-            return redirect()->route('admin.tests.show', $targetTestId)->with('success', $msg);
+        $redirect = ($targetTestId !== null && $targetTestId > 0 && $attachResult !== null)
+            ? redirect()->route('admin.tests.show', $targetTestId)->with('success', $msg)
+            : redirect()->route('admin.questions.index')->with('success', $msg);
+
+        if (! empty($missingStimulusQuestionIds)) {
+            $codes = implode(', ', array_map(static fn (int $id): string => "#Q-{$id}", $missingStimulusQuestionIds));
+            $redirect->with('warning', "Các câu Reading ({$codes}) đang thiếu đoạn văn đọc hiểu (stimulus_text) nên đã được lưu ở trạng thái DRAFT. Vui lòng bổ sung đoạn văn trước khi xuất bản.");
         }
 
-        return redirect()->route('admin.questions.index')->with('success', $msg);
+        return $redirect;
     }
 }

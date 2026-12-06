@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\AnswerOption;
 use App\Models\ExamSection;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -14,8 +15,10 @@ use App\Services\TestFormService;
 use App\Services\WordQuestionImportService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\CreatesStudyPrepSchema;
 use Tests\TestCase;
 
@@ -1118,5 +1121,83 @@ TXT;
         $this->assertSame(8, $replaceAllResult['detached']);
         $this->assertSame(2, $replaceAllResult['attached']);
         $this->assertSame(2, DB::table('test_form_question')->where('test_form_id', $listeningTest->test_form_id)->count());
+    }
+
+    public function test_updating_part6_stimulus_from_test_detail_syncs_entire_question_set_and_clears_issue(): void
+    {
+        $this->seedSectionsAndBlueprints();
+        $admin = User::factory()->admin()->create();
+        $service = app(TestFormService::class);
+        $readingTest = $service->create([
+            'title' => 'Part 6 Stimulus Sync Test',
+            'exam_type' => TestForm::EXAM_TYPE_READING,
+        ]);
+
+        $part6Section = ExamSection::where('code', 'PART6')->firstOrFail();
+        $qSet = QuestionSet::create([
+            'title' => 'Questions 131-134',
+            'stimulus_text' => null,
+            'media_type' => 'READING_PASSAGE',
+        ]);
+
+        $qIds = [];
+        for ($i = 1; $i <= 4; $i++) {
+            $q = Question::create([
+                'section_id' => $part6Section->section_id,
+                'question_type_id' => 1,
+                'question_set_id' => $qSet->question_set_id,
+                'content' => "Blank {$i}",
+                'difficulty' => 'MEDIUM',
+                'status' => Question::STATUS_ACTIVE,
+                'created_at' => now(),
+            ]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'A', 'content' => 'Opt A', 'is_correct' => true]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'B', 'content' => 'Opt B', 'is_correct' => false]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'C', 'content' => 'Opt C', 'is_correct' => false]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'D', 'content' => 'Opt D', 'is_correct' => false]);
+            $qIds[] = $q->question_id;
+        }
+        $service->attachQuestions($readingTest, $qIds);
+
+        // Trước khi sửa: trang chi tiết chỉ hiển thị đúng 1 dòng lỗi chung cho cả cụm (không lặp lại 4 lần)
+        $detailBefore = $service->detail($readingTest->fresh());
+        $this->assertCount(1, $detailBefore['quality']['set_level_errors']);
+        $this->assertCount(0, $detailBefore['quality']['question_level_errors']);
+
+        $beforeShow = $this->actingAs($admin)->get(route('admin.tests.show', $readingTest->test_form_id));
+        $beforeShow->assertOk();
+        $beforeShow->assertSee('Cụm Part 6', false);
+        $beforeShow->assertSee('4 câu)</strong>: Đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
+        $beforeShow->assertSee('Sửa cụm câu hỏi', false);
+        $this->assertSame(1, substr_count($beforeShow->getContent(), 'Đang thiếu đoạn văn đọc hiểu (stimulus_text)'));
+
+        // Sửa câu đầu tiên trong cụm và bổ sung stimulus_text + image_file
+        Storage::fake('public');
+        $imgFile = UploadedFile::fake()->image('part6_passage.png', 400, 300);
+
+        $updateResp = $this->actingAs($admin)->put(route('admin.tests.questions.update', [
+            'id' => $readingTest->test_form_id,
+            'questionId' => $qIds[0],
+        ]), [
+            'content' => 'Blank 1 updated',
+            'difficulty' => 'MEDIUM',
+            'stimulus_text' => 'Updated full Part 6 passage for all 4 blanks.',
+            'image_file' => $imgFile,
+            'opt_a' => 'Opt A',
+            'opt_b' => 'Opt B',
+            'opt_c' => 'Opt C',
+            'opt_d' => 'Opt D',
+            'correct_option' => 'A',
+        ]);
+        $updateResp->assertRedirect(route('admin.tests.show', $readingTest->test_form_id));
+
+        $updatedSet = QuestionSet::findOrFail($qSet->question_set_id);
+        $this->assertSame('Updated full Part 6 passage for all 4 blanks.', $updatedSet->stimulus_text);
+        $this->assertStringStartsWith('storage/questions/images/', (string) $updatedSet->media_url);
+
+        // Sau khi sửa: cảnh báo thiếu stimulus_text biến mất hoàn toàn cho cả 4 câu
+        $afterShow = $this->actingAs($admin)->get(route('admin.tests.show', $readingTest->test_form_id));
+        $afterShow->assertOk();
+        $afterShow->assertDontSee('Đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
     }
 }

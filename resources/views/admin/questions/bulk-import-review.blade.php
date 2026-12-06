@@ -738,8 +738,12 @@
             var partCode = String(card.getAttribute('data-part') || 'PART5').toUpperCase();
             var productive = PRODUCTIVE_PARTS_JS.indexOf(partCode) !== -1;
             var content = question.querySelector('textarea[name$="[content]"]');
+            var stimElNav = card.querySelector('textarea[name$="[stimulus]"]');
+            var mediaElNav = card.querySelector('input[name$="[media_url]"]');
+            var hasPart6ContextNav = partCode === 'PART6'
+                && ((stimElNav && stimElNav.value.trim() !== '') || (mediaElNav && mediaElNav.value.trim() !== ''));
             var missingContent = content && content.value.trim() === ''
-                && !(partCode === 'PART6' && card.querySelector('textarea[name$="[stimulus]"]') && card.querySelector('textarea[name$="[stimulus]"]').value.trim() !== '')
+                && !hasPart6ContextNav
                 && partCode !== 'PART1'
                 && partCode !== 'PART2';
             var missingOption = false;
@@ -757,7 +761,12 @@
             var groupCount = card.querySelectorAll('.srev-q-box').length;
             var unusualGroup = (partCode === 'PART6' && groupCount !== 4)
                 || (partCode === 'PART7' && (groupCount < 2 || groupCount > 5));
-            var status = missingContent || missingOption || missingCorrect
+            var stimElNav = card.querySelector('textarea[name$="[stimulus]"]');
+            var mediaElNav = card.querySelector('input[name$="[media_url]"]');
+            var missingReadingStimulus = ['PART6', 'PART7'].indexOf(partCode) !== -1
+                && (!stimElNav || stimElNav.value.trim() === '')
+                && (!mediaElNav || mediaElNav.value.trim() === '');
+            var status = missingContent || missingOption || missingCorrect || missingReadingStimulus
                 ? 'error'
                 : ((missingExplanation || unusualGroup) ? 'warning' : 'complete');
 
@@ -1150,9 +1159,10 @@
                 setHasError = true;
                 dynamicSetErrs.push(partCode + ' chưa có Transcript để sinh Audio TTS.');
             }
-            if (['PART6', 'PART7'].indexOf(partCode) !== -1 && setStim === '' && setMedia === '') {
+            var missingReadingStimulus = ['PART6', 'PART7'].indexOf(partCode) !== -1 && setStim === '' && setMedia === '';
+            if (missingReadingStimulus) {
                 setHasError = true;
-                dynamicSetErrs.push(partCode + ' thiếu đoạn văn đọc hiểu.');
+                dynamicSetErrs.push(partCode + ' đang thiếu đoạn văn đọc hiểu (stimulus_text). Vui lòng nhập đoạn văn hoặc dán/tải ảnh bài đọc trước khi lưu.');
             }
 
             var qBoxesInCard = card.querySelectorAll('.srev-q-box');
@@ -1186,9 +1196,12 @@
                 var qHasError = false;
                 var qDynamicErrs = [];
 
-                if (qContent === '' && !(partCode === 'PART6' && setStim !== '') && partCode !== 'PART1' && partCode !== 'PART2') {
+                if (qContent === '' && !(partCode === 'PART6' && (setStim !== '' || setMedia !== '')) && partCode !== 'PART1' && partCode !== 'PART2') {
                     qHasError = true;
                     qDynamicErrs.push('Thiếu nội dung câu hỏi.');
+                }
+                if (missingReadingStimulus) {
+                    qHasError = true;
                 }
 
                 var optValues = [];
