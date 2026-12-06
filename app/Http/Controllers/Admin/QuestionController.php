@@ -61,20 +61,21 @@ class QuestionController extends Controller
 
         $questions = $query->paginate($perPage)->withQueryString();
 
-        // Thống kê chỉ số thực tế từ DB cho 4 thẻ KPI & banner chân trang
-        $totalDb = Question::count();
+        // Thống kê chỉ số thực tế từ DB (loại trừ câu đã lưu trữ ARCHIVED khỏi tổng ngân hàng đang hoạt động)
+        $nonArchivedBase = Question::query()->where('status', '!=', Question::STATUS_ARCHIVED);
+        $totalDb = (clone $nonArchivedBase)->count();
         $totalReportedDb = Question::where('status', 'REPORTED')->count();
         $totalPendingDb = Question::where('status', 'PENDING')->count();
-        $listeningCount = Question::query()
+        $listeningCount = (clone $nonArchivedBase)
             ->whereHas('section', fn ($q) => $q->whereIn('code', ['PART1', 'PART2', 'PART3', 'PART4']))
             ->count();
-        $readingCount = Question::query()
+        $readingCount = (clone $nonArchivedBase)
             ->whereHas('section', fn ($q) => $q->whereIn('code', ['PART5', 'PART6', 'PART7']))
             ->count();
-        $speakingCount = Question::query()
+        $speakingCount = (clone $nonArchivedBase)
             ->whereHas('section', fn ($q) => $q->where('code', 'like', 'SPK_%'))
             ->count();
-        $writingCount = Question::query()
+        $writingCount = (clone $nonArchivedBase)
             ->whereHas('section', fn ($q) => $q->where('code', 'like', 'WRITING_%'))
             ->count();
         $audioReadyCount = QuestionSet::query()
@@ -251,8 +252,10 @@ class QuestionController extends Controller
             $query->where('difficulty', $difficulty);
         }
 
-        // 5. Lọc theo trạng thái (nếu không lọc thì hiển thị toàn bộ câu hỏi)
-        if ($status !== 'all') {
+        // 5. Lọc theo trạng thái (mặc định 'all' ẩn các câu ARCHIVED để giữ danh sách gọn gàng)
+        if ($status === 'all') {
+            $query->where('status', '!=', Question::STATUS_ARCHIVED);
+        } else {
             $query->where('status', $status);
         }
 
@@ -684,30 +687,37 @@ class QuestionController extends Controller
      */
     public function toggleStatus(Request $request, Question $question): RedirectResponse
     {
-        $newStatus = $request->input('status', 'ACTIVE');
+        $wasArchived = strtoupper((string) $question->status) === Question::STATUS_ARCHIVED;
+        $newStatus = strtoupper((string) $request->input('status', 'ACTIVE'));
         $question->status = $newStatus;
         $question->save();
+
+        if ($wasArchived && $newStatus === Question::STATUS_ACTIVE) {
+            return redirect()->back()->with('success', "Đã khôi phục câu hỏi #Q-{$question->question_id} về trạng thái hoạt động (ACTIVE).");
+        }
 
         return redirect()->back()->with('success', "Đã chuyển trạng thái câu hỏi #Q-{$question->question_id} sang '{$question->status_label}'.");
     }
 
     /**
-     * Xóa câu hỏi khỏi ngân hàng.
+     * Xóa câu hỏi khỏi ngân hàng (chuyển sang ARCHIVED nếu đã có lịch sử làm bài).
      */
     public function destroy(Request $request, Question $question): RedirectResponse
     {
-        $qId = $question->question_id;
-        DB::transaction(function () use ($question) {
-            if (Schema::hasTable('test_form_question')) {
-                DB::table('test_form_question')->where('question_id', $question->question_id)->delete();
-            }
-            $question->options()->delete();
-            $question->delete();
-        });
+        $qId = (int) $question->question_id;
+        $result = $this->deleteOrArchiveQuestions([$qId]);
 
         $recentIds = session('recent_imported_question_ids', []);
         if (is_array($recentIds) && in_array($qId, $recentIds)) {
             session()->put('recent_imported_question_ids', array_values(array_diff($recentIds, [$qId])));
+        }
+
+        if ($result['archived'] > 0) {
+            $archivedMsg = "Câu hỏi #Q-{$qId} đã phát sinh lịch sử làm bài nên được chuyển sang trạng thái lưu trữ (ARCHIVED) thay vì xóa vĩnh viễn.";
+
+            return $request->boolean('redirect_back')
+                ? redirect()->back()->with('success', $archivedMsg)
+                : redirect()->route('admin.questions.index')->with('success', $archivedMsg);
         }
 
         if ($request->boolean('redirect_back')) {
@@ -764,8 +774,31 @@ class QuestionController extends Controller
         }
 
         if ($action === 'delete') {
+            $result = $this->deleteOrArchiveQuestions($ids);
+
+            $recentIds = session('recent_imported_question_ids', []);
+            if (is_array($recentIds) && ! empty($recentIds)) {
+                session()->put('recent_imported_question_ids', array_values(array_diff($recentIds, $ids)));
+            }
+
+            if ($result['deleted'] > 0 && $result['archived'] > 0) {
+                $message = "Đã xóa vĩnh viễn {$result['deleted']} câu hỏi và chuyển {$result['archived']} câu hỏi đã có lịch sử làm bài sang trạng thái lưu trữ (ARCHIVED).";
+            } elseif ($result['archived'] > 0) {
+                $message = "Đã chuyển {$result['archived']} câu hỏi sang trạng thái lưu trữ (ARCHIVED) vì đã phát sinh lịch sử làm bài.";
+            } else {
+                $message = "Đã xóa thành công {$result['deleted']} câu hỏi đã chọn.";
+            }
+
+            return redirect()->back(302, [], route('admin.questions.index'))
+                ->with('success', $message);
+        }
+
+        if ($action === 'force_delete_with_history') {
             DB::transaction(function () use ($ids): void {
                 foreach (array_chunk($ids, 500) as $chunk) {
+                    if (Schema::hasTable('attempt_response')) {
+                        DB::table('attempt_response')->whereIn('question_id', $chunk)->delete();
+                    }
                     if (Schema::hasTable('test_form_question')) {
                         DB::table('test_form_question')->whereIn('question_id', $chunk)->delete();
                     }
@@ -774,8 +807,13 @@ class QuestionController extends Controller
                 }
             });
 
+            $recentIds = session('recent_imported_question_ids', []);
+            if (is_array($recentIds) && ! empty($recentIds)) {
+                session()->put('recent_imported_question_ids', array_values(array_diff($recentIds, $ids)));
+            }
+
             return redirect()->back(302, [], route('admin.questions.index'))
-                ->with('success', 'Đã xóa thành công '.count($ids).' câu hỏi đã chọn.');
+                ->with('success', 'Đã xóa vĩnh viễn '.count($ids).' câu hỏi kèm toàn bộ lịch sử làm bài.');
         }
 
         if ($action === 'assign') {
@@ -830,6 +868,61 @@ class QuestionController extends Controller
         }
 
         return redirect()->back(302, [], route('admin.questions.index'));
+    }
+
+    /**
+     * Xóa cứng các câu chưa phát sinh lượt làm bài; chuyển sang ARCHIVED các câu đã có trong attempt_response.
+     *
+     * @param  list<int>  $ids
+     * @return array{deleted: int, archived: int}
+     */
+    private function deleteOrArchiveQuestions(array $ids): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if (empty($cleanIds)) {
+            return ['deleted' => 0, 'archived' => 0];
+        }
+
+        return DB::transaction(function () use ($cleanIds): array {
+            $lockedIds = [];
+            if (Schema::hasTable('attempt_response')) {
+                foreach (array_chunk($cleanIds, 500) as $chunk) {
+                    $found = DB::table('attempt_response')
+                        ->whereIn('question_id', $chunk)
+                        ->distinct()
+                        ->pluck('question_id')
+                        ->map(static fn ($id): int => (int) $id)
+                        ->all();
+                    array_push($lockedIds, ...$found);
+                }
+                $lockedIds = array_values(array_unique($lockedIds));
+            }
+
+            $deletableIds = array_values(array_diff($cleanIds, $lockedIds));
+            $archivedCount = 0;
+
+            if (! empty($lockedIds)) {
+                foreach (array_chunk($lockedIds, 500) as $chunk) {
+                    $archivedCount += Question::whereIn('question_id', $chunk)
+                        ->update(['status' => Question::STATUS_ARCHIVED]);
+                }
+            }
+
+            if (! empty($deletableIds)) {
+                foreach (array_chunk($deletableIds, 500) as $chunk) {
+                    if (Schema::hasTable('test_form_question')) {
+                        DB::table('test_form_question')->whereIn('question_id', $chunk)->delete();
+                    }
+                    AnswerOption::whereIn('question_id', $chunk)->delete();
+                    Question::whereIn('question_id', $chunk)->delete();
+                }
+            }
+
+            return [
+                'deleted' => count($deletableIds),
+                'archived' => $archivedCount,
+            ];
+        });
     }
 
     /**

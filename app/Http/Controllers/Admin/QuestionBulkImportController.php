@@ -987,6 +987,7 @@ class QuestionBulkImportController extends Controller
                         replaceMode: $targetAttachMode
                     );
                     $testFormService->syncPublishState($testForm);
+                    session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
                 }
             }
         });

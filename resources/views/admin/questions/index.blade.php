@@ -460,16 +460,26 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>Phê duyệt nhanh</span>
+                    <span>{{ ($filters['status'] ?? 'all') === 'ARCHIVED' ? 'Khôi phục (ACTIVE)' : 'Phê duyệt nhanh' }}</span>
                 </button>
 
-                <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('delete')">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                    <span>Xóa đã chọn</span>
-                </button>
+                @if (($filters['status'] ?? 'all') === 'ARCHIVED')
+                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('force_delete_with_history')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Xóa vĩnh viễn kèm lịch sử</span>
+                    </button>
+                @else
+                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('delete')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Xóa đã chọn</span>
+                    </button>
+                @endif
             </div>
         </div>
 
@@ -496,6 +506,7 @@
                                 $usage = $q->usage_stats;
                                 $isReported = strtoupper((string)$q->status) === 'REPORTED';
                                 $isPending = strtoupper((string)$q->status) === 'PENDING';
+                                $isArchived = strtoupper((string)$q->status) === 'ARCHIVED';
                                 $options = $q->options;
                                 $isConstructive = in_array($q->skill_key, ['speaking', 'writing'], true);
                                 $groupCount = $q->group_questions_count;
@@ -643,12 +654,12 @@
                                             </svg>
                                         </button>
 
-                                        @if ($isPending)
-                                            {{-- Nút duyệt nhanh (Check icon) --}}
+                                        @if ($isPending || $isArchived)
+                                            {{-- Nút duyệt nhanh / khôi phục (Check icon) --}}
                                             <button type="button"
                                                     class="action-icon-btn"
                                                     style="color: #059669;"
-                                                    title="Duyệt câu hỏi này"
+                                                    title="{{ $isArchived ? 'Khôi phục câu hỏi (ACTIVE)' : 'Duyệt câu hỏi này' }}"
                                                     data-url="{{ route('admin.questions.toggle-status', $q->question_id) }}"
                                                     onclick="submitSingleQuestionAction(this.dataset.url, 'PATCH', 'ACTIVE')">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -1309,8 +1320,16 @@
             return;
         }
 
-        var label = actionType === 'delete' ? 'XÓA' : 'PHÊ DUYỆT';
         var scopeText = isAllMatchingSelected ? ' (toàn bộ danh sách hiện tại)' : '';
+        if (actionType === 'force_delete_with_history') {
+            if (confirm('Cảnh báo: Thao tác này sẽ xóa vĩnh viễn cả lịch sử trả lời của học viên đối với các câu hỏi này (' + count + ' câu' + scopeText + ') và không thể hoàn tác!')) {
+                document.getElementById('bulk-action-type').value = actionType;
+                document.getElementById('bulk-action-form').submit();
+            }
+            return;
+        }
+
+        var label = actionType === 'delete' ? 'XÓA' : 'PHÊ DUYỆT / KHÔI PHỤC';
         if (confirm('Bạn có chắc chắn muốn ' + label + ' ' + count + ' câu hỏi đã chọn' + scopeText + '?')) {
             document.getElementById('bulk-action-type').value = actionType;
             document.getElementById('bulk-action-form').submit();
