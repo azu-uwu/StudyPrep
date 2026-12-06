@@ -85,9 +85,12 @@ class TestController extends Controller
             ->limit(500)
             ->get();
 
+        $tz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
         $lastSavedAt = session(
             'test_saved_at_'.$testForm->test_form_id,
-            $testForm->created_at ? $testForm->created_at->format('H:i') : now()->format('H:i')
+            $testForm->created_at
+                ? $testForm->created_at->copy()->timezone($tz)->format('H:i')
+                : now($tz)->format('H:i')
         );
 
         return view('admin.tests.show', [
@@ -191,7 +194,8 @@ class TestController extends Controller
         $testForm = TestForm::query()->findOrFail($id);
         $actionType = (string) $request->input('action_type', 'save');
         $partName = $request->input('part_name');
-        $savedTime = now()->format('H:i');
+        $tz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
+        $savedTime = now($tz)->format('H:i');
 
         if ($actionType === 'unpublish') {
             if (Schema::hasColumn('test_form', 'is_published')) {

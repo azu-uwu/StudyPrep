@@ -380,7 +380,8 @@ class TestControllerTest extends TestCase
         $saveResp = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
             'action_type' => 'approve',
         ]);
-        $saveResp->assertRedirect(route('admin.tests.index'));
+        $saveResp->assertRedirect(route('admin.tests.show', $testForm->test_form_id));
+        $saveResp->assertSessionHas('error');
 
         $detachResp = $this->actingAs($admin)->delete(route('admin.tests.questions.detach', [
             'id' => $testForm->test_form_id,
