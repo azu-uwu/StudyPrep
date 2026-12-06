@@ -20,7 +20,7 @@ Phân hệ Quản trị hệ thống cho phép quản trị viên giám sát v�
    - Áp dụng cơ chế tự bảo vệ: ngăn quản trị viên tự hạ quyền, tự khóa, tự xóa tài khoản đang đăng nhập hoặc xóa tài khoản quản trị cuối cùng.
 
 3. **Quản lý ngân hàng câu hỏi:**
-   - Thêm, sửa, xóa câu hỏi đơn và nhóm câu hỏi dùng chung ngữ liệu theo 4 kỹ năng TOEIC (15 phần thi chuẩn ETS), kèm hình ảnh, âm thanh, đoạn văn, lời thoại và giải thích; tự động đánh giá độ khó nếu chưa chỉ định.
+   - Thêm, sửa, xóa câu hỏi đơn và nhóm câu hỏi dùng chung ngữ liệu theo 4 kỹ năng TOEIC (15 phần thi chuẩn ETS), kèm hình ảnh (hỗ trợ tải lên/cập nhật ảnh trực tiếp trong hộp thoại chỉnh sửa, kể cả câu Part 1 không cần nhập nội dung chữ), âm thanh, đoạn văn, lời thoại và giải thích; tự động đánh giá độ khó nếu chưa chỉ định.
    - Tìm kiếm theo mã câu hỏi, nội dung, giải thích và lời thoại; lọc theo 5 tiêu chí: kỹ năng, phần thi, độ khó, trạng thái và bộ đề thi.
    - Xem trước câu hỏi theo giao diện phòng thi; thao tác hàng loạt (phê duyệt, xóa lô, gắn vào đề thi, sinh âm thanh MP3 tự động từ văn bản) và xuất dữ liệu ra tệp CSV.
 
@@ -37,8 +37,8 @@ Phân hệ Quản trị hệ thống cho phép quản trị viên giám sát v�
 
 6. **Nhập câu hỏi hàng loạt:**
    - Tải lên tệp đề thi định dạng Word, Excel, CSV hoặc PDF, kèm tùy chọn tệp đáp án/lời giải rời hoặc tệp nén chứa hình ảnh, âm thanh.
-   - Tự động phân luồng theo định dạng tệp để bóc tách phần thi, câu đơn, cụm câu hỏi, hình ảnh, bảng biểu, lời thoại và ghép nối đáp án sang vùng đệm.
-   - Cung cấp màn hình đối chiếu 2 cột cho phép lọc câu lỗi, chỉnh sửa nội dung, dán ảnh bảng biểu từ bộ nhớ tạm và nghe thử âm thanh trước khi lưu đồng bộ vào cơ sở dữ liệu.
+   - Tự động phân luồng theo định dạng tệp để bóc tách phần thi, câu đơn, cụm câu hỏi, hình ảnh (bao gồm tự động lọc trang bìa/hướng dẫn và cắt tranh Part 1 từ PDF), bảng biểu, lời thoại và ghép nối đáp án sang vùng đệm (hỗ trợ nhận diện bổ sung từ PDF ảnh quét).
+   - Cung cấp màn hình đối chiếu 2 cột kèm bản đồ điều hướng câu hỏi, cho phép lọc câu lỗi, xem trước theo giao diện phòng thi, chỉnh sửa nội dung, dán ảnh trực tiếp từ bộ nhớ tạm (`Ctrl+V`), nghe thử lời thoại bằng Web Speech API (2 giọng Nam/Nữ) và chọn chế độ gắn/thay thế câu hỏi vào đề thi đích trước khi lưu đồng bộ vào cơ sở dữ liệu.
 
 ---
 
@@ -332,7 +332,6 @@ flowchart LR
     Admin --> B5
     Admin --> B6
     B5 -.-> TTS
-    B6 -.-> TTS
 ```
 
 **Bảng 2.5: Đặc tả ca sử dụng Nhập câu hỏi hàng loạt**
@@ -340,11 +339,11 @@ flowchart LR
 | Thành phần | Nội dung đặc tả |
 | :--- | :--- |
 | **Tên ca sử dụng** | Nhập câu hỏi hàng loạt |
-| **Tác nhân chính / phụ** | Tác nhân chính: Quản trị viên. Tác nhân phụ: Dịch vụ chuyển văn bản thành giọng nói. |
-| **Mô tả tóm tắt** | Cho phép quản trị viên tải lên tệp đề thi (Word, Excel, CSV, PDF) kèm tệp đáp án rời, bóc tách sang vùng đệm, đối chiếu chỉnh sửa trên giao diện 2 cột và lưu nguyên tử vào cơ sở dữ liệu. |
+| **Tác nhân chính / phụ** | Tác nhân chính: Quản trị viên. Tác nhân phụ: Dịch vụ chuyển văn bản thành giọng nói (Web Speech API trên trình duyệt). |
+| **Mô tả tóm tắt** | Cho phép quản trị viên tải lên tệp đề thi (Word, Excel, CSV, PDF) kèm tệp đáp án rời, bóc tách sang vùng đệm, đối chiếu chỉnh sửa trên giao diện 2 cột và lưu nguyên tử vào cơ sở dữ liệu (hoặc gắn/thay thế vào đề thi đích). |
 | **Điều kiện tiên quyết** | Quản trị viên đã đăng nhập; tệp đề thi đúng định dạng hỗ trợ và dung lượng tối đa 30 MB. |
-| **Luồng sự kiện chính** | 1. Quản trị viên mở màn hình Nhập câu hỏi hàng loạt.<br>2. Quản trị viên chọn tệp đề thi chính, tùy chọn tệp đáp án hoặc tệp nén media, cấu hình phạm vi nhận diện, đề thi đích và trạng thái.<br>3. Hệ thống tự động bóc tách dữ liệu, hợp nhất đáp án và chuyển sang màn hình Đối chiếu & Kiểm duyệt 2 cột.<br>4. Quản trị viên lọc câu lỗi, sửa nội dung/đáp án, dán ảnh bảng biểu và nghe thử âm thanh.<br>5. Quản trị viên nhấn Duyệt & Lưu; hệ thống kiểm định chặt chẽ, chuyển ảnh chính thức, sinh âm thanh MP3 (nếu chọn) và ghi đồng bộ vào cơ sở dữ liệu. |
-| **Luồng sự kiện thay thế / ngoại lệ** | - Tệp PDF ảnh quét không có lớp văn bản hoặc tệp rỗng: hệ thống báo lỗi và gợi ý chuyển sang Word/Excel hoặc đính kèm tệp đáp án.<br>- Phiên đối chiếu hết hạn: hệ thống điều hướng về trang tải tệp.<br>- Dữ liệu còn cụm câu thiếu sĩ số, trùng lặp hoặc thiếu đáp án bắt buộc: hệ thống chặn lưu và liệt kê lỗi cần sửa. |
+| **Luồng sự kiện chính** | 1. Quản trị viên mở màn hình Nhập câu hỏi hàng loạt.<br>2. Quản trị viên chọn tệp đề thi chính, tùy chọn tệp đáp án hoặc tệp nén media, cấu hình phạm vi nhận diện, đề thi đích và trạng thái.<br>3. Hệ thống tự động bóc tách dữ liệu, hợp nhất đáp án và chuyển sang màn hình Đối chiếu & Kiểm duyệt 2 cột.<br>4. Quản trị viên lọc câu lỗi hoặc nhảy nhanh qua bản đồ câu hỏi, sửa nội dung/đáp án, xem trước giao diện phòng thi, dán ảnh (`Ctrl+V`), nghe thử lời thoại 2 giọng Nam/Nữ và chọn chế độ gắn vào đề thi đích (thay câu cũ cùng Part, thay toàn bộ đề hoặc chỉ gắn thêm).<br>5. Quản trị viên nhấn Duyệt & Lưu; hệ thống kiểm định chặt chẽ, chuyển ảnh chính thức và ghi đồng bộ vào cơ sở dữ liệu (cùng bảng liên kết đề thi đích nếu có). |
+| **Luồng sự kiện thay thế / ngoại lệ** | - Tệp PDF ảnh quét không có lớp văn bản hoặc tệp rỗng: hệ thống hỗ trợ nhận diện bổ sung hoặc báo lỗi và gợi ý chuyển sang Word/Excel hoặc đính kèm tệp đáp án.<br>- Phiên đối chiếu hết hạn: hệ thống điều hướng về trang tải tệp.<br>- Dữ liệu còn cụm câu thiếu sĩ số, trùng lặp hoặc thiếu đáp án bắt buộc: hệ thống chặn lưu và liệt kê lỗi cần sửa.<br>- Đề thi đích đã đủ chỉ tiêu câu hỏi ở chế độ *Chỉ gắn thêm*: hệ thống bỏ qua các câu vượt chỉ tiêu và thông báo rõ số lượng đã gắn/bỏ qua. |
 | **Hậu điều kiện** | Câu hỏi, ngữ liệu và tài nguyên media được lưu nguyên tử vào ngân hàng đề (và gắn vào đề thi đích nếu có); dữ liệu tạm được dọn dẹp. |
 
 ---
@@ -396,7 +395,7 @@ Các màn hình quản trị đều sử dụng chung khung bố cục gồm tha
   - **Thanh tiêu đề:** Nút *Thêm câu hỏi mới* và menu *Thao tác khác* (Import hàng loạt, Tạo nhóm câu hỏi, Tải Word mẫu, Xuất Excel/CSV); hiển thị thêm biểu ngữ ngữ cảnh khi đang chọn câu gắn vào đề thi.
   - **Dãy 4 thẻ KPI:** Tổng số câu hỏi, TOEIC Listening & Reading, TOEIC Speaking & Writing, và Cần kiểm duyệt & Báo lỗi.
   - **Khung tìm kiếm và 5 bộ lọc:** Tìm kiếm theo mã, nội dung, giải thích, lời thoại; lọc theo kỹ năng, phần thi, độ khó, trạng thái và bộ đề thi.
-  - **Thanh thao tác hàng loạt và bảng dữ liệu:** Hỗ trợ duyệt nhanh, xóa lô, gắn vào đề thi hoặc sinh âm thanh MP3 theo lô; mỗi dòng có nút xem trước phòng thi, sửa, duyệt, sinh âm thanh đơn lẻ và xóa.
+  - **Thanh thao tác hàng loạt và bảng dữ liệu:** Hỗ trợ duyệt nhanh, xóa lô, gắn vào đề thi hoặc sinh âm thanh MP3 theo lô; mỗi dòng có nút xem trước phòng thi, sửa (hỗ trợ tải lên/thay đổi trực tiếp ảnh minh họa), duyệt, sinh âm thanh đơn lẻ và xóa.
 
 ```text
 [CHÈN ẢNH CHỤP MÀN HÌNH: Giao diện Quản lý ngân hàng câu hỏi tại /admin/questions]
@@ -458,8 +457,8 @@ Các màn hình quản trị đều sử dụng chung khung bố cục gồm tha
     - Thanh tiêu đề có nút *Tải file mẫu* theo từng kỹ năng và nút quay lại danh sách.
     - Bố cục 2 cột: cột trái gồm 2 vùng kéo thả (*Tệp đề thi chính* và *Tệp Đáp án & Lời giải*); cột phải gồm tùy chọn phạm vi nhận diện, đề thi đích, trạng thái xuất bản và nút phân tích.
   - **Màn hình đối chiếu kiểm duyệt (`/admin/questions/import/review/{batchId}`):**
-    - Thanh điều khiển cố định hiển thị tên tệp, chỉ số thống kê (tổng câu, hợp lệ, lỗi, ảnh, lời thoại), nút lọc nhanh (tất cả, chỉ câu lỗi, theo phần thi), nút tải XML, nút *Duyệt & Lưu vào Ngân hàng đề*, tùy chọn sinh âm thanh MP3 và thanh đối soát chỉ tiêu ETS.
-    - Khung đối chiếu 2 cột cho từng cụm câu hỏi: cột trái (40%) hiển thị ngữ liệu gốc; cột phải (60%) cho phép sửa mã phần thi, đoạn văn, ảnh minh họa (hỗ trợ dán ảnh từ bộ nhớ tạm), lời thoại (có nút nghe thử), câu hỏi, 4 phương án A/B/C/D, đáp án đúng và giải thích. Các câu lỗi được đánh dấu viền đỏ nổi bật.
+    - Thanh điều khiển cố định hiển thị tên tệp, chỉ số thống kê (tổng câu, hợp lệ, lỗi, ảnh, lời thoại), nút lọc nhanh (tất cả, chỉ câu lỗi, mở rộng tất cả, theo phần thi), nút tải gói dữ liệu XML, nút *Duyệt & Lưu vào Ngân hàng đề*, tùy chọn trạng thái xuất bản, đề thi đích kèm chế độ gắn đề (*Thay câu cũ cùng Part*, *Thay toàn bộ câu của đề*, *Chỉ gắn thêm vào chỗ trống*) và thanh đối soát chỉ tiêu ETS.
+    - Bố cục chính gồm khung đối chiếu 2 cột cho từng cụm câu hỏi và **bản đồ điều hướng câu hỏi** bên phải (tô màu trạng thái hợp lệ/lỗi để nhảy nhanh tới từng câu): cột trái (40%) hiển thị ngữ liệu gốc; cột phải (60%) cho phép sửa mã phần thi, đoạn văn, ảnh minh họa (hỗ trợ dán ảnh từ bộ nhớ tạm `Ctrl+V` và tự động tải lên vùng đệm), lời thoại (có nút nghe thử bằng Web Speech API 2 giọng Nam/Nữ), câu hỏi, 4 phương án A/B/C/D, đáp án đúng, giải thích và nút *Xem trước* theo giao diện phòng thi. Các câu lỗi được đánh dấu viền đỏ nổi bật.
 
 ```text
 [CHÈN ẢNH CHỤP MÀN HÌNH: Giao diện Tải lên tệp Nhập câu hỏi hàng loạt tại /admin/questions/bulk-import]
