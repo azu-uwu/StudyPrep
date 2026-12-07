@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Question;
+use App\Models\QuestionSet;
 use App\Models\ScoreResult;
 use App\Models\TestAttempt;
 use App\Models\TestForm;
@@ -667,7 +668,7 @@ class MockTestController extends Controller
             $audioUrl = $q->questionSet?->resolved_audio_url ?? ($q->audio_url ?? null ? asset(ltrim($q->audio_url, '/')) : null);
 
             $setTitle = trim((string) ($q->questionSet?->title ?? ''));
-            $stimulusText = $q->questionSet?->stimulus_text ?? null;
+            $stimulusText = QuestionSet::resolveHtmlMediaUrls($q->questionSet?->stimulus_text);
             $rawTranscript = trim((string) ($q->questionSet?->transcript ?? ''));
             $transcript = $rawTranscript !== '' ? $rawTranscript : null;
 
@@ -1490,7 +1491,7 @@ class MockTestController extends Controller
                     'part_title' => $spec['title'],
                     'ets_max' => $spec['ets_max'],
                     'prompt' => trim((string) ($q->content ?? '')),
-                    'stimulus_text' => trim((string) ($q->questionSet?->stimulus_text ?? '')),
+                    'stimulus_text' => trim((string) (QuestionSet::resolveHtmlMediaUrls($q->questionSet?->stimulus_text) ?? '')),
                     'image_url' => $q->questionSet?->resolved_media_url,
                     'audio_url' => $resp->media_url,
                     'status' => $status,
@@ -1539,7 +1540,7 @@ class MockTestController extends Controller
                     'part_title' => $spec['title'],
                     'ets_max' => $spec['ets_max'],
                     'prompt' => trim((string) ($q->content ?? '')),
-                    'stimulus_text' => trim((string) ($q->questionSet?->stimulus_text ?? '')),
+                    'stimulus_text' => trim((string) (QuestionSet::resolveHtmlMediaUrls($q->questionSet?->stimulus_text) ?? '')),
                     'image_url' => $q->questionSet?->resolved_media_url,
                     'text_response' => trim((string) ($resp->text_response ?? '')),
                     'status' => $status,

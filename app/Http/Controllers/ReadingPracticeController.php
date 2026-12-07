@@ -1124,6 +1124,7 @@ class ReadingPracticeController extends Controller
                 $passageHtml = nl2br(e($rawPassage));
             } else {
                 $passageHtml = strip_tags($rawPassage, '<p><br><br/><b><strong><i><em><u><span><ul><ol><li><table><thead><tbody><tr><th><td><h1><h2><h3><h4><h5><h6><div><hr><img>');
+                $passageHtml = QuestionSet::resolveHtmlMediaUrls($passageHtml);
             }
         }
 
