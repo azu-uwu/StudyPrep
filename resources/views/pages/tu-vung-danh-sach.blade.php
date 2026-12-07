@@ -1,4 +1,18 @@
-<x-layouts.app active="tu-vung" :title="'StudyPrep - ' . ($topic['name'] ?? 'Danh sách từ vựng')">
+@php
+    $isLearnedMode = $isLearnedMode ?? false;
+    $initialTab = in_array($initialTab ?? 'all', ['all', 'mastered', 'review'], true) ? ($initialTab ?? 'all') : 'all';
+    $learnedStats = $learnedStats ?? [
+        'learned' => count($vocabularies ?? []),
+        'mastered' => $filterCounts['mastered'] ?? 0,
+        'forgotten' => $filterCounts['review'] ?? 0,
+        'mastery_score' => $topic['progress']['mastery_score'] ?? 0.0,
+        'completed_pct' => $topic['progress']['completed_pct'] ?? 0,
+        'accuracy_pct' => $topic['progress']['accuracy_pct'] ?? 0,
+    ];
+    $pageTitle = $isLearnedMode ? 'Từ vựng đã học' : ($topic['name'] ?? 'Danh sách từ vựng');
+@endphp
+
+<x-layouts.app active="tu-vung" :title="'StudyPrep - ' . $pageTitle">
 
 @push('styles')
     {{-- Kế thừa CSS chuẩn từ Luyện tập và Danh sách từ vựng --}}
@@ -16,14 +30,14 @@
                 <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
         </a>
-        <h1 class="tv-list-title">Danh sách từ vựng</h1>
+        <h1 class="tv-list-title">{{ $isLearnedMode ? 'Từ vựng đã học' : 'Danh sách từ vựng' }}</h1>
     </div>
 
     @if($topic)
         @php
             $currentTopicId = $topic['topic_id'] ?? $topicId ?? null;
             $isPersonalTopic = false;
-            if (auth()->check() && !empty($currentTopicId)) {
+            if (! $isLearnedMode && auth()->check() && !empty($currentTopicId)) {
                 $topicModel = \App\Models\Topic::find((int) $currentTopicId);
                 $isPersonalTopic = ($topicModel !== null && $topicModel->user_id !== null && (int) $topicModel->user_id === (int) auth()->id());
             }
@@ -60,7 +74,12 @@
             {{-- Thông tin tên chủ đề, số lượng từ và các mức CEFR --}}
             <div class="tv-topic-info-body">
                 <h2 class="tv-topic-name">{{ $topic['name'] }}</h2>
-                <p class="tv-topic-vocab-count">{{ $topic['total_vocabularies'] ?? count($vocabularies) }} từ vựng</p>
+                @if($isLearnedMode && !empty($topic['description']))
+                    <p class="tv-topic-desc">{{ $topic['description'] }}</p>
+                @endif
+                <p class="tv-topic-vocab-count">
+                    {{ $topic['total_vocabularies'] ?? count($vocabularies) }} {{ $isLearnedMode ? 'từ đã học' : 'từ vựng' }}
+                </p>
 
                 {{-- Badges CEFR Level: A1, A2, B1, B2, C1, C2 --}}
                 @if(!empty($topic['cefr_levels']))
@@ -134,6 +153,23 @@
             <h3 class="tv-section-label" id="tvProgressHeading">Tiến độ</h3>
 
             <div class="tv-progress-card">
+                @if($isLearnedMode)
+                    <div class="tv-learned-stats-row">
+                        <div class="tv-learned-stat-chip">
+                            <span class="tv-learned-stat-label">Tổng từ đã học</span>
+                            <span class="tv-learned-stat-val tv-learned-stat-val--primary" id="learnedStatTotal">{{ $learnedStats['learned'] }}</span>
+                        </div>
+                        <div class="tv-learned-stat-chip">
+                            <span class="tv-learned-stat-label">Nắm vững</span>
+                            <span class="tv-learned-stat-val tv-learned-stat-val--green" id="learnedStatMastered">{{ $learnedStats['mastered'] }}</span>
+                        </div>
+                        <div class="tv-learned-stat-chip">
+                            <span class="tv-learned-stat-label">Dễ quên</span>
+                            <span class="tv-learned-stat-val tv-learned-stat-val--red" id="learnedStatForgotten">{{ $learnedStats['forgotten'] }}</span>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="tv-progress-rows">
                     {{-- Hàng 1: Hoàn thành --}}
                     @php
@@ -162,82 +198,43 @@
                         </div>
                     </div>
 
-                    {{-- Hàng 3: Tỉ lệ đúng --}}
+                    {{-- Hàng 3: Tỉ lệ đúng / nắm vững --}}
                     <div class="tv-progress-row">
-                        <span class="tv-prow-label">Tỉ lệ đúng</span>
+                        <span class="tv-prow-label">{{ $isLearnedMode ? 'Tỉ lệ nắm vững' : 'Tỉ lệ đúng' }}</span>
                         <div class="tv-accuracy-wrap">
                             <span class="tv-prow-value">{{ $accuracyPct }}%</span>
                         </div>
                     </div>
                 </div>
 
-                {{-- Nút hành động: "HỌC TỪ MỚI" & "THÊM TỪ VỰNG" (chỉ hiển thị cho chủ đề cá nhân do chính mình tạo) --}}
+                {{-- Nút hành động: "ÔN LẠI TỪ VỰNG" (chế độ đã học) hoặc "HỌC TỪ MỚI" (theo chủ đề) --}}
                 <div class="tv-progress-cta-wrap">
-                    @if($isPersonalTopic)
-                        <x-button variant="neutral" size="medium" id="btnAddVocabulary" class="tv-btn-add-vocab" data-sp-modal-open="modalCreateVocabulary">
-                            + THÊM TỪ VỰNG
+                    @if($isLearnedMode)
+                        @if(count($vocabularies) > 0)
+                            <x-button variant="primary" size="medium" id="btnReviewLearned" class="tv-btn-learn" href="{{ route('tu-vung.learned.chon-tu') }}">
+                                → ÔN LẠI TỪ VỰNG
+                            </x-button>
+                        @else
+                            <x-button variant="primary" size="medium" id="btnReviewLearned" class="tv-btn-learn" :disabled="true">
+                                → ÔN LẠI TỪ VỰNG
+                            </x-button>
+                        @endif
+                    @else
+                        @if($isPersonalTopic)
+                            <x-button variant="neutral" size="medium" id="btnAddVocabulary" class="tv-btn-add-vocab" data-sp-modal-open="modalCreateVocabulary">
+                                + THÊM TỪ VỰNG
+                            </x-button>
+                        @endif
+                        <x-button variant="primary" size="medium" id="btnLearnNew" class="tv-btn-learn" href="{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}" data-require-auth>
+                            → HỌC TỪ MỚI
                         </x-button>
                     @endif
-                    <x-button variant="primary" size="medium" id="btnLearnNew" class="tv-btn-learn" href="{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}" data-require-auth>
-                        → HỌC TỪ MỚI
-                    </x-button>
                 </div>
             </div>
         </section>
 
-        {{-- ===== 4. BỘ LỌC TỪ VỰNG (TẤT CẢ | NẮM VỮNG | DỄ QUÊN | BỎ QUA) ===== --}}
-        <div class="tv-filter-nav-wrap">
-            <div class="tv-filter-tabs" role="tablist">
-                {{-- Tab 1: Tất cả --}}
-                <button type="button"
-                        class="tv-filter-tab-btn is-active"
-                        role="tab"
-                        aria-selected="true"
-                        data-filter="all"
-                        onclick="setFilterTab('all', this)">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="8" y1="6" x2="21" y2="6"></line>
-                        <line x1="8" y1="12" x2="21" y2="12"></line>
-                        <line x1="8" y1="18" x2="21" y2="18"></line>
-                        <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                        <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                        <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                    </svg>
-                    <span>Tất cả</span>
-                    <span class="tv-tab-count-badge" id="count-all">{{ $filterCounts['all'] ?? count($vocabularies) }}</span>
-                </button>
-
-                {{-- Tab 2: Nắm vững --}}
-                <button type="button"
-                        class="tv-filter-tab-btn"
-                        role="tab"
-                        aria-selected="false"
-                        data-filter="mastered"
-                        onclick="setFilterTab('mastered', this)">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>Nắm vững</span>
-                    <span class="tv-tab-count-badge" id="count-mastered">{{ $filterCounts['mastered'] ?? 0 }}</span>
-                </button>
-
-                {{-- Tab 3: Dễ quên --}}
-                <button type="button"
-                        class="tv-filter-tab-btn"
-                        role="tab"
-                        aria-selected="false"
-                        data-filter="review"
-                        onclick="setFilterTab('review', this)">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                        <line x1="12" y1="9" x2="12" y2="13"></line>
-                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                    </svg>
-                    <span>Dễ quên</span>
-                    <span class="tv-tab-count-badge" id="count-review">{{ $filterCounts['review'] ?? 0 }}</span>
-                </button>
-            </div>
-        </div>
+        {{-- ===== 4. BỘ LỌC TỪ VỰNG (TẤT CẢ | NẮM VỮNG | DỄ QUÊN) ===== --}}
+        <x-vocabulary-filter-tabs :filter-counts="$filterCounts ?? []" :initial-tab="$initialTab" :total-count="count($vocabularies)" />
 
         {{-- ===== 5. THANH SẮP XẾP & VIEW MODE ===== --}}
         <div class="tv-toolbar-row">
@@ -255,33 +252,26 @@
                     <button type="button" class="tv-sort-item is-selected" onclick="applySort('default', 'Mặc định')">Mặc định</button>
                     <button type="button" class="tv-sort-item" onclick="applySort('az', 'Từ A → Z')">Từ A → Z</button>
                     <button type="button" class="tv-sort-item" onclick="applySort('za', 'Từ Z → A')">Từ Z → A</button>
-                    <button type="button" class="tv-sort-item" onclick="applySort('level', 'Theo độ khó CEFR')">Theo độ khó CEFR</button>
                 </div>
             </div>
 
-            {{-- Chế độ xem (List icon) --}}
-            <button type="button" class="tv-view-mode-btn" title="Chế độ xem danh sách" aria-label="Xem danh sách">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="8" y1="6" x2="21" y2="6"></line>
-                    <line x1="8" y1="12" x2="21" y2="12"></line>
-                    <line x1="8" y1="18" x2="21" y2="18"></line>
-                    <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                    <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                    <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                </svg>
-            </button>
         </div>
 
         {{-- ===== 6. DANH SÁCH VOCABULARY CARDS ===== --}}
         @if(count($vocabularies) > 0)
-            <div class="tv-vocab-list" id="tvVocabList">
+            @php
+                $initialVisibleCount = $initialTab === 'all'
+                    ? count($vocabularies)
+                    : ($filterCounts[$initialTab] ?? 0);
+            @endphp
+            <div class="tv-vocab-list" id="tvVocabList" @if($initialVisibleCount === 0) style="display: none;" @endif>
                 @foreach($vocabularies as $vocab)
-                    <x-vocabulary-card :vocab="$vocab" :is-personal-topic="$isPersonalTopic" />
+                    <x-vocabulary-card :vocab="$vocab" :is-personal-topic="$isPersonalTopic" :show-topic-tag="$isLearnedMode" :order-index="$loop->index" :hidden-by-filter="$initialTab !== 'all' && ($vocab['status'] ?? 'new') !== $initialTab" />
                 @endforeach
             </div>
 
             {{-- Trạng thái rỗng khi filter không tìm thấy kết quả --}}
-            <div class="tv-empty-filter-state" id="emptyFilterState" style="display: none;">
+            <div class="tv-empty-filter-state" id="emptyFilterState" style="display: {{ $initialVisibleCount === 0 ? 'flex' : 'none' }};">
                 <div class="tv-empty-filter-icon">
                     <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                         <circle cx="11" cy="11" r="8"></circle>
@@ -303,8 +293,8 @@
                         <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
                     </svg>
                 </div>
-                <h4 class="tv-empty-filter-title">Chủ đề này chưa có từ vựng.</h4>
-                <p class="tv-empty-filter-desc">Nội dung từ vựng đang được biên soạn và sẽ sớm có mặt.</p>
+                <h4 class="tv-empty-filter-title">{{ $isLearnedMode ? 'Bạn chưa có từ vựng nào đã học.' : 'Chủ đề này chưa có từ vựng.' }}</h4>
+                <p class="tv-empty-filter-desc">{{ $isLearnedMode ? 'Hãy chọn một chủ đề và luyện tập Flashcard để bắt đầu tích lũy từ vựng.' : 'Nội dung từ vựng đang được biên soạn và sẽ sớm có mặt.' }}</p>
                 <x-button variant="primary" size="medium" href="{{ route('tu-vung') }}">
                     Quay lại danh mục Từ vựng
                 </x-button>
@@ -343,7 +333,7 @@
         </button>
 
         <form id="formCreateVocabulary" onsubmit="return false;" novalidate>
-            {{-- Hàng 1: Từ tiếng Anh (bắt buộc) & Phiên âm (không bắt buộc) --}}
+            {{-- Hàng 1: Từ tiếng Anh (bắt buộc) & Phiên âm (tự động tạo IPA / sửa thủ công) --}}
             <div class="tv-form-grid-2col">
                 <x-input
                     id="vocabWordInput"
@@ -356,15 +346,57 @@
                     autocomplete="off"
                 />
 
-                <x-input
-                    id="vocabPronunciationInput"
-                    name="pronunciation"
-                    label="Phiên âm"
-                    placeholder="Ví dụ: /kəˈlæb.ə.reɪt/"
-                    maxlength="150"
-                    size="md"
-                    autocomplete="off"
-                />
+                <div class="sp-field" id="wrap-vocabPronunciationInput">
+                    <div class="tv-ipa-label-row">
+                        <label class="sp-label" for="vocabPronunciationInput">
+                            <span>Phiên âm</span>
+                        </label>
+                        <button type="button"
+                                id="btnRegenerateIpa"
+                                class="tv-ipa-regenerate-btn"
+                                title="Tạo lại phiên âm IPA từ từ tiếng Anh">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="23 4 23 10 17 10"></polyline>
+                                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                            </svg>
+                            <span>Tạo lại phiên âm</span>
+                        </button>
+                    </div>
+                    <div class="sp-control sp-control--md" id="vocabPronunciationControl">
+                        <input id="vocabPronunciationInput"
+                               name="pronunciation"
+                               type="text"
+                               value=""
+                               placeholder="Ví dụ: /kəˈlæb.ə.reɪt/"
+                               maxlength="150"
+                               aria-describedby="vocabPronunciationInput-desc"
+                               class="sp-input"
+                               data-sp-field
+                               autocomplete="off">
+                        <span class="tv-ipa-spinner" id="ipaLoadingSpinner" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                                <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+                            </svg>
+                        </span>
+                    </div>
+                    <span id="vocabPronunciationInput-desc" class="sp-caption" hidden></span>
+                    <div id="ipaLookupStatus" class="tv-ipa-status" role="status" aria-live="polite" hidden></div>
+
+                    <div id="ipaVariantsWrap" class="tv-ipa-variants" hidden>
+                        <div class="tv-ipa-variants-title">Chọn biến thể phát âm:</div>
+                        <div id="ipaVariantsList" class="tv-ipa-variants-list"></div>
+                    </div>
+
+                    <div id="ipaPhrasePartsWrap" class="tv-ipa-phrase-parts" hidden></div>
+
+                    <div id="ipaConfirmOverwriteBox" class="tv-ipa-confirm-box" hidden>
+                        <div id="ipaConfirmOverwriteText" class="tv-ipa-confirm-text"></div>
+                        <div class="tv-ipa-confirm-actions">
+                            <button type="button" id="btnApplyIpaOverwrite" class="tv-ipa-confirm-btn tv-ipa-confirm-btn--apply">Thay thế</button>
+                            <button type="button" id="btnKeepExistingIpa" class="tv-ipa-confirm-btn tv-ipa-confirm-btn--keep">Giữ nguyên</button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             {{-- Hàng 2: Nghĩa tiếng Việt (bắt buộc) & Loại từ (không bắt buộc) --}}
@@ -608,10 +640,22 @@
     <span id="tvToastMessage">Thông báo</span>
 </div>
 
+@if($topic && ! $isPersonalTopic)
+    <x-save-vocab-to-topic-modal />
+@endif
+
 @push('scripts')
 <script>
+    const isLearnedMode = @json($isLearnedMode);
     // 1. Quản lý trạng thái tab lọc (Tất cả / Nắm vững / Dễ quên / Bỏ qua)
-    let currentFilter = 'all';
+    let currentFilter = @json($initialTab);
+
+    document.addEventListener('DOMContentLoaded', function () {
+        if (currentFilter !== 'all') {
+            const activeTab = document.querySelector(`.tv-filter-tab-btn[data-filter="${currentFilter}"]`);
+            setFilterTab(currentFilter, activeTab);
+        }
+    });
 
     function setFilterTab(filter, tabElement) {
         currentFilter = filter;
@@ -755,6 +799,23 @@
                 accEl.textContent = progress.accuracy_pct + '%';
             }
         }
+
+        // 4. Thống kê tổng hợp ở chế độ Từ vựng đã học
+        if (isLearnedMode) {
+            const totalEl = document.getElementById('learnedStatTotal');
+            const masteredEl = document.getElementById('learnedStatMastered');
+            const forgottenEl = document.getElementById('learnedStatForgotten');
+
+            if (totalEl && typeof progress.learned !== 'undefined') {
+                totalEl.textContent = progress.learned;
+            }
+            if (masteredEl && typeof progress.mastered !== 'undefined') {
+                masteredEl.textContent = progress.mastered;
+            }
+            if (forgottenEl && typeof progress.forgotten !== 'undefined') {
+                forgottenEl.textContent = progress.forgotten;
+            }
+        }
     }
 
     // Đánh dấu trạng thái học từ vựng (Nắm vững / Dễ quên)
@@ -823,8 +884,9 @@
             }
 
             // 5. Cập nhật chỉ số tiến độ hiển thị
-            if (data.progress) {
-                updateProgressUi(data.progress);
+            const progressPayload = isLearnedMode ? (data.learned_progress || data.progress) : data.progress;
+            if (progressPayload) {
+                updateProgressUi(progressPayload);
             }
 
             // 6. Hiển thị Toast
@@ -895,8 +957,13 @@
         } else if (sortKey === 'level') {
             cards.sort((a, b) => (cefrOrder[a.dataset.cefr] || 0) - (cefrOrder[b.dataset.cefr] || 0));
         } else {
-            // default ID order
+            // default order (data-order preserves server order; fallback to vocabulary_id)
             cards.sort((a, b) => {
+                const orderA = parseInt(a.dataset.order ?? '', 10);
+                const orderB = parseInt(b.dataset.order ?? '', 10);
+                if (!Number.isNaN(orderA) && !Number.isNaN(orderB)) {
+                    return orderA - orderB;
+                }
                 const idA = parseInt(a.id.replace('vocab-card-', ''), 10) || 0;
                 const idB = parseInt(b.id.replace('vocab-card-', ''), 10) || 0;
                 return idA - idB;
@@ -907,9 +974,11 @@
         showToast('Đã sắp xếp: ' + sortLabel);
     }
 
-    // 6. Xử lý click button "HỌC TỪ MỚI"
+    // 6. Xử lý click nút bắt đầu học / ôn lại từ vựng
     function handleStartLearn() {
-        window.location.href = "{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}";
+        window.location.href = isLearnedMode
+            ? "{{ route('tu-vung.learned.chon-tu') }}"
+            : "{{ route('tu-vung.chon-tu', ['topicId' => $isLearnedMode ? 'test-1' : ($topicId ?? ($topic['topic_id'] ?? 'test-1'))]) }}";
     }
 
     // 7. Toast helper hiển thị thông báo nhẹ nhàng
@@ -1339,9 +1408,387 @@
         return null;
     }
 
+    function openSaveVocabToTopicModal(vocabId) {
+        document.querySelectorAll('.tv-vocab-dropdown').forEach(m => m.classList.remove('show'));
+
+        const vocab = getVocabData(vocabId);
+        if (!vocab || vocab.is_system_topic !== true) {
+            return;
+        }
+
+        if (typeof window.spOpenSaveVocabToTopicModal === 'function') {
+            window.spOpenSaveVocabToTopicModal(vocab);
+        }
+    }
+
     let vocabModalOpener = null;
     let currentVocabModalMode = 'create'; // 'create' | 'edit'
     let editingVocabId = null;
+
+    // Trạng thái tự động tạo & bảo vệ phiên âm IPA
+    const ipaGenerateUrl = "{{ route('tu-vung.pronunciation.generate') }}";
+    const ipaClientCache = new Map();
+    let isPronunciationManuallyEdited = false;
+    let hasExistingEditPronunciation = false;
+    let hasConfirmedIpaOverwrite = false;
+    let lastAutoGeneratedIpa = '';
+    let ipaDebounceTimer = null;
+    let ipaAbortController = null;
+    let ipaLookupSequence = 0;
+    let pendingOverwriteCandidate = null;
+    let lastRequestedIpaWord = '';
+
+    function resetIpaLookupUi(resetTracking = true) {
+        if (ipaDebounceTimer) {
+            clearTimeout(ipaDebounceTimer);
+            ipaDebounceTimer = null;
+        }
+        if (ipaAbortController) {
+            ipaAbortController.abort();
+            ipaAbortController = null;
+        }
+
+        setIpaLoadingState(false);
+
+        const statusEl = document.getElementById('ipaLookupStatus');
+        if (statusEl) {
+            statusEl.textContent = '';
+            statusEl.className = 'tv-ipa-status';
+            statusEl.hidden = true;
+        }
+
+        const variantsWrap = document.getElementById('ipaVariantsWrap');
+        const variantsList = document.getElementById('ipaVariantsList');
+        if (variantsWrap) variantsWrap.hidden = true;
+        if (variantsList) variantsList.innerHTML = '';
+
+        const partsWrap = document.getElementById('ipaPhrasePartsWrap');
+        if (partsWrap) {
+            partsWrap.hidden = true;
+            partsWrap.innerHTML = '';
+        }
+
+        hideIpaOverwriteConfirm();
+
+        if (resetTracking) {
+            isPronunciationManuallyEdited = false;
+            hasExistingEditPronunciation = false;
+            hasConfirmedIpaOverwrite = false;
+            lastAutoGeneratedIpa = '';
+            lastRequestedIpaWord = '';
+        }
+    }
+
+    function setIpaLoadingState(isLoading) {
+        const spinner = document.getElementById('ipaLoadingSpinner');
+        const btnRegen = document.getElementById('btnRegenerateIpa');
+        if (spinner) {
+            spinner.classList.toggle('is-visible', Boolean(isLoading));
+        }
+        if (btnRegen) {
+            btnRegen.disabled = Boolean(isLoading);
+            btnRegen.classList.toggle('is-loading', Boolean(isLoading));
+        }
+    }
+
+    function showIpaStatus(message, type = 'info') {
+        const statusEl = document.getElementById('ipaLookupStatus');
+        if (!statusEl) return;
+        if (!message) {
+            statusEl.textContent = '';
+            statusEl.className = 'tv-ipa-status';
+            statusEl.hidden = true;
+            return;
+        }
+        statusEl.textContent = message;
+        statusEl.className = 'tv-ipa-status' + (type ? ' tv-ipa-status--' + type : '');
+        statusEl.hidden = false;
+    }
+
+    function hideIpaOverwriteConfirm() {
+        pendingOverwriteCandidate = null;
+        const box = document.getElementById('ipaConfirmOverwriteBox');
+        const text = document.getElementById('ipaConfirmOverwriteText');
+        if (box) box.hidden = true;
+        if (text) text.textContent = '';
+    }
+
+    function showIpaOverwriteConfirm(candidateIpa, isAutoCandidate = false) {
+        pendingOverwriteCandidate = {
+            ipa: candidateIpa,
+            isAuto: isAutoCandidate
+        };
+        const box = document.getElementById('ipaConfirmOverwriteBox');
+        const text = document.getElementById('ipaConfirmOverwriteText');
+        if (text) {
+            text.textContent = 'Ô phiên âm đang có nội dung. Bạn có muốn thay thế bằng ' + candidateIpa + ' không?';
+        }
+        if (box) box.hidden = false;
+    }
+
+    function applyPronunciationValue(newIpa, isManualSelection = false) {
+        const pronInput = document.getElementById('vocabPronunciationInput');
+        if (!pronInput) return;
+
+        pronInput.value = newIpa || '';
+        const control = pronInput.closest('.sp-control');
+        if (control) {
+            control.classList.toggle('is-filled', pronInput.value.trim() !== '');
+        }
+        clearVocabFieldError(pronInput);
+
+        if (isManualSelection) {
+            isPronunciationManuallyEdited = true;
+            hasConfirmedIpaOverwrite = true;
+        } else {
+            lastAutoGeneratedIpa = newIpa || '';
+        }
+
+        syncActiveVariantChip();
+    }
+
+    function syncActiveVariantChip() {
+        const pronInput = document.getElementById('vocabPronunciationInput');
+        const currentVal = pronInput ? pronInput.value.trim() : '';
+        document.querySelectorAll('#ipaVariantsList .tv-ipa-variant-chip').forEach(function (chip) {
+            chip.classList.toggle('is-active', chip.dataset.ipa === currentVal);
+        });
+    }
+
+    function renderIpaVariants(variants) {
+        const wrap = document.getElementById('ipaVariantsWrap');
+        const list = document.getElementById('ipaVariantsList');
+        if (!wrap || !list) return;
+
+        list.innerHTML = '';
+        if (!Array.isArray(variants) || variants.length <= 1) {
+            wrap.hidden = true;
+            return;
+        }
+
+        variants.forEach(function (variant) {
+            if (!variant || !variant.ipa) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tv-ipa-variant-chip';
+            btn.dataset.ipa = variant.ipa;
+
+            const ipaSpan = document.createElement('span');
+            ipaSpan.textContent = variant.ipa;
+            btn.appendChild(ipaSpan);
+
+            if (variant.label) {
+                const posSpan = document.createElement('span');
+                posSpan.className = 'tv-ipa-variant-pos';
+                posSpan.textContent = '(' + variant.label + ')';
+                btn.appendChild(posSpan);
+            }
+
+            btn.addEventListener('click', function () {
+                const pronInput = document.getElementById('vocabPronunciationInput');
+                const currentVal = pronInput ? pronInput.value.trim() : '';
+
+                // Nếu người dùng đã sửa tay hoặc đang sửa từ cũ có sẵn IPA khác biến thể đang bấm -> xác nhận trước
+                if (
+                    currentVal !== '' &&
+                    currentVal !== variant.ipa &&
+                    (isPronunciationManuallyEdited || currentVocabModalMode === 'edit')
+                ) {
+                    showIpaOverwriteConfirm(variant.ipa, false);
+                    return;
+                }
+
+                hideIpaOverwriteConfirm();
+                applyPronunciationValue(variant.ipa, false);
+            });
+
+            list.appendChild(btn);
+        });
+
+        wrap.hidden = list.children.length <= 1;
+        syncActiveVariantChip();
+    }
+
+    function renderIpaPhraseParts(parts, isPhrase) {
+        const partsWrap = document.getElementById('ipaPhrasePartsWrap');
+        if (!partsWrap) return;
+
+        partsWrap.innerHTML = '';
+        if (!isPhrase || !Array.isArray(parts) || parts.length === 0) {
+            partsWrap.hidden = true;
+            return;
+        }
+
+        parts.forEach(function (part) {
+            const badge = document.createElement('span');
+            badge.className = 'tv-ipa-part-badge' + (part.found ? '' : ' is-missing');
+            badge.textContent = part.found
+                ? (part.word + ': ' + part.ipa)
+                : (part.word + ': chưa có IPA');
+            partsWrap.appendChild(badge);
+        });
+
+        partsWrap.hidden = false;
+    }
+
+    function triggerIpaLookup(options = {}) {
+        const wordInput = document.getElementById('vocabWordInput');
+        const pronInput = document.getElementById('vocabPronunciationInput');
+        const posSelect = document.getElementById('vocabPosInput');
+        if (!wordInput || !pronInput) return;
+
+        const rawWord = wordInput.value.trim().replace(/\s+/g, ' ');
+        const isManualTrigger = Boolean(options.manual);
+        const forceRefresh = Boolean(options.forceRefresh);
+
+        if (!rawWord || !/[a-zA-Z]/.test(rawWord)) {
+            if (isManualTrigger) {
+                showIpaStatus('Vui lòng nhập từ tiếng Anh hợp lệ trước khi tạo phiên âm.', 'warning');
+                wordInput.focus();
+            } else {
+                resetIpaLookupUi(false);
+            }
+            return;
+        }
+
+        // Tuyệt đối không tự động tra cứu / ghi đè khi đang sửa từ cũ hoặc khi người dùng đã chỉnh tay
+        if (!isManualTrigger && (currentVocabModalMode !== 'create' || isPronunciationManuallyEdited)) {
+            return;
+        }
+
+        const posVal = posSelect ? posSelect.value.trim() : '';
+        const cacheKey = rawWord.toLowerCase() + '|' + posVal.toLowerCase();
+
+        if (!forceRefresh && ipaClientCache.has(cacheKey)) {
+            handleIpaLookupResponse(ipaClientCache.get(cacheKey), rawWord, isManualTrigger);
+            return;
+        }
+
+        if (ipaAbortController) {
+            ipaAbortController.abort();
+        }
+        ipaAbortController = new AbortController();
+        const requestSeq = ++ipaLookupSequence;
+        lastRequestedIpaWord = rawWord;
+
+        hideIpaOverwriteConfirm();
+        setIpaLoadingState(true);
+        showIpaStatus('Đang tìm phiên âm IPA...', 'loading');
+
+        fetch(ipaGenerateUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({
+                word: rawWord,
+                part_of_speech: posVal || null,
+                force_refresh: forceRefresh
+            }),
+            signal: ipaAbortController.signal
+        })
+        .then(async function (res) {
+            const data = await res.json().catch(function () { return {}; });
+            return { status: res.status, ok: res.ok, data: data };
+        })
+        .then(function (result) {
+            if (requestSeq !== ipaLookupSequence) return;
+
+            if (!result.ok) {
+                const errMsg = result.status === 429
+                    ? 'Bạn thao tác quá nhanh. Bạn có thể nhập IPA thủ công hoặc thử lại sau giây lát.'
+                    : ((result.data && result.data.message) || 'Không thể tra cứu phiên âm lúc này. Bạn vẫn có thể nhập thủ công.');
+                showIpaStatus(errMsg, 'warning');
+                return;
+            }
+
+            if (result.data && result.data.found === true && result.data.ipa) {
+                ipaClientCache.set(cacheKey, result.data);
+            }
+
+            handleIpaLookupResponse(result.data, rawWord, isManualTrigger);
+        })
+        .catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            if (requestSeq !== ipaLookupSequence) return;
+            showIpaStatus('Không thể kết nối máy chủ tra cứu IPA. Bạn vẫn có thể nhập thủ công và lưu từ vựng.', 'warning');
+        })
+        .finally(function () {
+            if (requestSeq === ipaLookupSequence) {
+                setIpaLoadingState(false);
+            }
+        });
+    }
+
+    function handleIpaLookupResponse(data, requestedWord, isManualTrigger) {
+        const wordInput = document.getElementById('vocabWordInput');
+        const pronInput = document.getElementById('vocabPronunciationInput');
+        if (!wordInput || !pronInput) return;
+
+        // Nếu người dùng đã đổi từ khác trong lúc chờ request tự động -> bỏ qua
+        if (!isManualTrigger && wordInput.value.trim().replace(/\s+/g, ' ') !== requestedWord) {
+            return;
+        }
+
+        const variants = Array.isArray(data && data.variants) ? data.variants : [];
+        const parts = Array.isArray(data && data.parts) ? data.parts : [];
+        const isPhrase = Boolean(data && data.is_phrase);
+
+        renderIpaVariants(variants);
+        renderIpaPhraseParts(parts, isPhrase);
+
+        if (!data || data.found !== true || !data.ipa) {
+            if (!isManualTrigger && currentVocabModalMode === 'create' && !isPronunciationManuallyEdited) {
+                // Nếu trước đó hệ thống từng tự điền cho từ cũ rồi người dùng đổi sang từ không tìm thấy -> xóa bản tự động cũ
+                if (lastAutoGeneratedIpa && pronInput.value.trim() === lastAutoGeneratedIpa) {
+                    applyPronunciationValue('', false);
+                }
+            }
+            showIpaStatus(
+                (data && data.message) || 'Không tìm thấy phiên âm tự động. Bạn có thể nhập IPA thủ công.',
+                'warning'
+            );
+            return;
+        }
+
+        const currentPron = pronInput.value.trim();
+
+        if (!isManualTrigger) {
+            // Chỉ tự động điền khi đang thêm mới và người dùng chưa chỉnh sửa thủ công
+            if (currentVocabModalMode === 'create' && !isPronunciationManuallyEdited) {
+                applyPronunciationValue(data.ipa, false);
+                showIpaStatus(
+                    variants.length > 1
+                        ? 'Đã tự động điền phiên âm (có ' + variants.length + ' biến thể phát âm).'
+                        : (data.status === 'fallback_success' ? (data.message || 'Đã tạo phiên âm dự phòng.') : 'Đã tự động điền phiên âm IPA.'),
+                    'success'
+                );
+            }
+            return;
+        }
+
+        // Trường hợp người dùng chủ động bấm "Tạo lại phiên âm":
+        // Nếu ô IPA đang có nội dung -> luôn hiển thị xác nhận trước khi thay thế
+        if (currentPron !== '') {
+            if (currentPron === data.ipa) {
+                showIpaStatus('Phiên âm hiện tại đã khớp với kết quả mới nhất.', 'success');
+                return;
+            }
+            showIpaOverwriteConfirm(data.ipa, false);
+            showIpaStatus('Đã tìm thấy phiên âm mới. Xác nhận nếu bạn muốn thay thế giá trị hiện tại.', 'info');
+            return;
+        }
+
+        applyPronunciationValue(data.ipa, false);
+        showIpaStatus(
+            variants.length > 1
+                ? 'Đã tạo phiên âm (có ' + variants.length + ' biến thể phát âm).'
+                : (data.status === 'fallback_success' ? (data.message || 'Đã tạo phiên âm dự phòng.') : 'Đã tạo phiên âm IPA.'),
+            'success'
+        );
+    }
 
     function setVocabModalMode(mode, vocab = null) {
         currentVocabModalMode = mode;
@@ -1367,6 +1814,7 @@
         vocabModalOpener = document.getElementById('btnAddVocabulary') || document.activeElement;
         setVocabModalMode('create');
         resetCreateVocabForm(true);
+        resetIpaLookupUi(true);
         modal.hidden = false;
         document.body.style.overflow = 'hidden';
         setTimeout(function () {
@@ -1390,6 +1838,12 @@
         vocabModalOpener = document.activeElement;
         setVocabModalMode('edit', vocab);
         resetCreateVocabForm(false);
+        resetIpaLookupUi(true);
+
+        // Khi sửa từ vựng đã tồn tại: tuyệt đối không tự động tra cứu hoặc ghi đè IPA hiện tại
+        isPronunciationManuallyEdited = true;
+        hasExistingEditPronunciation = Boolean((vocab.pronunciation || '').trim());
+        hasConfirmedIpaOverwrite = false;
 
         const wordInput = document.getElementById('vocabWordInput');
         const pronInput = document.getElementById('vocabPronunciationInput');
@@ -1400,9 +1854,46 @@
         const exViInput = document.getElementById('vocabExampleViInput');
 
         if (wordInput) wordInput.value = vocab.word || '';
-        if (pronInput) pronInput.value = vocab.pronunciation || '';
+        if (pronInput) {
+            pronInput.value = vocab.pronunciation || '';
+            const pronControl = pronInput.closest('.sp-control');
+            if (pronControl) {
+                pronControl.classList.toggle('is-filled', pronInput.value.trim() !== '');
+            }
+        }
         if (meaningInput) meaningInput.value = vocab.meaning_vi || '';
-        if (posSelect) posSelect.value = vocab.part_of_speech || '';
+        if (posSelect) {
+            const rawPos = (vocab.part_of_speech || '').trim();
+            const posAliasMap = {
+                'n': 'Noun',
+                'noun': 'Noun',
+                'v': 'Verb',
+                'verb': 'Verb',
+                'adj': 'Adjective',
+                'adjective': 'Adjective',
+                'adv': 'Adverb',
+                'adverb': 'Adverb',
+                'prep': 'Preposition',
+                'preposition': 'Preposition',
+                'conj': 'Conjunction',
+                'conjunction': 'Conjunction',
+                'pron': 'Pronoun',
+                'pronoun': 'Pronoun',
+                'phrase': 'Phrase',
+                'interj': 'Interjection',
+                'interjection': 'Interjection'
+            };
+            const normalizedPos = posAliasMap[rawPos.toLowerCase()] || rawPos;
+            const hasOption = Array.from(posSelect.options).some(opt => opt.value === normalizedPos);
+            if (normalizedPos && !hasOption) {
+                const customOpt = document.createElement('option');
+                customOpt.value = normalizedPos;
+                customOpt.textContent = normalizedPos;
+                customOpt.dataset.customPos = '1';
+                posSelect.appendChild(customOpt);
+            }
+            posSelect.value = normalizedPos;
+        }
         if (imageUrlInput) imageUrlInput.value = vocab.image_url || '';
         if (exEnInput) exEnInput.value = vocab.example_en || '';
         if (exViInput) exViInput.value = vocab.example_vi || '';
@@ -1428,6 +1919,7 @@
         }
         setVocabModalMode('create');
         resetCreateVocabForm(true);
+        resetIpaLookupUi(true);
         if (vocabModalOpener && typeof vocabModalOpener.focus === 'function') {
             vocabModalOpener.focus();
         }
@@ -1437,6 +1929,10 @@
         const form = document.getElementById('formCreateVocabulary');
         if (form && clearValues) {
             form.reset();
+        }
+        const posSelectEl = document.getElementById('vocabPosInput');
+        if (posSelectEl && clearValues) {
+            posSelectEl.querySelectorAll('option[data-custom-pos="1"]').forEach(opt => opt.remove());
         }
         ['vocabWordInput', 'vocabPronunciationInput', 'vocabMeaningViInput', 'vocabPosInput', 'vocabImageUrlInput', 'vocabExampleEnInput', 'vocabExampleViInput'].forEach(function (id) {
             const el = document.getElementById(id);
@@ -1590,7 +2086,11 @@
             pronunciation: pronVal || null,
             example_en: exEnInput && exEnInput.value.trim() ? exEnInput.value.trim() : null,
             example_vi: exViInput && exViInput.value.trim() ? exViInput.value.trim() : null,
-            image_url: imageUrlVal || null
+            image_url: imageUrlVal || null,
+            is_auto_pronunciation: isEditing
+                ? (!isPronunciationManuallyEdited && !hasExistingEditPronunciation)
+                : false,
+            confirm_pronunciation_overwrite: isEditing ? hasConfirmedIpaOverwrite : false
         };
 
         const targetUrl = isEditing
@@ -2211,6 +2711,95 @@
             });
         }
     });
+
+    // Tự động tra cứu phiên âm IPA khi nhập từ mới (debounce) & bảo vệ chỉnh sửa thủ công
+    const vocabWordInputEl = document.getElementById('vocabWordInput');
+    if (vocabWordInputEl) {
+        vocabWordInputEl.addEventListener('input', function () {
+            if (currentVocabModalMode !== 'create' || isPronunciationManuallyEdited) {
+                return;
+            }
+
+            if (ipaDebounceTimer) {
+                clearTimeout(ipaDebounceTimer);
+            }
+
+            const currentWord = this.value.trim().replace(/\s+/g, ' ');
+            if (!currentWord || !/[a-zA-Z]/.test(currentWord)) {
+                resetIpaLookupUi(false);
+                if (lastAutoGeneratedIpa) {
+                    const pInput = document.getElementById('vocabPronunciationInput');
+                    if (pInput && pInput.value.trim() === lastAutoGeneratedIpa) {
+                        applyPronunciationValue('', false);
+                    }
+                    lastAutoGeneratedIpa = '';
+                }
+                return;
+            }
+
+            ipaDebounceTimer = setTimeout(function () {
+                triggerIpaLookup({ manual: false, forceRefresh: false });
+            }, 450);
+        });
+    }
+
+    const vocabPronInputEl = document.getElementById('vocabPronunciationInput');
+    if (vocabPronInputEl) {
+        vocabPronInputEl.addEventListener('input', function () {
+            isPronunciationManuallyEdited = true;
+            hasConfirmedIpaOverwrite = true;
+            hideIpaOverwriteConfirm();
+            syncActiveVariantChip();
+
+            if (this.value.trim() === '' && currentVocabModalMode === 'create') {
+                // Nếu người dùng tự xóa trắng hoàn toàn ô IPA khi thêm mới, giữ cờ manual để không tự nhảy đè khi đang gõ;
+                // người dùng có thể bấm "Tạo lại phiên âm" bất cứ lúc nào.
+                showIpaStatus('', 'info');
+            }
+        });
+    }
+
+    const vocabPosInputEl = document.getElementById('vocabPosInput');
+    if (vocabPosInputEl) {
+        vocabPosInputEl.addEventListener('change', function () {
+            if (currentVocabModalMode !== 'create' || isPronunciationManuallyEdited) {
+                return;
+            }
+            const wordVal = vocabWordInputEl ? vocabWordInputEl.value.trim() : '';
+            if (wordVal && /[a-zA-Z]/.test(wordVal)) {
+                triggerIpaLookup({ manual: false, forceRefresh: false });
+            }
+        });
+    }
+
+    const btnRegenerateIpa = document.getElementById('btnRegenerateIpa');
+    if (btnRegenerateIpa) {
+        btnRegenerateIpa.addEventListener('click', function (e) {
+            e.preventDefault();
+            const currentWord = vocabWordInputEl ? vocabWordInputEl.value.trim().replace(/\s+/g, ' ') : '';
+            const shouldForceRefresh = currentWord !== '' && currentWord === lastRequestedIpaWord;
+            triggerIpaLookup({ manual: true, forceRefresh: shouldForceRefresh });
+        });
+    }
+
+    const btnApplyIpaOverwrite = document.getElementById('btnApplyIpaOverwrite');
+    if (btnApplyIpaOverwrite) {
+        btnApplyIpaOverwrite.addEventListener('click', function () {
+            if (!pendingOverwriteCandidate) return;
+            const candidateIpa = pendingOverwriteCandidate.ipa;
+            hideIpaOverwriteConfirm();
+            applyPronunciationValue(candidateIpa, true);
+            showIpaStatus('Đã cập nhật phiên âm mới theo lựa chọn của bạn.', 'success');
+        });
+    }
+
+    const btnKeepExistingIpa = document.getElementById('btnKeepExistingIpa');
+    if (btnKeepExistingIpa) {
+        btnKeepExistingIpa.addEventListener('click', function () {
+            hideIpaOverwriteConfirm();
+            showIpaStatus('Đã giữ nguyên phiên âm hiện tại.', 'info');
+        });
+    }
 </script>
 @endpush
 

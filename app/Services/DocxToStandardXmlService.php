@@ -983,12 +983,12 @@ class DocxToStandardXmlService
                 $setErrors[] = "{$part} chưa có Transcript để sinh Audio TTS.";
             }
             if (in_array($part, ['PART6', 'PART7'], true) && trim((string) ($set['stimulus'] ?? '')) === '' && empty($set['media_url'])) {
-                $setErrors[] = "{$part} thiếu đoạn văn đọc hiểu (stimulus).";
+                $setErrors[] = "{$part} đang thiếu đoạn văn đọc hiểu (stimulus_text). Vui lòng nhập đoạn văn hoặc dán/tải ảnh bài đọc trước khi lưu.";
             }
 
             foreach ($set['questions'] as $qIdx => $q) {
                 $qErrors = [];
-                $hasPart6Stimulus = $part === 'PART6' && trim((string) ($set['stimulus'] ?? '')) !== '';
+                $hasPart6Stimulus = $part === 'PART6' && (trim((string) ($set['stimulus'] ?? '')) !== '' || ! empty($set['media_url']));
                 $isPart1 = $part === 'PART1';
                 if (trim((string) ($q['content'] ?? '')) === '' && ! $hasPart6Stimulus && ! $isPart1) {
                     $qErrors[] = 'Nội dung câu hỏi đang trống.';

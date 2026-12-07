@@ -6,6 +6,7 @@ use App\Models\Topic;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Services\EnergyService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -123,6 +124,10 @@ class VocabularyPracticeController extends Controller
         return [
             'vocabulary_id' => $vocabulary->vocabulary_id,
             'topic_id' => $vocabulary->topic_id,
+            'topic_name' => $vocabulary->relationLoaded('topic') ? ($vocabulary->topic?->name ?? '') : '',
+            'is_system_topic' => $vocabulary->relationLoaded('topic')
+                ? ($vocabulary->topic !== null && $vocabulary->topic->user_id === null)
+                : false,
             'word' => $vocabulary->word,
             'meaning_vi' => $vocabulary->clean_meaning_vi,
             'part_of_speech' => $vocabulary->clean_pos,
@@ -131,6 +136,7 @@ class VocabularyPracticeController extends Controller
             'example_vi' => $vocabulary->example_vi ?? '',
             'cefr_level' => '',
             'status' => $status,
+            'learned_at' => $progress?->learned_at?->toISOString(),
             'image_url' => $vocabulary->image_url ?? null,
         ];
     }
@@ -163,6 +169,101 @@ class VocabularyPracticeController extends Controller
             'mastered' => $mastered,
             'review' => $review,
             'skipped' => $skipped,
+        ];
+    }
+
+    /**
+     * Tính thống kê tổng hợp toàn bộ từ vựng đã học của người dùng.
+     *
+     * @return array{
+     *     learned: int,
+     *     mastered: int,
+     *     forgotten: int,
+     *     mastery_score: float,
+     *     completed_pct: int,
+     *     accuracy_pct: int
+     * }
+     */
+    private function calculateLearnedStats(int $userId): array
+    {
+        $baseQuery = UserVocabulary::query()
+            ->where('user_id', $userId)
+            ->whereHas('vocabulary.topic', function ($query) use ($userId): void {
+                $query->whereNull('user_id')
+                    ->orWhere('user_id', $userId);
+            });
+
+        $learned = (clone $baseQuery)->count();
+        $mastered = (clone $baseQuery)->where('is_done', 1)->count();
+        $forgotten = (clone $baseQuery)->where('is_done', 0)->count();
+        $completedPct = $learned > 0 ? (int) round(($mastered / $learned) * 100) : 0;
+
+        return [
+            'learned' => $learned,
+            'mastered' => $mastered,
+            'forgotten' => $forgotten,
+            'mastery_score' => $learned > 0 ? round(($mastered / $learned) * 5.0, 1) : 0.0,
+            'completed_pct' => $completedPct,
+            'accuracy_pct' => $completedPct,
+        ];
+    }
+
+    /**
+     * Truy vấn danh sách bản ghi từ vựng đã học từ bảng user_vocabulary của người dùng hiện tại.
+     *
+     * @return Collection<int, UserVocabulary>
+     */
+    private function queryUserLearnedRecords(int $userId, bool $prioritizeReview = false): Collection
+    {
+        $query = UserVocabulary::query()
+            ->with(['vocabulary.topic'])
+            ->where('user_id', $userId)
+            ->whereHas('vocabulary.topic', function ($topicQuery) use ($userId): void {
+                $topicQuery->whereNull('user_id')
+                    ->orWhere('user_id', $userId);
+            });
+
+        if ($prioritizeReview) {
+            $query->orderBy('is_done');
+        }
+
+        return $query
+            ->orderByRaw('CASE WHEN learned_at IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderByDesc('learned_at')
+            ->orderByDesc('user_voca_id')
+            ->get();
+    }
+
+    /**
+     * Tạo cấu trúc thông tin ảo dùng chung cho view danh sách / flashcard của chế độ Từ vựng đã học.
+     *
+     * @param  array{
+     *     learned: int,
+     *     mastered: int,
+     *     forgotten: int,
+     *     mastery_score: float,
+     *     completed_pct: int,
+     *     accuracy_pct: int
+     * }  $learnedStats
+     * @return array<string, mixed>
+     */
+    private function buildLearnedTopicViewData(array $learnedStats): array
+    {
+        return [
+            'topic_id' => 'da-hoc',
+            'name' => 'Từ vựng đã học',
+            'display_name' => 'Từ vựng đã học',
+            'description' => 'Quản lý và ôn tập toàn bộ từ vựng bạn đã học.',
+            'thumbnail' => null,
+            'thumbnail_type' => 'badge',
+            'thumbnail_label' => 'ĐÃ HỌC',
+            'total_vocabularies' => $learnedStats['learned'],
+            'cefr_levels' => [],
+            'progress' => [
+                'completed_pct' => $learnedStats['completed_pct'],
+                'mastery_score' => $learnedStats['mastery_score'],
+                'accuracy_pct' => $learnedStats['accuracy_pct'],
+            ],
         ];
     }
 
@@ -200,19 +301,12 @@ class VocabularyPracticeController extends Controller
             'mastered' => 0,
             'forgotten' => 0,
             'mastery_score' => 0.0,
+            'completed_pct' => 0,
+            'accuracy_pct' => 0,
         ];
 
         if (Auth::check()) {
-            $userId = Auth::id();
-            $learned = UserVocabulary::query()->where('user_id', $userId)->count();
-            $mastered = UserVocabulary::query()->where('user_id', $userId)->where('is_done', 1)->count();
-            $forgotten = UserVocabulary::query()->where('user_id', $userId)->where('is_done', 0)->count();
-            $stats = [
-                'learned' => $learned,
-                'mastered' => $mastered,
-                'forgotten' => $forgotten,
-                'mastery_score' => $learned > 0 ? round(($mastered / $learned) * 5.0, 1) : 0.0,
-            ];
+            $stats = $this->calculateLearnedStats((int) Auth::id());
         }
 
         return view('pages.tu-vung', [
@@ -220,6 +314,32 @@ class VocabularyPracticeController extends Controller
             'myTopics' => $myTopics,
             'stats' => $stats,
         ]);
+    }
+
+    /**
+     * Truy vấn danh sách từ vựng của chủ đề kèm trạng thái học tập của người dùng hiện tại.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function loadTopicVocabulariesWithProgress(Topic $topic): array
+    {
+        $vocabQuery = $topic->vocabularies()->orderBy('vocabulary_id');
+        if (Auth::check()) {
+            $userId = (int) Auth::id();
+            $vocabQuery->with(['userProgress' => function ($query) use ($userId): void {
+                $query->where('user_id', $userId);
+            }]);
+        }
+
+        return $vocabQuery->get()
+            ->map(function (Vocabulary $vocabulary) use ($topic): array {
+                $vocabulary->setRelation('topic', $topic);
+                $progress = Auth::check() ? $vocabulary->userProgress->first() : null;
+
+                return $this->mapVocabularyToViewData($vocabulary, $progress);
+            })
+            ->values()
+            ->all();
     }
 
     /**
@@ -233,20 +353,7 @@ class VocabularyPracticeController extends Controller
         $filterCounts = ['all' => 0, 'mastered' => 0, 'review' => 0, 'skipped' => 0];
 
         if ($topic !== null) {
-            $vocabQuery = $topic->vocabularies()->orderBy('vocabulary_id');
-            if (Auth::check()) {
-                $vocabQuery->with(['userProgress' => function ($q) {
-                    $q->where('user_id', Auth::id());
-                }]);
-            }
-            $vocabModels = $vocabQuery->get();
-
-            $vocabularies = $vocabModels->map(function (Vocabulary $v): array {
-                $progress = Auth::check() ? $v->userProgress->first() : null;
-
-                return $this->mapVocabularyToViewData($v, $progress);
-            })->values()->all();
-
+            $vocabularies = $this->loadTopicVocabulariesWithProgress($topic);
             $filterCounts = $this->calculateFilterCounts($vocabularies);
         }
 
@@ -255,6 +362,98 @@ class VocabularyPracticeController extends Controller
             'topic' => $topic !== null ? $this->mapTopicToViewData($topic) : null,
             'vocabularies' => $vocabularies,
             'filterCounts' => $filterCounts,
+            'isLearnedMode' => false,
+        ]);
+    }
+
+    /**
+     * Màn hình Danh sách toàn bộ từ vựng đã học của người dùng (/tu-vung/da-hoc).
+     */
+    public function learned(Request $request): View
+    {
+        $userId = (int) Auth::id();
+        $learnedStats = $this->calculateLearnedStats($userId);
+        $records = $this->queryUserLearnedRecords($userId);
+
+        $vocabularies = $records
+            ->filter(fn (UserVocabulary $record): bool => $record->vocabulary !== null)
+            ->map(fn (UserVocabulary $record): array => $this->mapVocabularyToViewData($record->vocabulary, $record))
+            ->values()
+            ->all();
+
+        $requestedTab = (string) $request->query('tab', 'all');
+        $initialTab = in_array($requestedTab, ['all', 'mastered', 'review'], true) ? $requestedTab : 'all';
+
+        return view('pages.tu-vung-danh-sach', [
+            'topicId' => 'da-hoc',
+            'topic' => $this->buildLearnedTopicViewData($learnedStats),
+            'vocabularies' => $vocabularies,
+            'filterCounts' => $this->calculateFilterCounts($vocabularies),
+            'isLearnedMode' => true,
+            'learnedStats' => $learnedStats,
+            'initialTab' => $initialTab,
+        ]);
+    }
+
+    /**
+     * Màn hình Chọn từ đã học muốn ôn lại (/tu-vung/da-hoc/chon-tu).
+     * Ưu tiên các từ ở trạng thái dễ quên (is_done = 0) lên đầu danh sách.
+     */
+    public function selectLearnedWords(): View
+    {
+        $userId = (int) Auth::id();
+        $learnedStats = $this->calculateLearnedStats($userId);
+        $records = $this->queryUserLearnedRecords($userId, true);
+
+        $vocabularies = $records
+            ->filter(fn (UserVocabulary $record): bool => $record->vocabulary !== null)
+            ->map(fn (UserVocabulary $record): array => $this->mapVocabularyToViewData($record->vocabulary, $record))
+            ->values()
+            ->all();
+
+        return view('pages.tu-vung-chon-tu', [
+            'topicId' => 'da-hoc',
+            'topic' => $this->buildLearnedTopicViewData($learnedStats),
+            'vocabularies' => $vocabularies,
+            'filterCounts' => $this->calculateFilterCounts($vocabularies),
+            'isLearnedMode' => true,
+        ]);
+    }
+
+    /**
+     * Màn hình Ôn lại từ vựng đã học bằng Flashcard (/tu-vung/da-hoc/flashcard).
+     * Ưu tiên các từ ở trạng thái dễ quên (is_done = 0) trước các từ đã nắm vững.
+     */
+    public function learnedFlashcard(Request $request): View
+    {
+        $userId = (int) Auth::id();
+        $learnedStats = $this->calculateLearnedStats($userId);
+        $records = $this->queryUserLearnedRecords($userId, true);
+
+        $allVocabularies = $records
+            ->filter(fn (UserVocabulary $record): bool => $record->vocabulary !== null)
+            ->map(fn (UserVocabulary $record): array => $this->mapVocabularyToViewData($record->vocabulary, $record))
+            ->values()
+            ->all();
+
+        $selectedWordsParam = $request->query('words');
+        if (! empty($selectedWordsParam)) {
+            $selectedIds = array_map('intval', explode(',', (string) $selectedWordsParam));
+            $filtered = array_values(array_filter(
+                $allVocabularies,
+                fn (array $v): bool => in_array((int) ($v['vocabulary_id'] ?? 0), $selectedIds, true)
+            ));
+            $vocabularies = ! empty($filtered) ? $filtered : $allVocabularies;
+        } else {
+            $vocabularies = $allVocabularies;
+        }
+
+        return view('pages.tu-vung-flashcard', [
+            'topicId' => 'da-hoc',
+            'topic' => $this->buildLearnedTopicViewData($learnedStats),
+            'vocabularies' => $vocabularies,
+            'allVocabularies' => $allVocabularies,
+            'isLearnedMode' => true,
         ]);
     }
 
@@ -266,16 +465,18 @@ class VocabularyPracticeController extends Controller
         $topic = $this->findAccessibleTopic($topicId);
 
         $vocabularies = [];
+        $filterCounts = ['all' => 0, 'mastered' => 0, 'review' => 0, 'skipped' => 0];
 
         if ($topic !== null) {
-            $vocabModels = $topic->vocabularies()->orderBy('vocabulary_id')->get();
-            $vocabularies = $vocabModels->map(fn (Vocabulary $v): array => $this->mapVocabularyToViewData($v))->values()->all();
+            $vocabularies = $this->loadTopicVocabulariesWithProgress($topic);
+            $filterCounts = $this->calculateFilterCounts($vocabularies);
         }
 
         return view('pages.tu-vung-chon-tu', [
             'topicId' => $topicId,
             'topic' => $topic !== null ? $this->mapTopicToViewData($topic) : null,
             'vocabularies' => $vocabularies,
+            'filterCounts' => $filterCounts,
         ]);
     }
 
@@ -295,6 +496,9 @@ class VocabularyPracticeController extends Controller
 
         if ($topic !== null) {
             $allVocabModels = $topic->vocabularies()->orderBy('vocabulary_id')->get();
+            $allVocabModels->each(function (Vocabulary $vocab) use ($topic): void {
+                $vocab->setRelation('topic', $topic);
+            });
             $allVocabularies = $allVocabModels->map(fn (Vocabulary $v): array => $this->mapVocabularyToViewData($v))->values()->all();
 
             $selectedWordsParam = $request->query('words');
@@ -545,11 +749,13 @@ class VocabularyPracticeController extends Controller
             $userVocab->save();
         }
 
-        // Tính lại tiến độ của chủ đề hiện tại để frontend cập nhật đồng bộ (nếu có topic)
+        // Tính lại tiến độ của chủ đề hiện tại và thống kê toàn bộ từ đã học
         $progress = null;
         if ($topic !== null) {
             $progress = $this->mapTopicToViewData($topic)['progress'] ?? null;
         }
+
+        $learnedStats = $this->calculateLearnedStats($userId);
 
         return response()->json([
             'success' => true,
@@ -558,6 +764,7 @@ class VocabularyPracticeController extends Controller
             'status' => $validated['status'],
             'is_done' => $isDone,
             'progress' => $progress,
+            'learned_progress' => $learnedStats,
         ]);
     }
 }

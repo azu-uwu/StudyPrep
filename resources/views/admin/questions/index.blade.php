@@ -460,16 +460,26 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    <span>Phê duyệt nhanh</span>
+                    <span>{{ ($filters['status'] ?? 'all') === 'ARCHIVED' ? 'Khôi phục (ACTIVE)' : 'Phê duyệt nhanh' }}</span>
                 </button>
 
-                <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('delete')">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                    <span>Xóa đã chọn</span>
-                </button>
+                @if (($filters['status'] ?? 'all') === 'ARCHIVED')
+                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('force_delete_with_history')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Xóa vĩnh viễn kèm lịch sử</span>
+                    </button>
+                @else
+                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('delete')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Xóa đã chọn</span>
+                    </button>
+                @endif
             </div>
         </div>
 
@@ -496,6 +506,7 @@
                                 $usage = $q->usage_stats;
                                 $isReported = strtoupper((string)$q->status) === 'REPORTED';
                                 $isPending = strtoupper((string)$q->status) === 'PENDING';
+                                $isArchived = strtoupper((string)$q->status) === 'ARCHIVED';
                                 $options = $q->options;
                                 $isConstructive = in_array($q->skill_key, ['speaking', 'writing'], true);
                                 $groupCount = $q->group_questions_count;
@@ -524,6 +535,9 @@
                                             </span>
                                         @endif
                                         <span class="q-source-pill">{{ $q->source_tag }}</span>
+                                        @if (in_array(strtoupper((string) ($q->section?->code ?? '')), ['PART6', 'PART7'], true) && trim((string) ($q->questionSet?->stimulus_text ?? '')) === '' && empty($q->questionSet?->resolved_media_url))
+                                            <span class="q-source-pill" style="background: #fef2f2; color: #b91c1c; border-color: #fecaca;">Thiếu đoạn văn</span>
+                                        @endif
                                     </div>
                                 </td>
 
@@ -643,12 +657,12 @@
                                             </svg>
                                         </button>
 
-                                        @if ($isPending)
-                                            {{-- Nút duyệt nhanh (Check icon) --}}
+                                        @if ($isPending || $isArchived)
+                                            {{-- Nút duyệt nhanh / khôi phục (Check icon) --}}
                                             <button type="button"
                                                     class="action-icon-btn"
                                                     style="color: #059669;"
-                                                    title="Duyệt câu hỏi này"
+                                                    title="{{ $isArchived ? 'Khôi phục câu hỏi (ACTIVE)' : 'Duyệt câu hỏi này' }}"
                                                     data-url="{{ route('admin.questions.toggle-status', $q->question_id) }}"
                                                     onclick="submitSingleQuestionAction(this.dataset.url, 'PATCH', 'ACTIVE')">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -901,6 +915,11 @@
                     </select>
                 </div>
 
+                <div class="form-group-admin" id="edit_stimulus_wrap" style="display: none;">
+                    <label for="edit_stimulus_text">Đoạn văn đọc hiểu chung (Part 6 / Part 7)</label>
+                    <textarea id="edit_stimulus_text" name="stimulus_text" class="form-control-admin" rows="4" placeholder="Nhập đoạn văn đọc hiểu (cập nhật đồng bộ cho cả cụm)..."></textarea>
+                </div>
+
                 <div class="form-group-admin">
                     <label>Nội dung câu hỏi <span style="color: #dc2626;">*</span></label>
                     <textarea name="content" class="form-control-admin" rows="3" placeholder="Nhập đề bài hoặc câu trắc nghiệm..." required></textarea>
@@ -965,7 +984,7 @@
             <h3 class="admin-modal-title" id="edit-modal-title">Cập nhật câu hỏi</h3>
             <button type="button" class="admin-modal-close" onclick="closeAdminModal('modal-edit-question')">&times;</button>
         </div>
-        <form id="form-edit-question" method="POST" action="">
+        <form id="form-edit-question" method="POST" action="" enctype="multipart/form-data">
             @csrf
             @method('PUT')
             <div class="admin-modal-body">
@@ -976,6 +995,11 @@
                             <option value="{{ $sec->section_id }}">{{ $sec->name }}</option>
                         @endforeach
                     </select>
+                </div>
+
+                <div class="form-group-admin" id="edit_stimulus_wrap" style="display: none;">
+                    <label for="edit_stimulus_text">Đoạn văn đọc hiểu chung (Part 6 / Part 7)</label>
+                    <textarea id="edit_stimulus_text" name="stimulus_text" class="form-control-admin" rows="4" placeholder="Nhập đoạn văn đọc hiểu (cập nhật đồng bộ cho cả cụm)..."></textarea>
                 </div>
 
                 <div class="form-group-admin">
@@ -1022,6 +1046,14 @@
                         <audio id="edit_audio_player" controls style="width: 100%; height: 34px;"></audio>
                     </div>
                     <div id="edit_tts_status" style="font-size: 12px; color: #64748b; margin-top: 4px;"></div>
+                </div>
+
+                <div style="border-top: 1px solid #edf0f7; padding-top: 12px; margin-top: 10px;">
+                    <label for="edit_image_file">Hình ảnh minh họa (Part 1, Speaking T2, Writing T1)</label>
+                    <input type="file" id="edit_image_file" name="image_file" accept="image/png,image/jpeg,image/gif,image/webp" class="form-control-admin">
+                    <div id="edit_image_preview_wrap" style="display: none; margin-top: 8px;">
+                        <img id="edit_image_preview" src="" alt="Preview" style="max-width: 100%; max-height: 150px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: contain;">
+                    </div>
                 </div>
             </div>
             <div class="admin-modal-footer">
@@ -1301,8 +1333,16 @@
             return;
         }
 
-        var label = actionType === 'delete' ? 'XÓA' : 'PHÊ DUYỆT';
         var scopeText = isAllMatchingSelected ? ' (toàn bộ danh sách hiện tại)' : '';
+        if (actionType === 'force_delete_with_history') {
+            if (confirm('Cảnh báo: Thao tác này sẽ xóa vĩnh viễn cả lịch sử trả lời của học viên đối với các câu hỏi này (' + count + ' câu' + scopeText + ') và không thể hoàn tác!')) {
+                document.getElementById('bulk-action-type').value = actionType;
+                document.getElementById('bulk-action-form').submit();
+            }
+            return;
+        }
+
+        var label = actionType === 'delete' ? 'XÓA' : 'PHÊ DUYỆT / KHÔI PHỤC';
         if (confirm('Bạn có chắc chắn muốn ' + label + ' ' + count + ' câu hỏi đã chọn' + scopeText + '?')) {
             document.getElementById('bulk-action-type').value = actionType;
             document.getElementById('bulk-action-form').submit();
@@ -1350,11 +1390,20 @@
         document.getElementById('edit_question_id').value = q.question_id;
         document.getElementById('edit_section_id').value = q.section_id || '5';
         document.getElementById('edit_content').value = q.content || '';
+        document.getElementById('edit_content').required = (String((q.section && q.section.code) ? q.section.code : '').toUpperCase() !== 'PART1');
         document.getElementById('edit_difficulty').value = q.difficulty || 'MEDIUM';
         document.getElementById('edit_status').value = q.status || 'ACTIVE';
         document.getElementById('edit_explanation').value = q.explanation || '';
 
         var qSet = q.question_set || null;
+        var partCodeEdit = String((q.section && q.section.code) ? q.section.code : '').toUpperCase();
+        var stimWrap = document.getElementById('edit_stimulus_wrap');
+        var stimEl = document.getElementById('edit_stimulus_text');
+        if (stimWrap && stimEl) {
+            var showStim = partCodeEdit === 'PART6' || partCodeEdit === 'PART7' || (qSet && qSet.stimulus_text);
+            stimWrap.style.display = showStim ? 'block' : 'none';
+            stimEl.value = qSet ? (qSet.stimulus_text || '') : '';
+        }
         var existingAudio = qSet ? (qSet.resolved_audio_url || '') : '';
         document.getElementById('edit_audio_url').value = qSet ? (qSet.audio_url || '') : '';
         var audioWrap = document.getElementById('edit_audio_preview_wrap');
@@ -1369,6 +1418,20 @@
                 audioPlayer.removeAttribute('src');
                 audioWrap.style.display = 'none';
                 if (ttsStatus) ttsStatus.textContent = '';
+            }
+        }
+        var imageFileInput = document.getElementById('edit_image_file');
+        var imageWrap = document.getElementById('edit_image_preview_wrap');
+        var imagePreview = document.getElementById('edit_image_preview');
+        if (imageFileInput) imageFileInput.value = '';
+        if (imageWrap && imagePreview) {
+            var existingImage = qSet ? (qSet.resolved_media_url || '') : '';
+            if (existingImage) {
+                imagePreview.src = existingImage;
+                imageWrap.style.display = 'block';
+            } else {
+                imagePreview.removeAttribute('src');
+                imageWrap.style.display = 'none';
             }
         }
         openAdminModal('modal-edit-question');

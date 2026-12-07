@@ -173,6 +173,7 @@ class AiAnalysisFrontendIntegrationTest extends TestCase
         $responsePhanTich->assertSee('42%'); // Part 5 mastery
         $responsePhanTich->assertSee('Cần cải thiện'); // Mastery level
         $responsePhanTich->assertSee('Giới từ'); // Top weak point
+        $responsePhanTich->assertSee('Xem tất cả điểm yếu &amp; Đề xuất luyện tập', false);
         $responsePhanTich->assertSee('Tổng quan năng lực TOEIC Listening và Reading'); // Summary
 
         // 3. Kiểm tra Trang Cải thiện (/cai-thien)
@@ -189,6 +190,35 @@ class AiAnalysisFrontendIntegrationTest extends TestCase
         $responseUser2->assertOk();
         $responseUser2->assertDontSee('Giới từ');
         $responseUser2->assertSee('Phân tích AI'); // User 2 chưa từng phân tích
+        $user2HtmlWithoutScripts = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $responseUser2->getContent()) ?? '';
+        $this->assertStringNotContainsString('Xem tất cả điểm yếu', $user2HtmlWithoutScripts);
+    }
+
+    public function test_analysis_page_hides_all_weaknesses_button_when_analysis_has_no_weak_points(): void
+    {
+        $attempt = TestAttempt::create([
+            'user_id' => $this->user1->user_id,
+            'session_type' => 'FULL_TEST',
+            'status' => 'COMPLETED',
+            'started_at' => now()->subHours(2),
+            'submitted_at' => now()->subHour(),
+        ]);
+
+        $handoff = $this->createHandoffForUser($this->user1->user_id, $attempt->attempt_id, 85.0);
+        $handoff['ai_result']['weak_points'] = [];
+        $handoff['ai_result']['recommendations'] = [];
+
+        $saved = app(AiAnalysisResultService::class)->saveAnalysisSnapshot($this->user1->user_id, $handoff);
+        $this->assertTrue($saved['success']);
+
+        $response = $this->actingAs($this->user1)->get('/phan-tich');
+
+        $response->assertOk();
+        $response->assertSee('Không có điểm yếu dưới ngưỡng cần cải thiện');
+
+        $htmlWithoutScripts = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $response->getContent()) ?? '';
+        $this->assertStringNotContainsString('Xem tất cả điểm yếu', $htmlWithoutScripts);
+        $this->assertStringNotContainsString(url('/cai-thien?tab=weakness'), $htmlWithoutScripts);
     }
 
     /**

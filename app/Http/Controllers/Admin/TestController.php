@@ -85,9 +85,12 @@ class TestController extends Controller
             ->limit(500)
             ->get();
 
+        $tz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
         $lastSavedAt = session(
             'test_saved_at_'.$testForm->test_form_id,
-            $testForm->created_at ? $testForm->created_at->format('H:i') : now()->format('H:i')
+            $testForm->created_at
+                ? $testForm->created_at->copy()->timezone($tz)->format('H:i')
+                : now($tz)->format('H:i')
         );
 
         return view('admin.tests.show', [
@@ -191,7 +194,8 @@ class TestController extends Controller
         $testForm = TestForm::query()->findOrFail($id);
         $actionType = (string) $request->input('action_type', 'save');
         $partName = $request->input('part_name');
-        $savedTime = now()->format('H:i');
+        $tz = (string) config('app.timezone', 'Asia/Ho_Chi_Minh');
+        $savedTime = now($tz)->format('H:i');
 
         if ($actionType === 'unpublish') {
             if (Schema::hasColumn('test_form', 'is_published')) {
@@ -310,13 +314,16 @@ class TestController extends Controller
     public function updateQuestion(Request $request, int|string $id, int|string $questionId): RedirectResponse
     {
         $testForm = TestForm::query()->findOrFail($id);
-        $question = Question::query()->findOrFail($questionId);
+        $question = Question::query()->with('section')->findOrFail($questionId);
+        $isPart1 = strtoupper((string) ($question->section?->code ?? '')) === 'PART1';
 
         $validated = $request->validate([
-            'content' => 'required|string|min:3',
+            'content' => $isPart1 ? 'nullable|string' : 'required|string|min:3',
             'difficulty' => 'required|in:UNSET,EASY,MEDIUM,HARD',
             'explanation' => 'nullable|string',
             'transcript' => 'nullable|string',
+            'stimulus_text' => 'nullable|string',
+            'image_file' => 'nullable|image|mimes:jpg,jpeg,png,gif,webp|max:5120',
             'opt_a' => 'nullable|string',
             'opt_b' => 'nullable|string',
             'opt_c' => 'nullable|string',
@@ -324,11 +331,55 @@ class TestController extends Controller
             'correct_option' => 'nullable|in:A,B,C,D',
         ]);
 
-        DB::transaction(function () use ($question, $validated, $request): void {
-            $question->content = $validated['content'];
+        $savedImagePath = null;
+        if ($request->hasFile('image_file')) {
+            $storedImg = $request->file('image_file')->store('questions/images', 'public');
+            if (is_string($storedImg) && $storedImg !== '') {
+                $savedImagePath = 'storage/'.ltrim($storedImg, '/');
+            }
+        }
+
+        DB::transaction(function () use ($question, $validated, $request, $savedImagePath): void {
+            $question->content = (string) ($validated['content'] ?? '');
             $question->difficulty = $validated['difficulty'];
             $question->explanation = $validated['explanation'] ?? $question->explanation;
             $question->save();
+
+            // Cập nhật hình ảnh minh họa cho cả cụm question_set nếu có upload ảnh mới
+            if ($savedImagePath !== null) {
+                if ($question->question_set_id) {
+                    QuestionSet::query()->where('question_set_id', $question->question_set_id)->update([
+                        'media_url' => $savedImagePath,
+                        'media_type' => 'IMAGE',
+                    ]);
+                } else {
+                    $set = QuestionSet::query()->create([
+                        'title' => 'Hình ảnh #Q-'.$question->question_id,
+                        'media_url' => $savedImagePath,
+                        'media_type' => 'IMAGE',
+                    ]);
+                    $question->question_set_id = $set->question_set_id;
+                    $question->save();
+                }
+            }
+
+            // Cập nhật đoạn văn đọc hiểu (stimulus_text) cho cả cụm question_set nếu truyền lên
+            if ($request->has('stimulus_text')) {
+                $trimmedStimulus = trim((string) ($validated['stimulus_text'] ?? ''));
+                if ($question->question_set_id) {
+                    QuestionSet::query()->where('question_set_id', $question->question_set_id)->update([
+                        'stimulus_text' => $trimmedStimulus !== '' ? $trimmedStimulus : null,
+                    ]);
+                } elseif ($trimmedStimulus !== '') {
+                    $set = QuestionSet::query()->create([
+                        'title' => 'Đoạn văn #Q-'.$question->question_id,
+                        'stimulus_text' => $trimmedStimulus,
+                        'media_type' => 'READING_PASSAGE',
+                    ]);
+                    $question->question_set_id = $set->question_set_id;
+                    $question->save();
+                }
+            }
 
             // Cập nhật transcript / ngữ cảnh âm thanh nếu có
             if ($request->filled('transcript')) {

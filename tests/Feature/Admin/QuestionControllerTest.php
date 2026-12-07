@@ -927,4 +927,148 @@ class QuestionControllerTest extends TestCase
         $filteredResp->assertDontSee('Listening Q1');
         $filteredResp->assertDontSee('Listening Q2');
     }
+
+    public function test_bulk_delete_and_destroy_archive_questions_referenced_in_attempt_response(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $skill = Skill::create(['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading']);
+        $part5 = ExamSection::create(['section_id' => 5, 'skill_id' => $skill->skill_id, 'code' => 'PART5', 'name' => 'Part 5', 'sequence_no' => 5]);
+        $qType = QuestionType::create(['question_type_id' => 1, 'name' => 'MCQ', 'response_mode' => 'SINGLE_CHOICE']);
+
+        $lockedQuestion = Question::create([
+            'section_id' => $part5->section_id,
+            'question_type_id' => $qType->question_type_id,
+            'content' => 'Question with attempt history',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+        $freeQuestion = Question::create([
+            'section_id' => $part5->section_id,
+            'question_type_id' => $qType->question_type_id,
+            'content' => 'Question without attempt history',
+            'difficulty' => 'EASY',
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+
+        if (! Schema::hasTable('attempt_response')) {
+            Schema::create('attempt_response', function (Blueprint $table): void {
+                $table->id('response_id');
+                $table->unsignedBigInteger('attempt_id');
+                $table->unsignedBigInteger('question_id');
+                $table->integer('sequence_no')->nullable();
+            });
+        }
+
+        DB::table('attempt_response')->insert([
+            'attempt_id' => 999,
+            'question_id' => $lockedQuestion->question_id,
+            'sequence_no' => 1,
+        ]);
+
+        $bulkResp = $this->actingAs($admin)->post(route('admin.questions.bulk-action'), [
+            'action' => 'delete',
+            'question_ids' => [$lockedQuestion->question_id, $freeQuestion->question_id],
+        ]);
+        $bulkResp->assertRedirect(route('admin.questions.index'));
+        $bulkResp->assertSessionHas('success', 'Đã xóa vĩnh viễn 1 câu hỏi và chuyển 1 câu hỏi đã có lịch sử làm bài sang trạng thái lưu trữ (ARCHIVED).');
+
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $lockedQuestion->question_id,
+            'status' => Question::STATUS_ARCHIVED,
+        ]);
+        $this->assertDatabaseMissing('questions', [
+            'question_id' => $freeQuestion->question_id,
+        ]);
+
+        // Kiểm tra xóa đơn lẻ đối với câu đã có attempt_response cũng chuyển sang ARCHIVED thay vì lỗi FK
+        $singleResp = $this->actingAs($admin)->delete(route('admin.questions.destroy', $lockedQuestion->question_id));
+        $singleResp->assertRedirect(route('admin.questions.index'));
+        $singleResp->assertSessionHas('success');
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $lockedQuestion->question_id,
+            'status' => Question::STATUS_ARCHIVED,
+        ]);
+    }
+
+    public function test_archived_questions_are_hidden_by_default_restorable_and_force_deletable(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $skill = Skill::create(['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading']);
+        $part5 = ExamSection::create(['section_id' => 5, 'skill_id' => $skill->skill_id, 'code' => 'PART5', 'name' => 'Part 5', 'sequence_no' => 5]);
+        $qType = QuestionType::create(['question_type_id' => 1, 'name' => 'MCQ', 'response_mode' => 'SINGLE_CHOICE']);
+
+        $activeQuestion = Question::create([
+            'section_id' => $part5->section_id,
+            'question_type_id' => $qType->question_type_id,
+            'content' => 'Visible Active Question',
+            'difficulty' => 'EASY',
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+        $archivedQuestion = Question::create([
+            'section_id' => $part5->section_id,
+            'question_type_id' => $qType->question_type_id,
+            'content' => 'Hidden Archived Question',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ARCHIVED,
+            'created_at' => now(),
+        ]);
+
+        if (! Schema::hasTable('attempt_response')) {
+            Schema::create('attempt_response', function (Blueprint $table): void {
+                $table->id('response_id');
+                $table->unsignedBigInteger('attempt_id');
+                $table->unsignedBigInteger('question_id');
+                $table->integer('sequence_no')->nullable();
+            });
+        }
+
+        DB::table('attempt_response')->insert([
+            'attempt_id' => 777,
+            'question_id' => $archivedQuestion->question_id,
+            'sequence_no' => 1,
+        ]);
+
+        // 1. Mặc định (/admin/questions) ẩn câu ARCHIVED
+        $defaultResp = $this->actingAs($admin)->get(route('admin.questions.index'));
+        $defaultResp->assertOk();
+        $defaultResp->assertSee('Visible Active Question');
+        $defaultResp->assertDontSee('Hidden Archived Question');
+
+        // 2. Khi chọn bộ lọc status=ARCHIVED thì hiển thị kèm nút Khôi phục & Xóa vĩnh viễn kèm lịch sử
+        $archivedResp = $this->actingAs($admin)->get(route('admin.questions.index', ['status' => 'ARCHIVED']));
+        $archivedResp->assertOk();
+        $archivedResp->assertSee('Hidden Archived Question');
+        $archivedResp->assertDontSee('Visible Active Question');
+        $archivedResp->assertSee('Khôi phục (ACTIVE)');
+        $archivedResp->assertSee('Xóa vĩnh viễn kèm lịch sử');
+
+        // 3. Khôi phục về ACTIVE qua toggleStatus
+        $restoreResp = $this->actingAs($admin)->patch(route('admin.questions.toggle-status', $archivedQuestion->question_id), [
+            'status' => 'ACTIVE',
+        ]);
+        $restoreResp->assertRedirect();
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $archivedQuestion->question_id,
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        // 4. force_delete_with_history xóa sạch cả attempt_response và questions
+        $forceDeleteResp = $this->actingAs($admin)->post(route('admin.questions.bulk-action'), [
+            'action' => 'force_delete_with_history',
+            'question_ids' => [$archivedQuestion->question_id],
+        ]);
+        $forceDeleteResp->assertRedirect(route('admin.questions.index', ['status' => 'ARCHIVED']));
+        $this->assertDatabaseMissing('attempt_response', [
+            'question_id' => $archivedQuestion->question_id,
+        ]);
+        $this->assertDatabaseMissing('questions', [
+            'question_id' => $archivedQuestion->question_id,
+        ]);
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $activeQuestion->question_id,
+        ]);
+    }
 }

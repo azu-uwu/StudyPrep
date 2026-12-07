@@ -287,17 +287,18 @@ class TestFormService
      * - Chặn câu hỏi làm vượt quá số lượng tối đa của Part hoặc tổng chỉ tiêu đề.
      *
      * @param  array<int, int|string>  $questionIds
-     * @return array{attached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
+     * @return array{attached: int, detached: int, skipped: int, rejected_skill: int, rejected_limit: int, activated: int}
      */
     public function attachQuestions(
         TestForm $testForm,
         array $questionIds,
         ?int $preferredSequenceNo = null,
-        bool $autoActivateDrafts = true
+        bool $autoActivateDrafts = true,
+        string $replaceMode = 'append'
     ): array {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $questionIds), fn (int $id): bool => $id > 0)));
         if (empty($cleanIds)) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
         $testForm->loadMissing('blueprint');
@@ -312,10 +313,46 @@ class TestFormService
             ->keyBy('question_id');
 
         if ($candidates->isEmpty()) {
-            return ['attached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
+            return ['attached' => 0, 'detached' => 0, 'skipped' => 0, 'rejected_skill' => 0, 'rejected_limit' => 0, 'activated' => 0];
         }
 
-        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts): array {
+        $normalizedReplaceMode = in_array($replaceMode, ['append', 'replace_parts', 'replace_all'], true)
+            ? $replaceMode
+            : 'append';
+
+        return DB::transaction(function () use ($testForm, $cleanIds, $candidates, $partTargets, $totalTarget, $preferredSequenceNo, $autoActivateDrafts, $normalizedReplaceMode): array {
+            $detachedCount = 0;
+            if ($normalizedReplaceMode === 'replace_all') {
+                $detachedCount = DB::table('test_form_question')
+                    ->where('test_form_id', $testForm->test_form_id)
+                    ->delete();
+            } elseif ($normalizedReplaceMode === 'replace_parts') {
+                $incomingPartCodes = $candidates
+                    ->map(fn (Question $q): string => strtoupper((string) ($q->section?->code ?? '')))
+                    ->filter(fn (string $code): bool => $code !== '' && array_key_exists($code, $partTargets))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (! empty($incomingPartCodes)) {
+                    $detachIds = DB::table('test_form_question')
+                        ->join('questions', 'questions.question_id', '=', 'test_form_question.question_id')
+                        ->join('exam_section', 'exam_section.section_id', '=', 'questions.section_id')
+                        ->where('test_form_question.test_form_id', $testForm->test_form_id)
+                        ->whereIn(DB::raw('UPPER(exam_section.code)'), $incomingPartCodes)
+                        ->pluck('test_form_question.question_id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->all();
+
+                    if (! empty($detachIds)) {
+                        $detachedCount = DB::table('test_form_question')
+                            ->where('test_form_id', $testForm->test_form_id)
+                            ->whereIn('question_id', $detachIds)
+                            ->delete();
+                    }
+                }
+            }
+
             $existingRows = DB::table('test_form_question')
                 ->where('test_form_id', $testForm->test_form_id)
                 ->get(['question_id', 'sequence_no']);
@@ -407,6 +444,7 @@ class TestFormService
 
             return [
                 'attached' => count($rows),
+                'detached' => $detachedCount,
                 'skipped' => $skippedDuplicate,
                 'rejected_skill' => $rejectedSkill,
                 'rejected_limit' => $rejectedLimit,
@@ -520,7 +558,9 @@ class TestFormService
      *     warning_count: int,
      *     quota_issues: list<array{part_code: string, part_name: string, current: int, target: int, diff: int, type: string, message: string}>,
      *     wrong_skill_ids: list<int>,
-     *     format_issues: list<array{question_id: int, code: string, part_code: string, reason: string}>,
+     *     set_level_errors: list<array{group_key: string, question_set_id: ?int, primary_question_id: int, part_code: string, label: string, reason: string}>,
+     *     question_level_errors: list<array{question_id: int, code: string, part_code: string, reason: string}>,
+     *     format_issues: list<array{question_id: int, code: string, part_code: string, reason: string, is_set_error?: bool}>,
      *     duplicate_ids: list<int>,
      *     duplicate_groups: list<array{keep_id: int, duplicate_ids: list<int>, sample: string}>,
      *     cleanup_ids: list<int>
@@ -543,7 +583,9 @@ class TestFormService
 
         $countsByPart = [];
         $wrongSkillIds = [];
-        $formatIssues = [];
+        $setBuckets = [];
+        $questionLevelErrors = [];
+        $groupedSetParts = ['PART3', 'PART4', 'PART6', 'PART7', 'SPK_T4'];
 
         foreach ($attachedQuestions as $question) {
             $partCode = strtoupper((string) ($question->section?->code ?? ''));
@@ -561,7 +603,6 @@ class TestFormService
                 $countsByPart[$partCode] = ($countsByPart[$partCode] ?? 0) + 1;
             }
 
-            // Kiểm tra định dạng bắt buộc theo từng Part
             $qSet = $question->questionSet;
             $hasContent = trim((string) ($question->content ?? '')) !== '';
             $hasAudio = ! empty($qSet?->resolved_audio_url);
@@ -569,9 +610,36 @@ class TestFormService
             $hasImage = ! empty($qSet?->resolved_media_url);
             $hasStimulus = trim((string) ($qSet?->stimulus_text ?? '')) !== '';
 
-            if (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true)) {
+            if (in_array($partCode, $groupedSetParts, true)) {
+                $groupKey = $question->question_set_id
+                    ? $partCode.'_set_'.$question->question_set_id
+                    : $partCode.'_solo_'.$qId;
+                if (! isset($setBuckets[$groupKey])) {
+                    $setBuckets[$groupKey] = [
+                        'group_key' => $groupKey,
+                        'question_set_id' => $question->question_set_id ? (int) $question->question_set_id : null,
+                        'primary_question_id' => $qId,
+                        'part_code' => $partCode,
+                        'question_ids' => [],
+                        'codes' => [],
+                        'has_audio' => $hasAudio,
+                        'has_transcript' => $hasTranscript,
+                        'has_image' => $hasImage,
+                        'has_stimulus' => $hasStimulus,
+                        'needs_graphic' => false,
+                    ];
+                }
+                $setBuckets[$groupKey]['question_ids'][] = $qId;
+                $setBuckets[$groupKey]['codes'][] = $qCode;
+                if (stripos((string) ($question->content ?? ''), 'look at the graphic') !== false) {
+                    $setBuckets[$groupKey]['needs_graphic'] = true;
+                }
+            }
+
+            // Lỗi cấp Câu đơn (không lặp lại lỗi ngữ liệu cha của Cụm)
+            if (in_array($partCode, ['PART1', 'PART2'], true)) {
                 if (! $hasAudio && ! $hasTranscript) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
@@ -579,7 +647,7 @@ class TestFormService
                     ];
                 }
                 if ($partCode === 'PART1' && ! $hasImage) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
@@ -588,18 +656,9 @@ class TestFormService
                 }
             }
 
-            if (in_array($partCode, ['PART6', 'PART7'], true) && ! $hasStimulus && ! $hasImage) {
-                $formatIssues[] = [
-                    'question_id' => $qId,
-                    'code' => $qCode,
-                    'part_code' => $partCode,
-                    'reason' => "{$partCode} đang thiếu đoạn văn đọc hiểu (stimulus_text)",
-                ];
-            }
-
             if ($partCode === 'WRITING_T1') {
                 if (! $hasImage) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
@@ -607,7 +666,7 @@ class TestFormService
                     ];
                 }
                 if (! $hasContent && ! $hasStimulus) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
@@ -615,40 +674,57 @@ class TestFormService
                     ];
                 }
             } elseif (in_array($partCode, ['WRITING_T2', 'WRITING_T3'], true) && ! $hasContent && ! $hasStimulus) {
-                $formatIssues[] = [
+                $questionLevelErrors[] = [
                     'question_id' => $qId,
                     'code' => $qCode,
                     'part_code' => $partCode,
                     'reason' => "{$partCode} đang thiếu nội dung đề bài",
                 ];
             } elseif ($partCode === 'SPK_T2' && ! $hasImage) {
-                $formatIssues[] = [
+                $questionLevelErrors[] = [
                     'question_id' => $qId,
                     'code' => $qCode,
                     'part_code' => $partCode,
                     'reason' => 'Speaking Part 2 (Mô tả tranh) đang thiếu hình ảnh minh họa',
                 ];
-            } elseif (in_array($partCode, ['SPK_T1', 'SPK_T3', 'SPK_T4', 'SPK_T5'], true) && ! $hasContent && ! $hasStimulus) {
-                $formatIssues[] = [
+            } elseif (in_array($partCode, ['SPK_T1', 'SPK_T3', 'SPK_T5'], true) && ! $hasContent && ! $hasStimulus) {
+                $questionLevelErrors[] = [
                     'question_id' => $qId,
                     'code' => $qCode,
                     'part_code' => $partCode,
                     'reason' => "{$partCode} đang thiếu nội dung câu hỏi Speaking",
                 ];
+            } elseif ($partCode === 'SPK_T4' && ! $question->question_set_id && ! $hasContent && ! $hasStimulus) {
+                $questionLevelErrors[] = [
+                    'question_id' => $qId,
+                    'code' => $qCode,
+                    'part_code' => $partCode,
+                    'reason' => 'SPK_T4 đang thiếu nội dung câu hỏi Speaking',
+                ];
             }
 
             if (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4', 'PART5', 'PART6', 'PART7'], true)) {
+                $allowsEmptyStem = in_array($partCode, ['PART1', 'PART2'], true) || ($partCode === 'PART6' && ($hasStimulus || $hasImage));
+                if (! $hasContent && ! $allowsEmptyStem) {
+                    $questionLevelErrors[] = [
+                        'question_id' => $qId,
+                        'code' => $qCode,
+                        'part_code' => $partCode,
+                        'reason' => 'Thiếu nội dung câu hỏi (content)',
+                    ];
+                }
+
                 $options = $question->relationLoaded('options') ? $question->options : $question->options()->get();
                 $expectedOptions = $partCode === 'PART2' ? 3 : 4;
                 if ($options->count() < $expectedOptions) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
                         'reason' => "Thiếu đáp án trắc nghiệm (hiện có {$options->count()}/{$expectedOptions} lựa chọn)",
                     ];
                 } elseif (! $options->contains(fn ($opt): bool => (bool) $opt->is_correct)) {
-                    $formatIssues[] = [
+                    $questionLevelErrors[] = [
                         'question_id' => $qId,
                         'code' => $qCode,
                         'part_code' => $partCode,
@@ -657,6 +733,60 @@ class TestFormService
                 }
             }
         }
+
+        // Kiểm tra lỗi cấp Cụm (mỗi question_set chỉ xuất 1 dòng thông báo chung)
+        $setLevelErrors = [];
+        foreach ($setBuckets as $bucket) {
+            $pCode = $bucket['part_code'];
+            $reasons = [];
+
+            if (in_array($pCode, ['PART3', 'PART4'], true)) {
+                if (! $bucket['has_audio'] && ! $bucket['has_transcript']) {
+                    $reasons[] = 'Đang thiếu kịch bản nghe (transcript) / file Audio';
+                }
+                if ($bucket['needs_graphic'] && ! $bucket['has_image']) {
+                    $reasons[] = 'Đang thiếu ảnh đồ họa (media_url) cho câu "Look at the graphic"';
+                }
+            } elseif (in_array($pCode, ['PART6', 'PART7'], true)) {
+                if (! $bucket['has_stimulus'] && ! $bucket['has_image']) {
+                    $reasons[] = 'Đang thiếu đoạn văn đọc hiểu (stimulus_text)';
+                }
+            } elseif ($pCode === 'SPK_T4' && $bucket['question_set_id'] !== null && ! $bucket['has_stimulus'] && ! $bucket['has_image']) {
+                $reasons[] = 'Đang thiếu bảng thông tin / ngữ liệu chung (stimulus_text)';
+            }
+
+            if (empty($reasons)) {
+                continue;
+            }
+
+            $codes = $bucket['codes'];
+            $cnt = count($codes);
+            $rangeText = $cnt > 1 ? ($codes[0].' – '.$codes[$cnt - 1]) : $codes[0];
+            $shortPart = $partNames[$pCode] ?? $pCode;
+            if (str_contains($shortPart, ':')) {
+                $shortPart = trim(explode(':', $shortPart)[0]);
+            }
+
+            $setLevelErrors[] = [
+                'group_key' => $bucket['group_key'],
+                'question_set_id' => $bucket['question_set_id'],
+                'primary_question_id' => $bucket['primary_question_id'],
+                'part_code' => $pCode,
+                'label' => "Cụm {$shortPart} ({$rangeText}, {$cnt} câu)",
+                'reason' => implode('; ', $reasons),
+            ];
+        }
+
+        $formatIssues = array_merge(
+            array_map(static fn (array $se): array => [
+                'question_id' => $se['primary_question_id'],
+                'code' => $se['label'],
+                'part_code' => $se['part_code'],
+                'reason' => $se['reason'],
+                'is_set_error' => true,
+            ], $setLevelErrors),
+            $questionLevelErrors
+        );
 
         $quotaIssues = [];
         $hasAnyAttached = $attachedQuestions->isNotEmpty();
@@ -704,6 +834,8 @@ class TestFormService
             'warning_count' => $warningCount,
             'quota_issues' => $quotaIssues,
             'wrong_skill_ids' => array_values(array_unique($wrongSkillIds)),
+            'set_level_errors' => $setLevelErrors,
+            'question_level_errors' => $questionLevelErrors,
             'format_issues' => $formatIssues,
             'duplicate_ids' => $duplicateIds,
             'duplicate_groups' => $duplicateGroups,

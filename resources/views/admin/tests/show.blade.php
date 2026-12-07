@@ -301,11 +301,65 @@
                 @endif
 
                 @if (!empty($quality['format_issues']))
+                    @php
+                        $issueEditPayloads = [];
+                        foreach ($test['skills'] ?? [] as $sk) {
+                            foreach ($sk['parts'] ?? [] as $pt) {
+                                $pCode = strtoupper((string) ($pt['code'] ?? ''));
+                                foreach ($pt['questions'] ?? [] as $qItem) {
+                                    if (!empty($qItem['is_grouped']) && !empty($qItem['child_questions'])) {
+                                        foreach ($qItem['child_questions'] as $cItem) {
+                                            $issueEditPayloads[(int) $cItem['id']] = [
+                                                'id' => (int) $cItem['id'],
+                                                'question_code' => $cItem['question_code'] ?? ('#Q-'.$cItem['id']),
+                                                'part_code' => $pCode,
+                                                'content' => $cItem['content'] ?? '',
+                                                'difficulty' => $cItem['difficulty'] ?? 'MEDIUM',
+                                                'correct_option' => $cItem['correct_option'] ?? 'A',
+                                                'options' => $cItem['options'] ?? [],
+                                                'transcript' => $qItem['transcript'] ?? '',
+                                                'stimulus_text' => $qItem['stimulus_text'] ?? '',
+                                                'image_url' => $qItem['image_url'] ?? ($cItem['image_url'] ?? ''),
+                                                'explanation' => $cItem['explanation'] ?? '',
+                                            ];
+                                        }
+                                    } elseif (!empty($qItem['id'])) {
+                                        $issueEditPayloads[(int) $qItem['id']] = [
+                                            'id' => (int) $qItem['id'],
+                                            'question_code' => $qItem['question_code'] ?? ('#Q-'.$qItem['id']),
+                                            'part_code' => $pCode,
+                                            'content' => $qItem['content'] ?? '',
+                                            'difficulty' => $qItem['difficulty'] ?? 'MEDIUM',
+                                            'correct_option' => $qItem['correct_option'] ?? 'A',
+                                            'options' => $qItem['options'] ?? [],
+                                            'transcript' => $qItem['transcript'] ?? '',
+                                            'stimulus_text' => $qItem['stimulus_text'] ?? '',
+                                            'image_url' => $qItem['image_url'] ?? '',
+                                            'explanation' => $qItem['explanation'] ?? '',
+                                        ];
+                                    }
+                                }
+                            }
+                        }
+                    @endphp
                     <div style="background: #ffffff; border: 1px solid #fde68a; border-radius: 10px; padding: 12px 14px;">
                         <div style="font-weight: 800; color: #b45309; margin-bottom: 6px;">4. Câu thiếu định dạng / media / đáp án ({{ count($quality['format_issues']) }})</div>
                         <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #334155;">
                             @foreach (array_slice($quality['format_issues'], 0, 6) as $fi)
-                                <li><strong>{{ $fi['code'] }}</strong> ({{ $fi['part_code'] }}): {{ $fi['reason'] }}</li>
+                                <li>
+                                    @if (!empty($fi['is_set_error']))
+                                        <strong>{{ $fi['code'] }}</strong>: {{ $fi['reason'] }}
+                                    @else
+                                        <strong>{{ $fi['code'] }}</strong> ({{ $fi['part_code'] }}): {{ $fi['reason'] }}
+                                    @endif
+                                    @if (!empty($issueEditPayloads[(int) ($fi['question_id'] ?? 0)]))
+                                        <button type="button"
+                                                onclick='openEditTestQuestionModal(@json($issueEditPayloads[(int) $fi["question_id"]]))'
+                                                style="margin-left: 6px; padding: 2px 8px; border-radius: 6px; border: 1px solid #f59e0b; background: #fffbeb; color: #b45309; font-size: 11.5px; font-weight: 700; cursor: pointer;">
+                                            {{ !empty($fi['is_set_error']) ? 'Sửa cụm câu hỏi' : 'Sửa ngay' }} &rarr;
+                                        </button>
+                                    @endif
+                                </li>
                             @endforeach
                             @if (count($quality['format_issues']) > 6)
                                 <li style="font-style: italic; color: #64748b;">... và {{ count($quality['format_issues']) - 6 }} lỗi định dạng khác.</li>
@@ -438,19 +492,60 @@
                                     @foreach ($part['questions'] as $item)
                                         @if (!empty($item['is_grouped']))
                                             {{-- NHÓM CÂU HỎI (QUESTION SET) --}}
-                                            <div style="border: 1.5px solid #c7d2fe; border-radius: 12px; background: #fdfdfd; overflow: hidden;">
-                                                <div style="background: #eef2ff; padding: 12px 18px; border-bottom: 1px solid #c7d2fe; display: flex; align-items: center; justify-content: space-between;">
-                                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                            @php
+                                                $pCodeUpper = strtoupper((string) ($part['code'] ?? ''));
+                                                $groupMissingStim = in_array($pCodeUpper, ['PART6', 'PART7'], true)
+                                                    && trim((string) ($item['stimulus_text'] ?? '')) === ''
+                                                    && empty($item['image_url']);
+                                                $groupMissingAudio = in_array($pCodeUpper, ['PART3', 'PART4'], true)
+                                                    && trim((string) ($item['transcript'] ?? '')) === ''
+                                                    && empty($item['audio_url']);
+                                                $firstChild = $item['child_questions'][0] ?? null;
+                                                $groupEditPayload = $firstChild ? [
+                                                    'id' => (int) $firstChild['id'],
+                                                    'question_code' => $firstChild['question_code'] ?? ('#Q-'.$firstChild['id']),
+                                                    'part_code' => $pCodeUpper,
+                                                    'content' => $firstChild['content'] ?? '',
+                                                    'difficulty' => $firstChild['difficulty'] ?? 'MEDIUM',
+                                                    'correct_option' => $firstChild['correct_option'] ?? 'A',
+                                                    'options' => $firstChild['options'] ?? [],
+                                                    'transcript' => $item['transcript'] ?? '',
+                                                    'stimulus_text' => $item['stimulus_text'] ?? '',
+                                                    'image_url' => $item['image_url'] ?? '',
+                                                    'explanation' => $firstChild['explanation'] ?? '',
+                                                ] : null;
+                                            @endphp
+                                            <div style="border: 1.5px solid {{ ($groupMissingStim || $groupMissingAudio) ? '#fca5a5' : '#c7d2fe' }}; border-radius: 12px; background: #fdfdfd; overflow: hidden;">
+                                                <div style="background: {{ ($groupMissingStim || $groupMissingAudio) ? '#fef2f2' : '#eef2ff' }}; padding: 12px 18px; border-bottom: 1px solid {{ ($groupMissingStim || $groupMissingAudio) ? '#fecaca' : '#c7d2fe' }}; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                                         <span style="font-size: 12px; font-weight: 800; background: #4338ca; color: #fff; padding: 2px 7px; border-radius: 5px;">
                                                             QUESTION SET
                                                         </span>
                                                         <span style="font-size: 13.5px; font-weight: 700; color: #1e1b4b;">
                                                             {{ str_replace(['—', '–'], '-', $item['group_title']) }}
                                                         </span>
+                                                        @if ($groupMissingStim)
+                                                            <span style="font-size: 11.5px; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; padding: 2px 8px; border-radius: 999px;">
+                                                                ⚠ Thiếu đoạn văn đọc hiểu
+                                                            </span>
+                                                        @elseif ($groupMissingAudio)
+                                                            <span style="font-size: 11.5px; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; padding: 2px 8px; border-radius: 999px;">
+                                                                ⚠ Thiếu transcript / audio
+                                                            </span>
+                                                        @endif
                                                     </div>
-                                                    <span style="font-size: 12px; color: #4338ca; font-weight: 600;">
-                                                        Gồm {{ count($item['child_questions']) }} câu hỏi con
-                                                    </span>
+                                                    <div style="display: flex; align-items: center; gap: 10px;">
+                                                        <span style="font-size: 12px; color: #4338ca; font-weight: 600;">
+                                                            Gồm {{ count($item['child_questions']) }} câu hỏi con
+                                                        </span>
+                                                        @if ($groupEditPayload)
+                                                            <button type="button"
+                                                                    onclick='openEditTestQuestionModal(@json($groupEditPayload))'
+                                                                    style="padding: 4px 10px; border-radius: 7px; border: 1px solid #818cf8; background: #ffffff; color: #4338ca; font-size: 12px; font-weight: 700; cursor: pointer;">
+                                                                Sửa cụm câu hỏi &rarr;
+                                                            </button>
+                                                        @endif
+                                                    </div>
                                                 </div>
 
                                                 <div style="padding: 12px 18px; background: #ffffff; border-bottom: 1px dashed #e2e8f0; font-size: 13px; color: #475569; line-height: 1.6;">
@@ -767,10 +862,15 @@
             <button type="button" class="admin-modal-close" onclick="closeEditTestQuestionModal()">&times;</button>
         </div>
 
-        <form method="POST" action="" id="formEditTestQuestion">
+        <form method="POST" action="" id="formEditTestQuestion" enctype="multipart/form-data">
             @csrf
             @method('PUT')
             <div class="admin-modal-body" style="padding: 20px;">
+                <div class="form-group-admin" id="editTestQStimulusWrap" style="display: none; margin-bottom: 14px;">
+                    <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 5px;">Đoạn văn đọc hiểu chung cho cả cụm (Part 6 / Part 7)</label>
+                    <textarea name="stimulus_text" id="editTestQStimulus" rows="4" class="form-control-admin" placeholder="Nhập đoạn văn đọc hiểu (cập nhật đồng bộ cho toàn bộ câu trong cụm)..." style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px;" oninput="markTestUnsaved()"></textarea>
+                </div>
+
                 <div class="form-group-admin" style="margin-bottom: 14px;">
                     <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 5px;">Nội dung câu hỏi / Văn bản đề <span style="color: #dc2626;">*</span></label>
                     <textarea name="content" id="editTestQContent" rows="3" class="form-control-admin" required style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px;" oninput="markTestUnsaved()"></textarea>
@@ -823,9 +923,28 @@
                     <div id="editTestQTtsStatus" style="font-size: 12px; color: #059669; margin-top: 4px; display: none;"></div>
                 </div>
 
-                <div>
+                <div style="margin-bottom: 14px;">
                     <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 5px;">Giải thích đáp án</label>
                     <textarea name="explanation" id="editTestQExplanation" rows="2" class="form-control-admin" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px;"></textarea>
+                </div>
+
+                <div style="border-top: 1px solid #edf0f7; padding-top: 12px;">
+                    <label for="editTestQImageFile" style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 5px;">Hình ảnh minh họa / Ảnh bài đọc (Part 1, Part 6/7, Speaking T2, Writing T1)</label>
+                    <div id="editTestQImageDropzone"
+                         tabindex="0"
+                         style="border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 10px 12px; background: #f8fafc; cursor: pointer; transition: border-color .15s, background .15s;"
+                         onclick="if (event.target.tagName !== 'INPUT') document.getElementById('editTestQImageFile').click();"
+                         ondragover="event.preventDefault(); this.style.borderColor='#4f46e5'; this.style.background='#eef2ff';"
+                         ondragleave="this.style.borderColor='#94a3b8'; this.style.background='#f8fafc';"
+                         ondrop="handleEditTestQImageDrop(event)">
+                        <input type="file" id="editTestQImageFile" name="image_file" accept="image/png,image/jpeg,image/gif,image/webp" class="form-control-admin" style="width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #ffffff;" onchange="previewEditTestQImage(this)">
+                        <div style="font-size: 11.5px; color: #64748b; margin-top: 6px;">
+                            Kéo thả ảnh vào đây, chọn tệp hoặc nhấn <strong>Ctrl + V</strong> để dán ảnh trực tiếp từ bộ nhớ tạm (Win + Shift + S).
+                        </div>
+                    </div>
+                    <div id="editTestQImagePreviewWrap" style="display: none; margin-top: 8px;">
+                        <img id="editTestQImagePreview" src="" alt="Preview" style="max-width: 100%; max-height: 160px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: contain;">
+                    </div>
                 </div>
             </div>
 
@@ -1284,6 +1403,29 @@
         document.getElementById('editTestQTranscript').value = q.transcript || q.content || '';
         document.getElementById('editTestQExplanation').value = q.explanation || '';
 
+        var stimWrap = document.getElementById('editTestQStimulusWrap');
+        var stimInput = document.getElementById('editTestQStimulus');
+        if (stimWrap && stimInput) {
+            var partUpper = String(q.part_code || '').toUpperCase();
+            var hasStim = partUpper === 'PART6' || partUpper === 'PART7' || (q.stimulus_text && String(q.stimulus_text).trim() !== '');
+            stimWrap.style.display = hasStim ? 'block' : 'none';
+            stimInput.value = q.stimulus_text || '';
+        }
+
+        var imgFileInput = document.getElementById('editTestQImageFile');
+        var imgWrap = document.getElementById('editTestQImagePreviewWrap');
+        var imgEl = document.getElementById('editTestQImagePreview');
+        if (imgFileInput) imgFileInput.value = '';
+        if (imgWrap && imgEl) {
+            if (q.image_url) {
+                imgEl.src = q.image_url;
+                imgWrap.style.display = 'block';
+            } else {
+                imgEl.removeAttribute('src');
+                imgWrap.style.display = 'none';
+            }
+        }
+
         var optMap = { A: '', B: '', C: '', D: '' };
         if (Array.isArray(q.options)) {
             q.options.forEach(function(o) {
@@ -1302,6 +1444,60 @@
 
         document.getElementById('modal-edit-test-question').classList.add('open');
     }
+
+    function assignEditTestQImageFile(file) {
+        var input = document.getElementById('editTestQImageFile');
+        if (!input || !file) return;
+        try {
+            var dt = new DataTransfer();
+            dt.items.add(file);
+            input.files = dt.files;
+        } catch (err) {}
+        previewEditTestQImage(input, file);
+    }
+
+    function handleEditTestQImageDrop(event) {
+        event.preventDefault();
+        var zone = document.getElementById('editTestQImageDropzone');
+        if (zone) {
+            zone.style.borderColor = '#94a3b8';
+            zone.style.background = '#f8fafc';
+        }
+        var files = event.dataTransfer && event.dataTransfer.files;
+        if (files && files.length > 0 && files[0].type && files[0].type.indexOf('image/') === 0) {
+            assignEditTestQImageFile(files[0]);
+        }
+    }
+
+    function previewEditTestQImage(input, fallbackFile) {
+        var imgWrap = document.getElementById('editTestQImagePreviewWrap');
+        var imgEl = document.getElementById('editTestQImagePreview');
+        if (!imgWrap || !imgEl) return;
+        var file = (input && input.files && input.files[0]) ? input.files[0] : fallbackFile;
+        if (file) {
+            imgEl.src = URL.createObjectURL(file);
+            imgWrap.style.display = 'block';
+            markTestUnsaved();
+        }
+    }
+
+    document.addEventListener('paste', function (event) {
+        var modal = document.getElementById('modal-edit-test-question');
+        if (!modal || !modal.classList.contains('open')) return;
+        var items = (event.clipboardData && event.clipboardData.items) ? event.clipboardData.items : [];
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].type && items[i].type.indexOf('image/') === 0) {
+                var blob = items[i].getAsFile();
+                if (blob) {
+                    event.preventDefault();
+                    var ext = (blob.type && blob.type.split('/')[1]) ? blob.type.split('/')[1].replace('jpeg', 'jpg') : 'png';
+                    var pastedFile = new File([blob], 'pasted_' + Date.now() + '.' + ext, { type: blob.type || 'image/png' });
+                    assignEditTestQImageFile(pastedFile);
+                    break;
+                }
+            }
+        }
+    });
 
     function closeEditTestQuestionModal() {
         document.getElementById('modal-edit-test-question').classList.remove('open');

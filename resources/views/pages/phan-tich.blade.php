@@ -667,10 +667,12 @@
                 @endif
             </div>
 
-            <div style="margin-top: 18px;">
-                <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/cai-thien?tab=weakness')">
-                    Xem tất cả điểm yếu &amp; Đề xuất luyện tập
-                </x-button>
+            <div id="ptAllWeaknessesBtnWrap" @if(empty($topWeakPoints)) style="display: none;" @else style="margin-top: 18px;" @endif>
+                @if(!empty($topWeakPoints))
+                    <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/cai-thien?tab=weakness')">
+                        Xem tất cả điểm yếu &amp; Đề xuất luyện tập
+                    </x-button>
+                @endif
             </div>
         </div>
     </section>
@@ -764,11 +766,13 @@
             </div>
 
             {{-- Nút Xem chi tiết từ vựng --}}
-            <div style="margin-top: 18px;">
-                <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/tu-vung')">
-                    Xem chi tiết từ vựng
-                </x-button>
-            </div>
+            @if(($vocabStats['total_learned'] ?? 0) > 0)
+                <div style="margin-top: 18px;">
+                    <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/tu-vung')">
+                        Xem chi tiết từ vựng
+                    </x-button>
+                </div>
+            @endif
         </div>
     </section>
 
@@ -825,11 +829,13 @@
             @endforelse
         </div>
 
-        <div style="margin-top: 18px;">
-            <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/lich-su')">
-                Xem tất cả
-            </x-button>
-        </div>
+        @if(!empty($recentActivities))
+            <div style="margin-top: 18px;">
+                <x-button variant="primary" size="medium" class="pt-btn-full-width" :href="url('/lich-su')">
+                    Xem tất cả
+                </x-button>
+            </div>
+        @endif
     </section>
 
 </div>
@@ -1507,6 +1513,8 @@
 
         // 6. Cập nhật Top 3 Điểm yếu
         const topWeakContainer = document.getElementById('ptTopWeaknessesContainer');
+        const allWeaknessesBtnWrap = document.getElementById('ptAllWeaknessesBtnWrap');
+        const weaknessDetailUrl = @json(url('/cai-thien?tab=weakness'));
         if (topWeakContainer) {
             const twp = result.top_weak_points || [];
             if (twp.length === 0) {
@@ -1516,6 +1524,11 @@
                         <p style="font-size: 13px; margin: 0; color: var(--sp-text-light, #94A3B8);">Bạn đang duy trì độ thành thạo tốt trên các phần thi đã làm (đều từ 60% trở lên).</p>
                     </div>
                 `;
+                if (allWeaknessesBtnWrap) {
+                    allWeaknessesBtnWrap.innerHTML = '';
+                    allWeaknessesBtnWrap.style.display = 'none';
+                    allWeaknessesBtnWrap.style.marginTop = '';
+                }
             } else {
                 let weakHtml = '<div class="pt-card-box pt-card-box--flush" style="margin-top: 14px; margin-bottom: 16px;">';
                 twp.forEach((item, idx) => {
@@ -1546,6 +1559,11 @@
                 });
                 weakHtml += '</div>';
                 topWeakContainer.innerHTML = weakHtml;
+                if (allWeaknessesBtnWrap) {
+                    allWeaknessesBtnWrap.style.display = '';
+                    allWeaknessesBtnWrap.style.marginTop = '18px';
+                    allWeaknessesBtnWrap.innerHTML = `<a href="${weaknessDetailUrl}" class="pt-btn-full-width sp-btn sp-btn--primary sp-btn--medium">Xem tất cả điểm yếu &amp; Đề xuất luyện tập</a>`;
+                }
             }
         }
     }

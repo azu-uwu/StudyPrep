@@ -1,4 +1,12 @@
-<x-layouts.app active="tu-vung" :title="'Flashcard - ' . ($topic['name'] ?? 'Học từ vựng')">
+@php
+    $isLearnedMode = $isLearnedMode ?? false;
+    $backUrl = $isLearnedMode
+        ? route('tu-vung.learned.chon-tu')
+        : route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]);
+    $backTitle = 'Quay lại chọn từ';
+@endphp
+
+<x-layouts.app active="tu-vung" :title="'Flashcard - ' . ($topic['name'] ?? ($isLearnedMode ? 'Từ vựng đã học' : 'Học từ vựng'))">
 
 @push('styles')
     {{-- CSS riêng cho trang Flashcard và các màn hình Luyện tập --}}
@@ -99,11 +107,11 @@
     {{-- ===== 1. HEADER: QUAY LẠI, TIÊU ĐỀ & TIẾN ĐỘ ===== --}}
     <div class="tv-fc-header">
         <div class="tv-fc-header-left">
-            <a href="{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}"
+            <a href="{{ $backUrl }}"
                class="tv-fc-back-btn"
                id="fcHeaderBackBtn"
-               title="Quay lại chọn từ"
-               aria-label="Quay lại chọn từ"
+               title="{{ $backTitle }}"
+               aria-label="{{ $backTitle }}"
                onclick="handleHeaderBack(event)">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                     <path d="M15 19l-7-7 7-7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -246,7 +254,7 @@
 
                                 {{-- Câu ví dụ song ngữ --}}
                                 <div class="tv-fc-example-card" id="fcExampleContainer">
-                                    <div class="tv-fc-example-en-line">
+                                    <div class="tv-fc-example-en-line" id="fcExampleEnLine">
                                         <span id="fcExampleEn">The examination will start tomorrow.</span>
                                         <button type="button"
                                                 class="tv-audio-round-btn tv-audio-round-btn--sm"
@@ -404,16 +412,18 @@
                             <span>Chính xác!</span>
                         </div>
                         <div class="tv-feedback-tools">
-                            <button type="button" class="tv-feedback-icon-btn" title="Lưu từ vựng" aria-label="Lưu từ vựng">
+                            <button type="button"
+                                    class="tv-feedback-icon-btn"
+                                    id="btnFeedbackSaveVocab"
+                                    style="display: none;"
+                                    title="Lưu từ vựng"
+                                    aria-label="Lưu từ vựng"
+                                    onclick="handleFeedbackSaveClick()">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
                                 </svg>
                             </button>
-                            <button type="button" class="tv-feedback-icon-btn" title="Thu gọn" aria-label="Thu gọn" onclick="closeFeedbackDrawer()">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                                    <polyline points="6 9 12 15 18 9"></polyline>
-                                </svg>
-                            </button>
+ 
                         </div>
                     </div>
 
@@ -438,7 +448,7 @@
                                 <div class="tv-feedback-example-vi" id="feedbackExampleVi">Khi hai bạn nam đánh nhau trong lớp, giáo viên đã gửi họ tới văn phòng hiệu trưởng.</div>
                             </div>
 
-                            <button type="button" class="tv-feedback-trans-btn" onclick="toggleFeedbackTranslation()">
+                            <button type="button" class="tv-feedback-trans-btn" id="feedbackTransBtn" onclick="toggleFeedbackTranslation()">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M5 8l6 6"></path><path d="M4 14l6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path>
                                     <path d="M22 22l-5-10-5 10"></path><path d="M14 18h6"></path>
@@ -475,7 +485,11 @@
 
                 <h2 class="tv-fc-complete-title">Xuất sắc! Bạn đã hoàn thành phiên học</h2>
                 <p class="tv-fc-complete-desc">
-                    Bạn đã ôn luyện toàn bộ các từ vựng đã chọn trong chủ đề <strong>{{ $topic['name'] ?? 'từ vựng' }}</strong>.
+                    @if($isLearnedMode)
+                        Bạn đã ôn luyện toàn bộ các từ vựng đã học.
+                    @else
+                        Bạn đã ôn luyện toàn bộ các từ vựng đã chọn trong chủ đề <strong>{{ $topic['name'] ?? 'từ vựng' }}</strong>.
+                    @endif
                 </p>
 
                 <div class="tv-fc-complete-stats">
@@ -494,12 +508,12 @@
                         ↻ Học lại phiên này
                     </x-button>
 
-                    <x-button variant="neutral" size="medium" href="{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}">
+                    <x-button variant="neutral" size="medium" href="{{ $backUrl }}">
                         Chọn từ khác
                     </x-button>
 
-                    <x-button variant="neutral" size="medium" href="{{ route('tu-vung.show', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}">
-                        Về danh sách từ vựng
+                    <x-button variant="neutral" size="medium" href="{{ $isLearnedMode ? route('tu-vung.learned') : route('tu-vung.show', ['topicId' => $topicId ?? ($topic['topic_id'] ?? 'test-1')]) }}">
+                        {{ $isLearnedMode ? 'Về từ vựng đã học' : 'Về danh sách từ vựng' }}
                     </x-button>
                 </div>
             </div>
@@ -515,15 +529,17 @@
                     <line x1="12" y1="16" x2="12.01" y2="16"></line>
                 </svg>
             </div>
-            <h2 class="tv-fc-complete-title">Chưa có từ vựng nào được chọn</h2>
-            <p class="tv-fc-complete-desc">Hãy quay lại trang chọn từ để chọn các từ vựng bạn muốn học qua Flashcard.</p>
-            <x-button variant="primary" size="medium" href="{{ route('tu-vung.chon-tu', ['topicId' => $topicId ?? 'test-1']) }}">
-                Quay lại chọn từ
+            <h2 class="tv-fc-complete-title">{{ $isLearnedMode ? 'Chưa có từ vựng nào để ôn tập' : 'Chưa có từ vựng nào được chọn' }}</h2>
+            <p class="tv-fc-complete-desc">{{ $isLearnedMode ? 'Bạn chưa học từ vựng nào. Hãy chọn một chủ đề để bắt đầu học qua Flashcard.' : 'Hãy quay lại trang chọn từ để chọn các từ vựng bạn muốn học qua Flashcard.' }}</p>
+            <x-button variant="primary" size="medium" href="{{ $isLearnedMode ? route('tu-vung') : route('tu-vung.chon-tu', ['topicId' => $topicId ?? 'test-1']) }}">
+                {{ $isLearnedMode ? 'Về danh mục Từ vựng' : 'Quay lại chọn từ' }}
             </x-button>
         </div>
     @endif
 
 </div>
+
+<x-save-vocab-to-topic-modal />
 
 @push('scripts')
 <script>
@@ -647,6 +663,8 @@
         const bWord = document.getElementById('fcBackWord');
         const bPhonetic = document.getElementById('fcBackPhonetic');
         const bMeaning = document.getElementById('fcBackMeaning');
+        const bExampleContainer = document.getElementById('fcExampleContainer');
+        const bExampleEnLine = document.getElementById('fcExampleEnLine');
         const bExampleEn = document.getElementById('fcExampleEn');
         const bExampleVi = document.getElementById('fcExampleVi');
 
@@ -654,18 +672,25 @@
         if (bPhonetic) bPhonetic.textContent = vocab.pronunciation || '';
         if (bMeaning) bMeaning.textContent = vocab.meaning_vi || '';
 
-        // Highlight từ vựng trong câu ví dụ
-        if (bExampleEn) {
-            const enText = vocab.example_en || '';
-            const targetWord = vocab.word || '';
-            if (targetWord && enText) {
-                const regex = new RegExp('\\b(' + escapeRegExp(targetWord) + '[a-z]*)\\b', 'gi');
-                bExampleEn.innerHTML = escapeHtml(enText).replace(regex, '<span class="tv-fc-highlight-term">$1</span>');
-            } else {
-                bExampleEn.textContent = enText;
-            }
+        const enText = (vocab.example_en || '').trim();
+        const viText = (vocab.example_vi || '').trim();
+        const hasExample = enText.length > 0 || viText.length > 0;
+
+        if (bExampleContainer) {
+            bExampleContainer.style.display = hasExample ? '' : 'none';
         }
-        if (bExampleVi) bExampleVi.textContent = vocab.example_vi || '';
+
+        if (bExampleEnLine) {
+            bExampleEnLine.style.display = enText.length > 0 ? '' : 'none';
+        }
+
+        // Highlight từ vựng trong câu ví dụ
+        renderHighlightedExample(bExampleEn, enText, vocab.word || '', '<span class="tv-fc-highlight-term">', '</span>');
+
+        if (bExampleVi) {
+            bExampleVi.textContent = viText;
+            bExampleVi.style.display = viText.length > 0 ? '' : 'none';
+        }
     }
 
     // 4. Lật thẻ (Toggle Flip Card)
@@ -1013,8 +1038,10 @@
         const wordTitle = document.getElementById('feedbackWordTitle');
         const phonetic = document.getElementById('feedbackPhonetic');
         const meaning = document.getElementById('feedbackMeaning');
+        const exampleWrap = document.getElementById('feedbackExampleWrap');
         const exampleEn = document.getElementById('feedbackExampleEn');
         const exampleVi = document.getElementById('feedbackExampleVi');
+        const transBtn = document.getElementById('feedbackTransBtn');
 
         if (card) {
             card.className = `tv-feedback-card ${isCorrect ? 'is-correct' : 'is-incorrect'}`;
@@ -1031,20 +1058,32 @@
         if (phonetic) phonetic.textContent = vocab.pronunciation || '';
         if (meaning) meaning.textContent = vocab.meaning_vi || '';
 
+        const enText = (vocab.example_en || '').trim();
+        const viText = (vocab.example_vi || '').trim();
+        const hasExample = enText.length > 0 || viText.length > 0;
+
+        if (exampleWrap) {
+            exampleWrap.style.display = hasExample ? '' : 'none';
+        }
+
         if (exampleEn) {
-            const enText = vocab.example_en || '';
-            const targetWord = vocab.word || '';
-            if (targetWord && enText) {
-                const regex = new RegExp('\\b(' + escapeRegExp(targetWord) + '[a-z]*)\\b', 'gi');
-                exampleEn.innerHTML = escapeHtml(enText).replace(regex, '<strong>$1</strong>');
-            } else {
-                exampleEn.textContent = enText;
-            }
+            exampleEn.style.display = enText.length > 0 ? '' : 'none';
+            renderHighlightedExample(exampleEn, enText, vocab.word || '', '<strong>', '</strong>');
         }
 
         if (exampleVi) {
-            exampleVi.textContent = vocab.example_vi || '';
-            exampleVi.style.display = 'none';
+            exampleVi.textContent = viText;
+            exampleVi.style.display = (enText.length === 0 && viText.length > 0) ? 'block' : 'none';
+        }
+
+        if (transBtn) {
+            transBtn.style.display = (enText.length > 0 && viText.length > 0) ? '' : 'none';
+        }
+
+        const saveBtn = document.getElementById('btnFeedbackSaveVocab');
+        if (saveBtn) {
+            const isSystemVocab = Boolean(vocab && vocab.is_system_topic === true);
+            saveBtn.style.display = isSystemVocab ? '' : 'none';
         }
 
         if (drawer) {
@@ -1176,6 +1215,10 @@
     }
 
     document.addEventListener('keydown', function (e) {
+        if (document.querySelector('.sp-modal:not([hidden])')) {
+            return;
+        }
+
         if (e.key === 'Enter') {
             // Nếu con trỏ đang trong ô input, sự kiện đã được handlePracticeInputKeyDown xử lý riêng
             if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
@@ -1249,6 +1292,16 @@
         return map[lower] || lower;
     }
 
+    function renderHighlightedExample(element, enText, targetWord, openTag, closeTag) {
+        if (!element) return;
+        if (targetWord && enText) {
+            const regex = new RegExp('\\b(' + escapeRegExp(targetWord) + '[a-z]*)\\b', 'gi');
+            element.innerHTML = escapeHtml(enText).replace(regex, `${openTag}$1${closeTag}`);
+        } else {
+            element.textContent = enText;
+        }
+    }
+
     function escapeRegExp(string) {
         return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
@@ -1257,6 +1310,13 @@
         const div = document.createElement('div');
         div.textContent = string;
         return div.innerHTML;
+    }
+
+    function handleFeedbackSaveClick() {
+        const vocab = flashcardList[currentIndex] || null;
+        if (typeof window.spOpenSaveVocabToTopicModal === 'function') {
+            window.spOpenSaveVocabToTopicModal(vocab);
+        }
     }
 </script>
 @endpush

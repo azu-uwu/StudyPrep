@@ -4,14 +4,53 @@ namespace App\Http\Controllers;
 
 use App\Models\Topic;
 use App\Models\Vocabulary;
+use App\Services\IpaPronunciationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class PersonalTopicController extends Controller
 {
+    /**
+     * Lấy danh sách chủ đề cá nhân của học viên đang đăng nhập.
+     */
+    public function myTopics(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            abort(401, 'Vui lòng đăng nhập để thực hiện chức năng này.');
+        }
+
+        if (method_exists($user, 'isLocked') && $user->isLocked()) {
+            abort(403, 'Tài khoản của bạn đã bị khóa.');
+        }
+
+        $authUserId = (int) ($user->user_id ?? Auth::id());
+
+        $topics = Topic::ownedBy($authUserId)
+            ->withCount('vocabularies')
+            ->orderBy('topic_id')
+            ->get()
+            ->map(fn (Topic $topic): array => [
+                'topic_id' => $topic->topic_id,
+                'name' => $topic->name,
+                'description' => $topic->description,
+                'total_vocabularies' => (int) ($topic->vocabularies_count ?? 0),
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'topics' => $topics,
+        ]);
+    }
+
     /**
      * Tạo chủ đề từ vựng cá nhân mới cho học viên đang đăng nhập (BE-008.2.1).
      */
@@ -312,6 +351,208 @@ class PersonalTopicController extends Controller
     }
 
     /**
+     * Tra cứu / sinh phiên âm IPA tự động cho từ vựng cá nhân (chỉ trả kết quả gợi ý, không tự ghi vào CSDL).
+     */
+    public function generatePronunciation(Request $request, IpaPronunciationService $ipaService): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            abort(401, 'Vui lòng đăng nhập để thực hiện chức năng này.');
+        }
+
+        if (method_exists($user, 'isLocked') && $user->isLocked()) {
+            abort(403, 'Tài khoản của bạn đã bị khóa.');
+        }
+
+        $request->merge([
+            'word' => is_string($request->input('word')) ? trim($request->input('word')) : $request->input('word'),
+            'part_of_speech' => is_string($request->input('part_of_speech')) && trim($request->input('part_of_speech')) !== ''
+                ? trim($request->input('part_of_speech'))
+                : null,
+        ]);
+
+        $validated = $request->validate([
+            'word' => ['required', 'string', 'max:150'],
+            'part_of_speech' => ['nullable', 'string', 'max:30'],
+            'force_refresh' => ['nullable', 'boolean'],
+        ], [
+            'word.required' => 'Vui lòng nhập từ tiếng Anh.',
+            'word.string' => 'Từ tiếng Anh phải là chuỗi ký tự.',
+            'word.max' => 'Từ tiếng Anh không được vượt quá 150 ký tự.',
+            'part_of_speech.string' => 'Loại từ phải là chuỗi ký tự.',
+            'part_of_speech.max' => 'Loại từ không được vượt quá 30 ký tự.',
+        ]);
+
+        $result = $ipaService->lookup(
+            $validated['word'],
+            $validated['part_of_speech'] ?? null,
+            (bool) ($validated['force_refresh'] ?? false)
+        );
+
+        return response()->json($result);
+    }
+
+    /**
+     * Sao chép một từ vựng hệ thống thành bản sao độc lập trong chủ đề cá nhân của học viên.
+     */
+    public function copySystemVocabulary(Request $request, int|string $topic): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            abort(401, 'Vui lòng đăng nhập để thực hiện chức năng này.');
+        }
+
+        if (method_exists($user, 'isLocked') && $user->isLocked()) {
+            abort(403, 'Tài khoản của bạn đã bị khóa.');
+        }
+
+        $topicModel = Topic::find((int) $topic);
+
+        if ($topicModel === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Chủ đề cá nhân không tồn tại.',
+            ], 404);
+        }
+
+        if ($topicModel->user_id === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Không thể lưu từ vựng vào chủ đề hệ thống.',
+            ], 403);
+        }
+
+        $authUserId = (int) ($user->user_id ?? Auth::id());
+        if ((int) $topicModel->user_id !== $authUserId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bạn không có quyền lưu từ vựng vào chủ đề này.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'vocabulary_id' => ['required', 'integer', 'min:1'],
+        ], [
+            'vocabulary_id.required' => 'Vui lòng chọn từ vựng cần lưu.',
+            'vocabulary_id.integer' => 'Mã từ vựng không hợp lệ.',
+            'vocabulary_id.min' => 'Mã từ vựng không hợp lệ.',
+        ]);
+
+        $sourceVocab = Vocabulary::query()
+            ->with('topic')
+            ->find((int) $validated['vocabulary_id']);
+
+        if ($sourceVocab === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Từ vựng nguồn không tồn tại.',
+            ], 404);
+        }
+
+        $sourceTopic = $sourceVocab->topic;
+        if ($sourceTopic !== null && $sourceTopic->user_id !== null && (int) $sourceTopic->user_id !== $authUserId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bạn không có quyền truy cập từ vựng này.',
+            ], 403);
+        }
+
+        if ($sourceTopic === null || $sourceTopic->user_id !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Chỉ có thể lưu từ vựng thuộc chủ đề hệ thống vào chủ đề cá nhân.',
+            ], 403);
+        }
+
+        $normalizedWord = mb_strtolower(trim((string) $sourceVocab->word), 'UTF-8');
+
+        $copiedVocab = DB::transaction(function () use ($topicModel, $sourceVocab, $normalizedWord): ?Vocabulary {
+            Topic::query()
+                ->where('topic_id', $topicModel->topic_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $duplicateExists = Vocabulary::query()
+                ->where('topic_id', $topicModel->topic_id)
+                ->whereRaw('LOWER(TRIM(word)) = ?', [$normalizedWord])
+                ->exists();
+
+            if ($duplicateExists) {
+                return null;
+            }
+
+            $rawPos = is_string($sourceVocab->part_of_speech) ? trim($sourceVocab->part_of_speech) : '';
+            $copiedPos = null;
+            if ($rawPos !== '') {
+                $copiedPos = mb_strlen($rawPos, 'UTF-8') > 30
+                    ? Str::limit($sourceVocab->clean_pos, 30, '')
+                    : $rawPos;
+            }
+
+            $attributes = [
+                'topic_id' => $topicModel->topic_id,
+                'word' => trim((string) $sourceVocab->word),
+                'meaning_vi' => (string) $sourceVocab->meaning_vi,
+                'part_of_speech' => $copiedPos,
+                'pronunciation' => is_string($sourceVocab->pronunciation) && trim($sourceVocab->pronunciation) !== ''
+                    ? trim($sourceVocab->pronunciation)
+                    : null,
+                'example_en' => is_string($sourceVocab->example_en) && trim($sourceVocab->example_en) !== ''
+                    ? trim($sourceVocab->example_en)
+                    : null,
+                'example_vi' => is_string($sourceVocab->example_vi) && trim($sourceVocab->example_vi) !== ''
+                    ? trim($sourceVocab->example_vi)
+                    : null,
+                'image_url' => is_string($sourceVocab->image_url) && trim($sourceVocab->image_url) !== ''
+                    ? trim($sourceVocab->image_url)
+                    : null,
+            ];
+
+            if (Schema::hasColumn('vocabularies', 'audio_url')) {
+                $attributes['audio_url'] = is_string($sourceVocab->audio_url) && trim($sourceVocab->audio_url) !== ''
+                    ? trim($sourceVocab->audio_url)
+                    : null;
+            }
+
+            return Vocabulary::create($attributes);
+        });
+
+        if ($copiedVocab === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Từ vựng này đã có trong chủ đề.',
+            ], 409);
+        }
+
+        $totalCount = $topicModel->vocabularies()->count();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã lưu từ vựng vào chủ đề thành công!',
+            'vocabulary' => [
+                'vocabulary_id' => $copiedVocab->vocabulary_id,
+                'topic_id' => $copiedVocab->topic_id,
+                'word' => $copiedVocab->word,
+                'meaning_vi' => $copiedVocab->clean_meaning_vi,
+                'part_of_speech' => $copiedVocab->clean_pos,
+                'pronunciation' => $copiedVocab->pronunciation ?? '',
+                'example_en' => $copiedVocab->example_en ?? '',
+                'example_vi' => $copiedVocab->example_vi ?? '',
+                'image_url' => $copiedVocab->image_url,
+                'cefr_level' => '',
+                'status' => 'new',
+            ],
+            'topic' => [
+                'topic_id' => $topicModel->topic_id,
+                'name' => $topicModel->name,
+                'total_vocabularies' => $totalCount,
+            ],
+        ], 201);
+    }
+
+    /**
      * Chỉnh sửa một từ vựng trong chủ đề cá nhân của học viên đang đăng nhập (BE-008.2.5).
      */
     public function updateVocabulary(Request $request, int|string $topic, int|string $vocabulary): JsonResponse|RedirectResponse
@@ -344,22 +585,31 @@ class PersonalTopicController extends Controller
             ->where('vocabulary_id', (int) $vocabulary)
             ->firstOrFail();
 
+        $hasPronunciationField = $request->exists('pronunciation');
+
         // Chuẩn hóa dữ liệu đầu vào: trim khoảng trắng ở đầu và cuối chuỗi, chuỗi rỗng chuyển về null
-        $request->merge([
+        $mergePayload = [
             'word' => is_string($request->input('word')) ? trim($request->input('word')) : $request->input('word'),
             'meaning_vi' => is_string($request->input('meaning_vi')) ? trim($request->input('meaning_vi')) : $request->input('meaning_vi'),
             'part_of_speech' => is_string($request->input('part_of_speech')) && trim($request->input('part_of_speech')) !== '' ? trim($request->input('part_of_speech')) : null,
-            'pronunciation' => is_string($request->input('pronunciation')) && trim($request->input('pronunciation')) !== '' ? trim($request->input('pronunciation')) : null,
             'example_en' => is_string($request->input('example_en')) && trim($request->input('example_en')) !== '' ? trim($request->input('example_en')) : null,
             'example_vi' => is_string($request->input('example_vi')) && trim($request->input('example_vi')) !== '' ? trim($request->input('example_vi')) : null,
             'image_url' => is_string($request->input('image_url')) && trim($request->input('image_url')) !== '' ? trim($request->input('image_url')) : null,
-        ]);
+        ];
+
+        if ($hasPronunciationField) {
+            $mergePayload['pronunciation'] = is_string($request->input('pronunciation')) && trim($request->input('pronunciation')) !== ''
+                ? trim($request->input('pronunciation'))
+                : null;
+        }
+
+        $request->merge($mergePayload);
 
         $validated = $request->validate([
             'word' => ['required', 'string', 'max:150'],
             'meaning_vi' => ['required', 'string'],
             'part_of_speech' => ['nullable', 'string', 'max:30'],
-            'pronunciation' => ['nullable', 'string', 'max:150'],
+            'pronunciation' => ['sometimes', 'nullable', 'string', 'max:150'],
             'example_en' => ['nullable', 'string'],
             'example_vi' => ['nullable', 'string'],
             'image_url' => ['nullable', 'string', 'max:500', 'url'],
@@ -380,14 +630,33 @@ class PersonalTopicController extends Controller
             'image_url.url' => 'URL hình ảnh không hợp lệ (phải bắt đầu bằng http:// hoặc https://).',
         ]);
 
-        // Cập nhật bản ghi trong bảng vocabularies
+        // Bảo vệ phiên âm hiện tại:
+        // - Nếu request không gửi trường pronunciation -> giữ nguyên giá trị hiện tại trong CSDL.
+        // - Nếu từ đã có phiên âm và request gắn cờ tự động ghi đè khi chưa xác nhận -> giữ nguyên phiên âm cũ.
+        $existingPronunciation = is_string($vocabModel->pronunciation) && trim($vocabModel->pronunciation) !== ''
+            ? trim($vocabModel->pronunciation)
+            : null;
+
+        if (! $hasPronunciationField) {
+            $nextPronunciation = $existingPronunciation;
+        } elseif (
+            $existingPronunciation !== null
+            && $request->boolean('is_auto_pronunciation')
+            && ! $request->boolean('confirm_pronunciation_overwrite')
+        ) {
+            $nextPronunciation = $existingPronunciation;
+        } else {
+            $nextPronunciation = ! empty($validated['pronunciation']) ? $validated['pronunciation'] : null;
+        }
+
+        // Cập nhật bản ghi trong bảng vocabularies (tuyệt đối không tự gọi service sinh IPA)
         // Tuyệt đối không thay đổi vocabulary_id, topic_id hoặc user_id
         // Không sửa user_vocabulary, không sửa tiến độ hay năng lượng
         $vocabModel->update([
             'word' => $validated['word'],
             'meaning_vi' => $validated['meaning_vi'],
             'part_of_speech' => ! empty($validated['part_of_speech']) ? $validated['part_of_speech'] : null,
-            'pronunciation' => ! empty($validated['pronunciation']) ? $validated['pronunciation'] : null,
+            'pronunciation' => $nextPronunciation,
             'example_en' => ! empty($validated['example_en']) ? $validated['example_en'] : null,
             'example_vi' => ! empty($validated['example_vi']) ? $validated['example_vi'] : null,
             'image_url' => ! empty($validated['image_url']) ? $validated['image_url'] : null,

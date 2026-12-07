@@ -51,13 +51,7 @@
                     <line x1="4" y1="22" x2="4" y2="15"></line>
                 </svg>
             </button>
-            <button type="button" class="sp-vp-icon-btn" title="Cài đặt">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                </svg>
-            </button>
-            <button type="button" class="sp-vp-submit-btn" onclick="handlePreSubmit()">Nộp bài</button>
+            <!-- <button type="button" class="sp-vp-submit-btn" onclick="handlePreSubmit()">Nộp bài</button> -->
         </div>
     </header>
 
@@ -84,10 +78,10 @@
             </button>
             <button type="button" class="sp-vp-nav-btn" onclick="nextQuestion()" id="nextBtn">Câu sau →</button>
         </div>
-        <div class="sp-vp-tip-banner" id="tipBanner">
+        <!-- <div class="sp-vp-tip-banner" id="tipBanner">
             <span>💡 Chạm vào từ để tra nghĩa, bôi đen cụm để dịch</span>
             <button type="button" onclick="document.getElementById('tipBanner').style.display='none'" aria-label="Đóng banner tip">✕</button>
-        </div>
+        </div> -->
     </div>
 
     {{-- 3. FORM GỬI BÀI LÀM LÊN SERVER --}}
@@ -427,37 +421,38 @@
 
                 const opts = q.options || {};
                 const labels = ['A', 'B', 'C', 'D'].filter(lbl => opts[lbl] !== undefined);
+                const isQuestionLocked = !!(isGroupCompleted || userPick);
 
                 for (const letter of labels) {
                     const text = opts[letter];
                     let rowClass = 'sp-vp-opt-row';
-                    let badgeHtml = '';
+                    if (isQuestionLocked) {
+                        rowClass += ' is-locked';
+                    }
 
                     if (isGroupCompleted && qRes) {
                         if (letter === qRes.correct_answer && letter === userPick) {
                             rowClass += ' is-correct is-selected';
-                            badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đúng</span>';
                         } else if (letter === userPick && !qRes.is_right) {
                             rowClass += ' is-incorrect is-selected';
-                            badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--incorrect">✗ Bạn chọn</span>';
                         } else if (letter === qRes.correct_answer && !qRes.is_right) {
                             rowClass += ' is-correct-target';
-                            badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
                         }
                     } else {
-                        // Nhóm đang làm (kể cả khi đã bấm Giải thích): Chỉ đánh dấu phương án đã chọn bằng màu tím chuẩn hệ thống (.is-selected), không tô vào đáp án đúng
+                        // Nhóm đang làm (kể cả khi đã bấm Giải thích): Chỉ tô hình tròn của phương án đã chọn
                         if (letter === userPick) {
                             rowClass += ' is-selected';
                         }
                     }
 
-                    const clickAction = `onclick="selectGroupAnswer(${grp.setId}, ${q.id}, '${letter}')"`;
+                    const clickAction = isQuestionLocked
+                        ? ''
+                        : `onclick="selectGroupAnswer(${grp.setId}, ${q.id}, '${letter}')"`;
 
                     questionsHtml += `
                         <div class="${rowClass}" ${clickAction}>
                             <div class="sp-vp-opt-radio">${letter}</div>
                             <div class="sp-vp-opt-text">${escapeHtml(text)}</div>
-                            ${badgeHtml}
                         </div>
                     `;
                 }
@@ -524,8 +519,9 @@
             }
 
             // Nút điều hướng đoạn trước / sau
+            const isLastGroup = (currentGroupIndex === groups.length - 1);
             document.getElementById('prevBtn').textContent = '← Đoạn trước';
-            document.getElementById('nextBtn').textContent = 'Đoạn tiếp theo →';
+            document.getElementById('nextBtn').textContent = isLastGroup ? 'Nộp bài →' : 'Đoạn tiếp theo →';
             document.getElementById('prevBtn').disabled = (currentGroupIndex === 0);
             document.getElementById('nextBtn').disabled = false;
 
@@ -539,14 +535,20 @@
         }
 
         async function selectGroupAnswer(setId, qid, letter) {
-            // Ghi nhận lựa chọn của người dùng (cho phép chọn và đổi đáp án bất kỳ lúc nào)
+            const grp = groups[currentGroupIndex];
+            if (!grp) return;
+            const gState = groupStates[grp.setId];
+            // Không cho phép chọn lại đáp án khi câu hỏi hoặc nhóm đã được chọn rồi
+            if (isCheckingAnswer || gState?.completed || userAnswers[qid]) {
+                return;
+            }
+
             userAnswers[qid] = letter;
             syncHiddenAnswerInput(qid, letter);
 
             requestVersions[qid] = (requestVersions[qid] || 0) + 1;
             const reqVersion = requestVersions[qid];
 
-            const grp = groups[currentGroupIndex];
             const answeredInGroup = grp.questions.filter(q => !!userAnswers[q.id]).length;
             const totalInGroup = grp.questions.length;
 
@@ -561,7 +563,7 @@
                 saveGroupProgress(grp, qid, reqVersion);
             } else {
                 // Đã chọn đủ cả nhóm: Kiểm tra đáp án toàn bộ nhóm
-                await submitGroupAnswers(grp);
+                await submitGroupAnswers(grp, qid);
             }
         }
 
@@ -599,9 +601,17 @@
             }
         }
 
-        async function submitGroupAnswers(grp) {
+        async function submitGroupAnswers(grp, triggerQid = null) {
             if (isCheckingAnswer) return;
             isCheckingAnswer = true;
+
+            const rollbackTriggerAnswer = () => {
+                if (triggerQid !== null) {
+                    delete userAnswers[triggerQid];
+                    const hiddenInput = document.getElementById('answer_input_' + triggerQid);
+                    if (hiddenInput) hiddenInput.remove();
+                }
+            };
 
             const groupAnswers = {};
             grp.questions.forEach(q => {
@@ -654,11 +664,13 @@
                         renderDrawerQuestions();
                     }
                 } else {
+                    rollbackTriggerAnswer();
                     alert(data?.message || 'Có lỗi khi kiểm tra nhóm câu hỏi. Vui lòng thử lại.');
                     renderCurrentGroup();
                 }
             } catch (err) {
                 console.error('Lỗi khi gửi đáp án nhóm:', err);
+                rollbackTriggerAnswer();
                 alert('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
                 renderCurrentGroup();
             } finally {
@@ -792,35 +804,36 @@
             const labels = (isPart5)
                 ? ['A', 'B', 'C', 'D'].filter(lbl => opts[lbl] !== undefined)
                 : Object.keys(opts).sort();
+            const isQuestionLocked = !!(qState?.answered || userAnswers[q.id]);
 
             for (const letter of labels) {
                 const text = opts[letter];
                 let rowClass = 'sp-vp-opt-row';
-                let badgeHtml = '';
+                if (isQuestionLocked) {
+                    rowClass += ' is-locked';
+                }
 
-                if (qState?.answered) {
+                if (qState?.answered && typeof qState.isCorrect === 'boolean') {
                     if (letter === qState.userPick && qState.isCorrect) {
                         rowClass += ' is-correct is-selected';
-                        badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đúng</span>';
                     } else if (letter === qState.userPick && !qState.isCorrect) {
                         rowClass += ' is-incorrect is-selected';
-                        badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--incorrect">✗ Bạn chọn</span>';
                     } else if (letter === qState.correctPick && !qState.isCorrect) {
                         rowClass += ' is-correct-target';
-                        badgeHtml = '<span class="sp-vp-opt-status-badge sp-vp-opt-status-badge--correct">✓ Đáp án đúng</span>';
                     }
                 } else if (letter === userAnswers[q.id]) {
                     rowClass += ' is-selected';
                 }
 
-                // Luôn cho phép người học chọn hoặc đổi đáp án trong chế độ luyện tập
-                const clickAction = `onclick="selectAnswer(${q.id}, '${letter}')"`;
+                // Không cho phép chọn lại đáp án khi đã chọn rồi
+                const clickAction = isQuestionLocked
+                    ? ''
+                    : `onclick="selectAnswer(${q.id}, '${letter}')"`;
 
                 questionsHtml += `
                     <div class="${rowClass}" ${clickAction}>
                         <div class="sp-vp-opt-radio">${letter}</div>
                         <div class="sp-vp-opt-text">${escapeHtml(text)}</div>
-                        ${badgeHtml}
                     </div>
                 `;
             }
@@ -835,8 +848,9 @@
                 flagBtn.style.color = flaggedQuestions[q.id] ? '#F59E0B' : '#64748B';
             }
 
+            const isLastQuestion = (currentIndex === questionsData.length - 1);
             document.getElementById('prevBtn').textContent = '← Câu trước';
-            document.getElementById('nextBtn').textContent = 'Câu sau →';
+            document.getElementById('nextBtn').textContent = isLastQuestion ? 'Nộp bài →' : 'Câu sau →';
             document.getElementById('prevBtn').disabled = (currentIndex === 0);
             document.getElementById('nextBtn').disabled = false;
         }
@@ -927,13 +941,27 @@
         }
 
         async function selectAnswer(qid, letter) {
-            // Cập nhật ngay lập tức UI và form
+            // Không cho phép chọn lại đáp án khi đã chọn rồi
+            if (questionStates[qid]?.answered || userAnswers[qid]) {
+                return;
+            }
+
+            // Cập nhật ngay lập tức UI và form (khóa lựa chọn ngay để không cho chọn lại)
             userAnswers[qid] = letter;
             syncHiddenAnswerInput(qid, letter);
+            renderCurrentQuestion(false);
             updateProgress();
 
             requestVersions[qid] = (requestVersions[qid] || 0) + 1;
             const reqVersion = requestVersions[qid];
+
+            const rollbackAnswer = () => {
+                delete userAnswers[qid];
+                const hiddenInput = document.getElementById('answer_input_' + qid);
+                if (hiddenInput) hiddenInput.remove();
+                renderCurrentQuestion(false);
+                updateProgress();
+            };
 
             try {
                 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
@@ -980,10 +1008,12 @@
                         renderDrawerQuestions();
                     }
                 } else {
+                    rollbackAnswer();
                     alert(data?.message || 'Không thể kiểm tra câu trả lời, vui lòng thử lại.');
                 }
             } catch (err) {
                 console.error('Lỗi khi gửi đáp án:', err);
+                rollbackAnswer();
             }
         }
 

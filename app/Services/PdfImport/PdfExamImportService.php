@@ -339,8 +339,8 @@ class PdfExamImportService
                 continue;
             }
             $pageNo = (int) ($page['page_no'] ?? 1);
-            // Với PDF Scan nguyên cuốn đề Listening (>= 10 trang, 0 text layer): trang 1 là bìa, trang 2 là Directions/Example
-            if (! $hasAnyText && $pageCount >= 10 && $pageNo <= 2) {
+            // Với PDF Scan nguyên cuốn đề Listening (>= 10 trang, 0 text layer): trang 1 là bìa, trang 2 là Directions/Example (trừ khi đã cắt được >= 2 ảnh thật)
+            if (! $hasAnyText && $pageCount >= 10 && $pageNo <= 2 && count($page['images'] ?? []) < 2) {
                 continue;
             }
             $pageText = '';
@@ -582,51 +582,64 @@ class PdfExamImportService
         $fallbackBySeq = [];
         foreach ($answerData['fallback_questions'] ?? [] as $fq) {
             $fqNum = (int) ($fq['question_number'] ?? 0);
-            if ($fqNum >= 1 && $fqNum <= 6) {
+            if ($fqNum >= 1 && $fqNum <= 31) {
                 $fallbackBySeq[$fqNum] = $fq;
             }
         }
 
-        for ($seq = 1; $seq <= 6; $seq++) {
-            $fbP1 = $fallbackBySeq[$seq] ?? null;
-            $tr = (string) ($answerData['transcripts'][$seq] ?? ($fbP1['transcript'] ?? ''));
+        for ($seq = 1; $seq <= 31; $seq++) {
+            $isPart2 = $seq >= 7;
+            $allowedLetters = $isPart2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            $fbP = $fallbackBySeq[$seq] ?? null;
+            $tr = (string) ($answerData['transcripts'][$seq] ?? ($fbP['transcript'] ?? ''));
+
+            if ($isPart2 && ! isset($existingBySeq[$seq]) && $fbP === null && ! isset($answerData['answers'][$seq]) && $tr === '') {
+                continue;
+            }
+
             $parsedOpts = [];
             if ($tr !== '' && preg_match_all('/(?:^|\s)(?:\(([A-D])\)|([A-D])[\.\)])\s*(.+?)(?=(?:\s+(?:\([A-D]\)|[A-D][\.\)]))|\s*$)/su', $tr, $om, PREG_SET_ORDER)) {
                 foreach ($om as $m) {
                     $lbl = strtoupper($m[1] !== '' ? $m[1] : $m[2]);
                     $val = trim((string) preg_replace('/\s+/u', ' ', $m[3]));
-                    if (in_array($lbl, ['A', 'B', 'C', 'D'], true) && $val !== '') {
+                    if (in_array($lbl, $allowedLetters, true) && $val !== '') {
                         $parsedOpts[$lbl] = $val;
                     }
                 }
             }
-            $fbOpts = is_array($fbP1['options'] ?? null) ? $fbP1['options'] : [];
+            $fbOpts = is_array($fbP['options'] ?? null) ? $fbP['options'] : [];
 
             if (! isset($existingBySeq[$seq])) {
                 $opts = ! empty($fbOpts) ? $fbOpts : $parsedOpts;
+                if ($isPart2) {
+                    unset($opts['D']);
+                }
                 ksort($opts);
                 $existingBySeq[$seq] = [
                     'question_number' => $seq,
-                    'part_code' => 'PART1',
+                    'part_code' => $isPart2 ? 'PART2' : 'PART1',
                     'group_key' => null,
                     'group_title' => null,
                     'stimulus_text' => null,
-                    'content' => '',
+                    'content' => $isPart2 ? (string) ($fbP['content'] ?? '') : '',
                     'options' => $opts,
-                    'correct_answer' => $answerData['answers'][$seq] ?? ($fbP1['correct_answer'] ?? null),
+                    'correct_answer' => $answerData['answers'][$seq] ?? ($fbP['correct_answer'] ?? null),
                     'transcript' => $tr !== '' ? $tr : null,
-                    'explanation' => $answerData['explanations'][$seq] ?? ($fbP1['explanation'] ?? null),
+                    'explanation' => $answerData['explanations'][$seq] ?? ($fbP['explanation'] ?? null),
                     'media_url' => null,
                 ];
             } else {
                 $curOpts = is_array($existingBySeq[$seq]['options'] ?? null) ? $existingBySeq[$seq]['options'] : [];
                 $filledCount = count(array_filter($curOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
-                if ($filledCount < 4) {
+                if ($filledCount < count($allowedLetters)) {
                     $mergedOpts = $curOpts;
-                    foreach (['A', 'B', 'C', 'D'] as $lbl) {
+                    foreach ($allowedLetters as $lbl) {
                         if (trim((string) ($mergedOpts[$lbl] ?? '')) === '') {
                             $mergedOpts[$lbl] = trim((string) ($fbOpts[$lbl] ?? $parsedOpts[$lbl] ?? ''));
                         }
+                    }
+                    if ($isPart2) {
+                        unset($mergedOpts['D']);
                     }
                     ksort($mergedOpts);
                     $existingBySeq[$seq]['options'] = $mergedOpts;

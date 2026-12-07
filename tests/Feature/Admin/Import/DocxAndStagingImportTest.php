@@ -2528,4 +2528,57 @@ TXT;
         $this->assertStringStartsWith('storage/staging/import_'.$batchId.'/images/clip_', $mediaUrl);
         $this->assertTrue(Storage::disk('public')->exists(str_replace('storage/', '', $mediaUrl)));
     }
+
+    public function test_part6_missing_stimulus_shows_error_on_review_and_forces_draft_on_commit(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rcSkill = Skill::firstOrCreate(['code' => 'RC'], ['skill_id' => 2, 'skill_name' => 'Reading']);
+        ExamSection::firstOrCreate(['code' => 'PART6'], ['section_id' => 6, 'skill_id' => $rcSkill->skill_id, 'name' => 'Text Completion', 'sequence_no' => 6]);
+        QuestionType::firstOrCreate(['question_type_id' => 1], ['name' => 'MCQ', 'response_mode' => 'SINGLE_CHOICE']);
+
+        $batchId = 'part6_missing_stim_'.uniqid();
+        $sets = [[
+            'part' => 'PART6',
+            'title' => 'Questions 131-134',
+            'stimulus' => '',
+            'media_url' => null,
+            'audio_url' => null,
+            'transcript' => null,
+            'questions' => [
+                ['seq' => 131, 'content' => 'Blank 131', 'options' => ['A' => 'a', 'B' => 'b', 'C' => 'c', 'D' => 'd'], 'correct' => 'A'],
+                ['seq' => 132, 'content' => 'Blank 132', 'options' => ['A' => 'a', 'B' => 'b', 'C' => 'c', 'D' => 'd'], 'correct' => 'B'],
+                ['seq' => 133, 'content' => 'Blank 133', 'options' => ['A' => 'a', 'B' => 'b', 'C' => 'c', 'D' => 'd'], 'correct' => 'C'],
+                ['seq' => 134, 'content' => 'Blank 134', 'options' => ['A' => 'a', 'B' => 'b', 'C' => 'c', 'D' => 'd'], 'correct' => 'D'],
+            ],
+        ]];
+
+        $docxService = app(DocxToStandardXmlService::class);
+        $validatedSets = $docxService->validateSets($sets);
+        $summary = $docxService->summarizeSets($validatedSets);
+        $docxService->saveStagingPayload($batchId, [
+            'batch_id' => $batchId,
+            'file_name' => 'part6_no_stim.docx',
+            'import_scope' => 'PART6',
+            'publish_status' => 'ACTIVE',
+            'target_test_id' => null,
+            'sets' => $validatedSets,
+            'summary' => $summary,
+            'source_text' => '',
+            'created_at' => now()->toIso8601String(),
+        ]);
+
+        $reviewResp = $this->actingAs($admin)->get(route('admin.questions.import.review', ['batchId' => $batchId]));
+        $reviewResp->assertOk();
+        $reviewResp->assertSee('PART6 đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
+
+        $commitResp = $this->actingAs($admin)->post(route('admin.questions.import.commit', ['batchId' => $batchId]), [
+            'publish_status' => 'ACTIVE',
+            'payload_json' => json_encode($sets, JSON_UNESCAPED_UNICODE),
+        ]);
+        $commitResp->assertRedirect(route('admin.questions.index'));
+        $commitResp->assertSessionHas('warning');
+
+        $this->assertSame(4, Question::query()->where('status', Question::STATUS_DRAFT)->count());
+        $this->assertSame(0, Question::query()->where('status', Question::STATUS_ACTIVE)->count());
+    }
 }

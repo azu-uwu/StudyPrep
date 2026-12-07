@@ -593,6 +593,11 @@ class QuestionBulkImportController extends Controller
         $targetTestId = $request->filled('target_test_id')
             ? (int) $request->input('target_test_id')
             : ($staging['target_test_id'] ? (int) $staging['target_test_id'] : null);
+
+        $targetAttachMode = (string) $request->input('target_attach_mode', 'replace_parts');
+        if (! in_array($targetAttachMode, ['replace_parts', 'replace_all', 'append'], true)) {
+            $targetAttachMode = 'replace_parts';
+        }
         $autoGenerateTts = $request->boolean('auto_generate_tts', true);
 
         // Kiểm định nghiêm ngặt trước khi lưu DB: sĩ số cụm Questions X-Y, trùng lặp fingerprint, và đáp án đúng câu trắc nghiệm
@@ -814,22 +819,25 @@ class QuestionBulkImportController extends Controller
                 $qRawMedia = trim((string) ($qItem['media_url'] ?? ''));
                 $qPromotedMedia = null;
                 if ($uploadedSetImage !== null && $uploadedSetImage->isValid()) {
-                    // Nếu Admin vừa upload ảnh thay thế ở cấp cụm, dùng ảnh mới cho câu hỏi luôn
                     $qPromotedMedia = $promotedSetMedia;
                 } elseif ($qRawMedia !== '' && ! str_starts_with($qRawMedia, '__PENDING_UPLOAD__:')) {
                     if ($rawSetMedia === '') {
-                        // Admin đã bấm Xóa ảnh cụm
                         $qPromotedMedia = null;
                     } else {
                         if (! array_key_exists($qRawMedia, $promotedImageCache)) {
                             $movedQ = $driveMedia->promoteStagingImage($qRawMedia, $batchId, $docxService);
                             $promotedImageCache[$qRawMedia] = $movedQ;
-                            if ($movedQ !== null && (str_starts_with($movedQ, 'storage/questions/images/') || str_contains($movedQ, 'lh3.googleusercontent.com'))) {
+                            if ($movedQ !== null && (str_contains($movedQ, 'questions/images/') || str_contains($movedQ, 'lh3.googleusercontent.com'))) {
                                 $promotedImageCount++;
                             }
                         }
                         $qPromotedMedia = $promotedImageCache[$qRawMedia];
                     }
+                } elseif ($promotedSetMedia !== null) {
+                    $qPromotedMedia = $promotedSetMedia;
+                }
+                if ($promotedSetMedia === null && $qPromotedMedia !== null) {
+                    $promotedSetMedia = $qPromotedMedia;
                 }
                 $qItem['media_url'] = $qPromotedMedia;
                 $preparedQuestions[] = $qItem;
@@ -876,6 +884,7 @@ class QuestionBulkImportController extends Controller
         }
 
         $savedQuestionIds = [];
+        $missingStimulusQuestionIds = [];
         $attachResult = null;
 
         DB::transaction(function () use (
@@ -883,7 +892,9 @@ class QuestionBulkImportController extends Controller
             $sectionsByCode,
             $publishStatus,
             $targetTestId,
+            $targetAttachMode,
             &$savedQuestionIds,
+            &$missingStimulusQuestionIds,
             &$attachResult
         ): void {
             foreach ($preparedSets as $setData) {
@@ -933,6 +944,11 @@ class QuestionBulkImportController extends Controller
                         $difficulty = 'UNSET';
                     }
 
+                    $isMissingReadingStimulus = in_array($partCode, ['PART6', 'PART7'], true)
+                        && $stimulus === ''
+                        && $setMedia === null
+                        && empty($qItem['media_url']);
+
                     $question = Question::query()->create([
                         'section_id' => $sectionId,
                         'question_type_id' => Question::resolveQuestionTypeIdForPart($partCode),
@@ -940,10 +956,14 @@ class QuestionBulkImportController extends Controller
                         'content' => trim((string) $qItem['content']),
                         'difficulty' => $difficulty,
                         'points' => '1.00',
-                        'status' => $publishStatus,
+                        'status' => $isMissingReadingStimulus ? Question::STATUS_DRAFT : $publishStatus,
                         'explanation' => trim((string) ($qItem['explanation'] ?? '')) ?: null,
                         'created_at' => now(),
                     ]);
+
+                    if ($isMissingReadingStimulus) {
+                        $missingStimulusQuestionIds[] = (int) $question->question_id;
+                    }
 
                     if (! $isProductive) {
                         $rawCorrect = strtoupper(trim((string) ($qItem['correct'] ?? '')));
@@ -971,7 +991,24 @@ class QuestionBulkImportController extends Controller
             if ($targetTestId !== null && $targetTestId > 0 && ! empty($savedQuestionIds) && Schema::hasTable('test_form')) {
                 $testForm = TestForm::query()->find($targetTestId);
                 if ($testForm !== null) {
-                    $attachResult = app(TestFormService::class)->attachQuestions($testForm, $savedQuestionIds);
+                    $testFormService = app(TestFormService::class);
+                    $attachResult = $testFormService->attachQuestions(
+                        $testForm,
+                        $savedQuestionIds,
+                        replaceMode: $targetAttachMode,
+                        autoActivateDrafts: empty($missingStimulusQuestionIds)
+                    );
+                    if (! empty($missingStimulusQuestionIds)) {
+                        $activatableIds = array_values(array_diff($savedQuestionIds, $missingStimulusQuestionIds));
+                        if (! empty($activatableIds)) {
+                            Question::query()
+                                ->whereIn('question_id', $activatableIds)
+                                ->where('status', Question::STATUS_DRAFT)
+                                ->update(['status' => Question::STATUS_ACTIVE]);
+                        }
+                    }
+                    $testFormService->syncPublishState($testForm);
+                    session()->put('test_saved_at_'.$testForm->test_form_id, now()->format('H:i'));
                 }
             }
         });
@@ -1027,17 +1064,29 @@ class QuestionBulkImportController extends Controller
             $details[] = "{$ttsAudioCount} file Audio MP3 (TTS)";
         }
         if ($attachResult !== null) {
+            if (($attachResult['detached'] ?? 0) > 0) {
+                $details[] = "thay thế {$attachResult['detached']} câu cũ trong đề";
+            }
             $details[] = "gắn {$attachResult['attached']}/{$savedCount} câu vào đề thi";
+            $rejectedTotal = ($attachResult['rejected_limit'] ?? 0) + ($attachResult['rejected_skill'] ?? 0);
+            if ($rejectedTotal > 0) {
+                $details[] = "bỏ qua {$rejectedTotal} câu do vượt chỉ tiêu/sai kỹ năng";
+            }
         }
         if (! empty($details)) {
             $msg .= ' ('.implode(', ', $details).')';
         }
         $msg .= '!';
 
-        if ($targetTestId !== null && $targetTestId > 0 && $attachResult !== null) {
-            return redirect()->route('admin.tests.show', $targetTestId)->with('success', $msg);
+        $redirect = ($targetTestId !== null && $targetTestId > 0 && $attachResult !== null)
+            ? redirect()->route('admin.tests.show', $targetTestId)->with('success', $msg)
+            : redirect()->route('admin.questions.index')->with('success', $msg);
+
+        if (! empty($missingStimulusQuestionIds)) {
+            $codes = implode(', ', array_map(static fn (int $id): string => "#Q-{$id}", $missingStimulusQuestionIds));
+            $redirect->with('warning', "Các câu Reading ({$codes}) đang thiếu đoạn văn đọc hiểu (stimulus_text) nên đã được lưu ở trạng thái DRAFT. Vui lòng bổ sung đoạn văn trước khi xuất bản.");
         }
 
-        return redirect()->route('admin.questions.index')->with('success', $msg);
+        return $redirect;
     }
 }

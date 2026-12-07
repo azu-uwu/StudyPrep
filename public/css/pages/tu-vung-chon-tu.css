@@ -123,6 +123,12 @@
     color: var(--sp-primary, #0076FE);
 }
 
+.tv-select-all-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
 .tv-select-all-checkbox {
     width: 20px;
     height: 20px;
@@ -515,5 +521,10 @@
 
     .tv-select-action-btns .sp-btn {
         width: 100%;
+    }
+
+    .tv-select-container .tv-filter-tab-btn {
+        padding: 12px 14px;
+        font-size: 13.5px;
     }
 }

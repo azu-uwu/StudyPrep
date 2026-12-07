@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\AnswerOption;
 use App\Models\ExamSection;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -14,8 +15,10 @@ use App\Services\TestFormService;
 use App\Services\WordQuestionImportService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\CreatesStudyPrepSchema;
 use Tests\TestCase;
 
@@ -380,7 +383,8 @@ class TestControllerTest extends TestCase
         $saveResp = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
             'action_type' => 'approve',
         ]);
-        $saveResp->assertRedirect(route('admin.tests.index'));
+        $saveResp->assertRedirect(route('admin.tests.show', $testForm->test_form_id));
+        $saveResp->assertSessionHas('error');
 
         $detachResp = $this->actingAs($admin)->delete(route('admin.tests.questions.detach', [
             'id' => $testForm->test_form_id,
@@ -1056,5 +1060,144 @@ TXT;
         $response->assertOk();
         $response->assertSee('/storage/questions/images/table_167_171.png', false);
         $response->assertDontSee('&lt;div class=&quot;toeic-context-image', false);
+    }
+
+    public function test_attach_questions_replace_parts_replaces_existing_questions_when_test_quota_is_full(): void
+    {
+        $this->seedSectionsAndBlueprints();
+        $service = app(TestFormService::class);
+
+        $listeningTest = $service->create([
+            'title' => 'test L replace check',
+            'exam_type' => TestForm::EXAM_TYPE_LISTENING,
+        ]);
+
+        // Đề đã có sẵn 6 câu PART1 và 2 câu PART2 cũ
+        $oldPart1Ids = [];
+        for ($i = 0; $i < 6; $i++) {
+            $oldPart1Ids[] = $this->createStandaloneQuestion('PART1', Question::STATUS_ACTIVE);
+        }
+        $oldPart2Ids = [
+            $this->createStandaloneQuestion('PART2', Question::STATUS_ACTIVE),
+            $this->createStandaloneQuestion('PART2', Question::STATUS_ACTIVE),
+        ];
+        $service->attachQuestions($listeningTest, array_merge($oldPart1Ids, $oldPart2Ids));
+
+        // Nhập mới 6 câu PART1 khác
+        $newPart1Ids = [];
+        for ($i = 0; $i < 6; $i++) {
+            $newPart1Ids[] = $this->createStandaloneQuestion('PART1', Question::STATUS_ACTIVE);
+        }
+
+        // Chế độ append mặc định sẽ bị rejected_limit = 6 vì PART1 đã đủ 6/6
+        $appendResult = $service->attachQuestions($listeningTest, $newPart1Ids);
+        $this->assertSame(0, $appendResult['attached']);
+        $this->assertSame(6, $appendResult['rejected_limit']);
+
+        // Chế độ replace_parts gỡ 6 câu PART1 cũ, giữ 2 câu PART2 cũ, gắn 6 câu PART1 mới
+        $replaceResult = $service->attachQuestions($listeningTest, $newPart1Ids, replaceMode: 'replace_parts');
+        $this->assertSame(6, $replaceResult['detached']);
+        $this->assertSame(6, $replaceResult['attached']);
+        $this->assertSame(0, $replaceResult['rejected_limit']);
+
+        $currentIds = DB::table('test_form_question')
+            ->where('test_form_id', $listeningTest->test_form_id)
+            ->pluck('question_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        foreach ($oldPart1Ids as $oldId) {
+            $this->assertNotContains($oldId, $currentIds);
+        }
+        foreach ($oldPart2Ids as $keptId) {
+            $this->assertContains($keptId, $currentIds);
+        }
+        foreach ($newPart1Ids as $newId) {
+            $this->assertContains($newId, $currentIds);
+        }
+
+        // Chế độ replace_all gỡ toàn bộ (8 câu) và chỉ giữ bộ mới
+        $replaceAllResult = $service->attachQuestions($listeningTest, $oldPart2Ids, replaceMode: 'replace_all');
+        $this->assertSame(8, $replaceAllResult['detached']);
+        $this->assertSame(2, $replaceAllResult['attached']);
+        $this->assertSame(2, DB::table('test_form_question')->where('test_form_id', $listeningTest->test_form_id)->count());
+    }
+
+    public function test_updating_part6_stimulus_from_test_detail_syncs_entire_question_set_and_clears_issue(): void
+    {
+        $this->seedSectionsAndBlueprints();
+        $admin = User::factory()->admin()->create();
+        $service = app(TestFormService::class);
+        $readingTest = $service->create([
+            'title' => 'Part 6 Stimulus Sync Test',
+            'exam_type' => TestForm::EXAM_TYPE_READING,
+        ]);
+
+        $part6Section = ExamSection::where('code', 'PART6')->firstOrFail();
+        $qSet = QuestionSet::create([
+            'title' => 'Questions 131-134',
+            'stimulus_text' => null,
+            'media_type' => 'READING_PASSAGE',
+        ]);
+
+        $qIds = [];
+        for ($i = 1; $i <= 4; $i++) {
+            $q = Question::create([
+                'section_id' => $part6Section->section_id,
+                'question_type_id' => 1,
+                'question_set_id' => $qSet->question_set_id,
+                'content' => "Blank {$i}",
+                'difficulty' => 'MEDIUM',
+                'status' => Question::STATUS_ACTIVE,
+                'created_at' => now(),
+            ]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'A', 'content' => 'Opt A', 'is_correct' => true]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'B', 'content' => 'Opt B', 'is_correct' => false]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'C', 'content' => 'Opt C', 'is_correct' => false]);
+            AnswerOption::create(['question_id' => $q->question_id, 'label' => 'D', 'content' => 'Opt D', 'is_correct' => false]);
+            $qIds[] = $q->question_id;
+        }
+        $service->attachQuestions($readingTest, $qIds);
+
+        // Trước khi sửa: trang chi tiết chỉ hiển thị đúng 1 dòng lỗi chung cho cả cụm (không lặp lại 4 lần)
+        $detailBefore = $service->detail($readingTest->fresh());
+        $this->assertCount(1, $detailBefore['quality']['set_level_errors']);
+        $this->assertCount(0, $detailBefore['quality']['question_level_errors']);
+
+        $beforeShow = $this->actingAs($admin)->get(route('admin.tests.show', $readingTest->test_form_id));
+        $beforeShow->assertOk();
+        $beforeShow->assertSee('Cụm Part 6', false);
+        $beforeShow->assertSee('4 câu)</strong>: Đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
+        $beforeShow->assertSee('Sửa cụm câu hỏi', false);
+        $this->assertSame(1, substr_count($beforeShow->getContent(), 'Đang thiếu đoạn văn đọc hiểu (stimulus_text)'));
+
+        // Sửa câu đầu tiên trong cụm và bổ sung stimulus_text + image_file
+        Storage::fake('public');
+        $imgFile = UploadedFile::fake()->image('part6_passage.png', 400, 300);
+
+        $updateResp = $this->actingAs($admin)->put(route('admin.tests.questions.update', [
+            'id' => $readingTest->test_form_id,
+            'questionId' => $qIds[0],
+        ]), [
+            'content' => 'Blank 1 updated',
+            'difficulty' => 'MEDIUM',
+            'stimulus_text' => 'Updated full Part 6 passage for all 4 blanks.',
+            'image_file' => $imgFile,
+            'opt_a' => 'Opt A',
+            'opt_b' => 'Opt B',
+            'opt_c' => 'Opt C',
+            'opt_d' => 'Opt D',
+            'correct_option' => 'A',
+        ]);
+        $updateResp->assertRedirect(route('admin.tests.show', $readingTest->test_form_id));
+
+        $updatedSet = QuestionSet::findOrFail($qSet->question_set_id);
+        $this->assertSame('Updated full Part 6 passage for all 4 blanks.', $updatedSet->stimulus_text);
+        $this->assertStringStartsWith('storage/questions/images/', (string) $updatedSet->media_url);
+
+        // Sau khi sửa: cảnh báo thiếu stimulus_text biến mất hoàn toàn cho cả 4 câu
+        $afterShow = $this->actingAs($admin)->get(route('admin.tests.show', $readingTest->test_form_id));
+        $afterShow->assertOk();
+        $afterShow->assertDontSee('Đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
     }
 }
