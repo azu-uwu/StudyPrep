@@ -652,4 +652,236 @@ class MockTestFlowTest extends TestCase
             $this->cleanupStandardWritingTest($fixture);
         }
     }
+
+    /**
+     * Test giao diện thi thử phía User nhận đầy đủ transcript từ question_set và phát qua ToeicAudioPlayer (2 giọng Nam/Nữ).
+     */
+    public function test_mock_test_exam_passes_transcript_to_clusters_and_uses_toeic_audio_player(): void
+    {
+        if (! Schema::hasTable('questions') || ! Schema::hasTable('question_set') || ! Schema::hasTable('attempts')) {
+            $this->markTestSkipped('Database tables not migrated.');
+        }
+
+        $part3SectionId = ExamSection::query()->where('code', 'PART3')->value('section_id');
+        if (! $part3SectionId) {
+            $this->markTestSkipped('PART3 section not found.');
+        }
+
+        $userId = User::query()->value('user_id') ?? 1;
+        $questionTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+        $sampleTranscript = "W: Excuse me, is the quarterly sales report ready?\nM: Yes, I just uploaded the final spreadsheet to the shared drive.";
+
+        $qSet = QuestionSet::query()->create([
+            'title' => 'Part 3 Dual Voice Transcript Test '.uniqid(),
+            'media_type' => 'AUDIO',
+            'transcript' => $sampleTranscript,
+        ]);
+
+        $question = Question::query()->create([
+            'section_id' => $part3SectionId,
+            'question_type_id' => $questionTypeId,
+            'question_set_id' => $qSet->question_set_id,
+            'content' => 'What did the man just upload?',
+            'difficulty' => 'MEDIUM',
+            'points' => 1.00,
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => null,
+            'session_type' => 'PARTIAL',
+            'started_at' => now(),
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        try {
+            session([
+                "attempt_{$attempt->attempt_id}_question_ids" => [$question->question_id],
+                "attempt_{$attempt->attempt_id}_duration" => 15,
+            ]);
+
+            $response = $this->actingAs(User::find($userId) ?? new User(['user_id' => $userId]))
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $response->assertStatus(200);
+            $response->assertSee('Excuse me, is the quarterly sales report ready?', false);
+            $response->assertSee('ToeicAudioPlayer.playSpeech', false);
+            $response->assertSee('ToeicAudioPlayer.playMp3', false);
+            $response->assertDontSee('new SpeechSynthesisUtterance', false);
+            $response->assertSee('buildClusterSpeechText', false);
+            $response->assertSee('extractTranscriptParts', false);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+            $question->delete();
+            $qSet->delete();
+        }
+    }
+
+    /**
+     * Test luồng Thi thử Speaking:
+     * - Giao diện thi có đầy đủ handler ghi âm MediaRecorder + upload endpoint.
+     * - Upload bản ghi âm thật lưu thành công vào attempt_response.media_url.
+     * - Câu chưa ghi âm & bản ghi im lặng bị chấm 0 điểm ngay (không cộng 1 điểm ảo).
+     * - Endpoint /cham-noi chấm AI theo thang ETS (Part 1: 0–3, Part 5: 0–5) và quy đổi 0–200.
+     */
+    public function test_mock_test_speaking_recording_upload_and_ets_ai_grading(): void
+    {
+        if (! Schema::hasTable('questions') || ! Schema::hasTable('attempts') || ! Schema::hasTable('attempt_response')) {
+            $this->markTestSkipped('Database tables not migrated.');
+        }
+
+        $sections = ExamSection::query()
+            ->whereIn('code', ['SPK_T1', 'SPK_T5'])
+            ->pluck('section_id', 'code');
+        if (! isset($sections['SPK_T1'], $sections['SPK_T5'])) {
+            $this->markTestSkipped('SPK_T1 / SPK_T5 sections not found.');
+        }
+
+        $userId = User::query()->value('user_id') ?? 1;
+        $questionTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+
+        $q1 = Question::query()->create([
+            'section_id' => $sections['SPK_T1'],
+            'question_type_id' => $questionTypeId,
+            'content' => 'Welcome aboard Flight 408 with nonstop service to Seattle.',
+            'explanation' => 'Tiêu chí chấm: Phát âm rõ phụ âm cuối và nhấn trọng âm.',
+            'difficulty' => 'MEDIUM',
+            'points' => 1.00,
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+
+        $q5 = Question::query()->create([
+            'section_id' => $sections['SPK_T5'],
+            'question_type_id' => $questionTypeId,
+            'content' => 'Do you agree or disagree that remote work improves work-life balance?',
+            'explanation' => 'Dàn ý mẫu: Nêu rõ quan điểm kèm 2 lý do và ví dụ cụ thể.',
+            'difficulty' => 'HARD',
+            'points' => 1.00,
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userId,
+            'test_form_id' => null,
+            'session_type' => 'PARTIAL',
+            'started_at' => now()->subMinutes(5),
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        try {
+            session([
+                "attempt_{$attempt->attempt_id}_question_ids" => [$q1->question_id, $q5->question_id],
+                "attempt_{$attempt->attempt_id}_duration" => 20,
+            ]);
+
+            // 1. Giao diện thi thử Speaking hiển thị nút ghi âm có gắn MediaRecorder + route upload
+            $this->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id))
+                ->assertStatus(200)
+                ->assertSee('btnRecordStart', false)
+                ->assertSee('uploadRecordedSpeakingBlob', false)
+                ->assertSee('navigator.mediaDevices.getUserMedia', false);
+
+            // 2. Upload tệp ghi âm thật cho câu SPK_T5
+            $audioFile = UploadedFile::fake()->create('speaking_q5.webm', 80, 'audio/webm');
+            $uploadResp = $this->postJson(route('thi-thu.ghi-am-noi', $attempt->attempt_id), [
+                'question_id' => $q5->question_id,
+                'audio' => $audioFile,
+                'duration_seconds' => 25.4,
+                'speech_seconds' => 21.0,
+                'peak_volume' => 0.24,
+                'has_speech' => 1,
+                'transcription' => 'I strongly agree that remote work improves work-life balance because employees save commuting time.',
+            ]);
+
+            $uploadResp->assertStatus(200);
+            $uploadResp->assertJsonPath('success', true);
+            $uploadedUrl = (string) $uploadResp->json('audio_url');
+            $this->assertNotEmpty($uploadedUrl);
+
+            // 3. Nộp bài: q1 bỏ trống (chưa ghi âm), q5 đã có bản ghi âm thật
+            $this->post(route('thi-thu.nop-bai', $attempt->attempt_id), [
+                'answers' => [
+                    $q5->question_id => $uploadedUrl,
+                ],
+                'speaking_meta' => [
+                    $q5->question_id => json_encode([
+                        'duration_seconds' => 25.4,
+                        'speech_seconds' => 21.0,
+                        'peak_volume' => 0.24,
+                        'has_speech' => true,
+                        'transcription' => 'I strongly agree that remote work improves work-life balance because employees save commuting time.',
+                    ]),
+                ],
+            ])->assertRedirect(route('thi-thu.ket-qua', $attempt->attempt_id));
+
+            // Đảm bảo câu q1 (chưa ghi âm) nhận 0 điểm ngay; câu q5 chưa chấm AI -> score = null (không phải 1.00 ảo!)
+            $resp1 = DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->where('question_id', $q1->question_id)->first();
+            $resp5 = DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->where('question_id', $q5->question_id)->first();
+            $this->assertEquals(0.0, (float) $resp1->score);
+            $this->assertNull($resp5->score);
+
+            // 4. Khi model cấu hình trong .env bị 404 (vd gemini-2.0-flash đã ngừng hỗ trợ), tự fallback sang gemini-2.5-flash
+            config([
+                'services.gemini.key' => 'fake-test-key',
+                'services.gemini.model' => 'gemini-2.0-flash',
+            ]);
+
+            // Trước khi chấm AI, trang kết quả phải hiển thị rõ "Chờ chấm AI" thay vì "0/200" hay "0/6 (0%)"
+            $this->get(route('thi-thu.ket-qua', $attempt->attempt_id))
+                ->assertStatus(200)
+                ->assertSee('Chờ chấm AI');
+
+            Http::fakeSequence('https://generativelanguage.googleapis.com/*')
+                ->push(['error' => ['code' => 404, 'message' => 'Model not found']], 404)
+                ->push([
+                    'candidates' => [[
+                        'finishReason' => 'STOP',
+                        'content' => [
+                            'parts' => [[
+                                'text' => json_encode([
+                                    'ets_score' => 4,
+                                    'transcription' => 'I strongly agree that remote work improves work-life balance because employees save commuting time.',
+                                    'summary' => 'Nêu quan điểm rõ ràng, phát âm dễ nghe và lý lẽ hợp lý.',
+                                    'tips' => 'Bổ sung thêm ví dụ thực tế để đạt 5/5 điểm ETS.',
+                                    'criteria' => [
+                                        'pronunciation' => ['score' => 20, 'feedback' => 'Phát âm rõ ràng.', 'suggestion' => 'Nhấn mạnh hơn từ khóa chính.'],
+                                        'fluency' => ['score' => 19, 'feedback' => 'Nói mạch lạc, ít ngập ngừng.', 'suggestion' => 'Giữ nhịp đều hơn ở cuối câu.'],
+                                        'grammar_vocabulary' => ['score' => 20, 'feedback' => 'Ngữ pháp chính xác.', 'suggestion' => 'Dùng thêm từ nối nâng cao.'],
+                                        'task_content' => ['score' => 21, 'feedback' => 'Trả lời đúng trọng tâm câu hỏi.', 'suggestion' => 'Thêm lý do thứ hai.'],
+                                    ],
+                                ], JSON_UNESCAPED_UNICODE),
+                            ]],
+                        ],
+                    ]],
+                ], 200);
+
+            $gradeResp = $this->postJson(route('thi-thu.cham-noi', $attempt->attempt_id));
+            $gradeResp->assertStatus(200);
+            $gradeResp->assertJsonPath('success', true);
+            $gradeResp->assertJsonPath('graded_count', 2);
+            // Tổng điểm thô ETS: (0 + 4) / (3 + 5) = 4/8 = 50% -> 100/200 điểm TOEIC Speaking
+            $gradeResp->assertJsonPath('speaking_score_200', 100);
+
+            $scoreRow = DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->first();
+            $this->assertEquals(100.0, (float) $scoreRow->speaking_score);
+
+            // Trang kết quả hiển thị điểm Speaking 100/200, điểm ETS 4/5 và 4 tiêu chí
+            $this->get(route('thi-thu.ket-qua', $attempt->attempt_id))
+                ->assertStatus(200)
+                ->assertSee('100/200')
+                ->assertSee('ETS: 4/5')
+                ->assertSee('Phát âm &amp; Ngữ điệu', false);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+            $q1->delete();
+            $q5->delete();
+        }
+    }
 }

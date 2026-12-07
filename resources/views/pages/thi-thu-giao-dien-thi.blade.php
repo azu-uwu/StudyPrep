@@ -1170,13 +1170,18 @@
 
         <!-- Chế độ Ghi âm Speaking -->
         <div class="speaking-box hidden" id="speakingModeBox">
-            <h3 style="margin: 0 0 10px; font-size: 13px;">Ghi âm câu trả lời:</h3>
-            <p style="font-size: 11px; color: #64748b;">Nhấn "Bắt đầu ghi âm" để ghi âm câu trả lời Speaking của bạn.</p>
-            <div style="display: flex; gap: 8px; margin-top: 10px;">
-                <button type="button" class="topbar-nav-btn" id="btnRecordStart">● Bắt đầu ghi âm</button>
-                <button type="button" class="topbar-nav-btn" id="btnRecordStop" disabled>Dừng</button>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                <h3 style="margin: 0; font-size: 13px;">🎙 Ghi âm câu trả lời Speaking:</h3>
+                <span id="speakingPartTimingBadge" style="font-size: 11px; font-weight: 700; color: #0369a1; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 6px;">Chuẩn bị: 45s • Trả lời: 45s</span>
+            </div>
+            <p id="speakingGuideText" style="font-size: 11.5px; color: #475569; margin: 0 0 10px; line-height: 1.55;">Nhấn <strong>"Bắt đầu ghi âm"</strong> và nói rõ ràng bằng tiếng Anh vào micro. Nhấn <strong>"Dừng"</strong> để lưu bản ghi âm cho câu này.</p>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+                <button type="button" class="topbar-nav-btn" id="btnRecordStart" style="background: #dc2626; border-color: #dc2626; color: #ffffff;">● Bắt đầu ghi âm</button>
+                <button type="button" class="topbar-nav-btn" id="btnRecordStop" disabled>■ Dừng &amp; Lưu</button>
+                <span id="speakingRecordStatus" style="font-size: 11.5px; font-weight: 700; color: #64748b;">Chưa ghi âm</span>
             </div>
             <audio id="audioSpeakingPlayback" controls class="hidden" style="width: 100%; margin-top: 12px;"></audio>
+            <div id="speakingVoiceNotice" class="hidden" style="margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 11.5px; line-height: 1.5;"></div>
         </div>
 
         <!-- Chế độ Viết Writing -->
@@ -1267,6 +1272,8 @@
     let currentClusterIdx = 0;
     let showExplanation = false;
     const userAnswers = {};
+    const speakingMetaByQuestion = {};
+    const speakingLocalUrlByQuestion = {};
     const bookmarkedQuestions = {};
     const seenDirections = {};
 
@@ -1274,6 +1281,11 @@
     flatQuestions.forEach(function (fq) {
         if (fq.saved_answer) {
             userAnswers[fq.question_id] = fq.saved_answer;
+        } else if (fq.saved_media_url) {
+            userAnswers[fq.question_id] = fq.saved_media_url;
+        }
+        if (fq.saved_speaking_meta) {
+            speakingMetaByQuestion[fq.question_id] = fq.saved_speaking_meta;
         }
     });
 
@@ -1373,137 +1385,211 @@
         return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
     }
 
-    let speechTimer = null;
-    let simulatedSeconds = 0;
+    let isAudioPlaying = false;
+    let isAudioPaused = false;
+    let currentAudioDuration = 30;
+    let currentExplainTab = 'transcript';
+    let currentExplainQuestion = null;
+
+    function hasValidMp3Url(url) {
+        const cleaned = String(url || '').trim();
+        return cleaned !== '' && !cleaned.endsWith('/null') && !cleaned.endsWith('#');
+    }
+
+    function buildClusterSpeechText(c) {
+        if (!c) return '';
+        const directTranscript = String(
+            c.transcript || (c.questions && c.questions[0] && c.questions[0].transcript) || ''
+        ).trim();
+        if (directTranscript !== '') {
+            return directTranscript;
+        }
+
+        const secCode = String(c.section_code || '').toUpperCase();
+        const firstQ = (c.questions && c.questions[0]) ? c.questions[0] : null;
+        if (!firstQ) {
+            return String(c.stimulus_text || '').trim();
+        }
+
+        const num = firstQ.part_q_num || firstQ.sequence_no || 1;
+        if (secCode === 'PART1') {
+            let text = `Number ${num}. Look at the picture marked number ${num} in your test book. `;
+            if (Array.isArray(firstQ.options) && firstQ.options.length) {
+                firstQ.options.forEach(function (opt) {
+                    if (opt && opt.content) {
+                        text += `(${opt.label}) ${opt.content}. `;
+                    }
+                });
+            }
+            return text.trim();
+        }
+
+        if (secCode === 'PART2') {
+            let text = `Number ${num}. ${firstQ.content || ''} `;
+            if (Array.isArray(firstQ.options) && firstQ.options.length) {
+                firstQ.options.forEach(function (opt) {
+                    if (opt && opt.content) {
+                        text += `(${opt.label}) ${opt.content}. `;
+                    }
+                });
+            }
+            return text.trim();
+        }
+
+        if (c.stimulus_text && String(c.stimulus_text).trim() !== '') {
+            return String(c.stimulus_text).trim();
+        }
+
+        return (c.questions || []).map(function (q) {
+            const qNum = q.part_q_num || q.sequence_no || '';
+            return `Question ${qNum}. ${q.content || ''}`;
+        }).join(' ').trim();
+    }
 
     function stopSimulatedAudio() {
-        if (speechTimer) {
-            clearInterval(speechTimer);
-            speechTimer = null;
+        isAudioPlaying = false;
+        isAudioPaused = false;
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.stop === 'function') {
+            window.ToeicAudioPlayer.stop();
+        } else {
+            try { audioElement.pause(); } catch (e) {}
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
         }
-        if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
+        if (audioPlayBtn) {
+            audioPlayBtn.textContent = '▶';
         }
     }
 
-    audioElement.addEventListener('timeupdate', function () {
-        if (!isNaN(audioElement.duration) && audioElement.duration > 0) {
-            const pct = (audioElement.currentTime / audioElement.duration) * 100;
-            audioProgress.value = pct;
-            audioCurrentTime.textContent = formatAudioTime(audioElement.currentTime);
-            audioDuration.textContent = formatAudioTime(audioElement.duration);
-        }
-    });
-
-    audioElement.addEventListener('ended', function () {
-        audioPlayBtn.textContent = '▶';
-    });
+    function buildAudioCallbacks(c) {
+        return {
+            fallbackText: buildClusterSpeechText(c),
+            onMetadata: function (dur) {
+                if (dur > 0) {
+                    currentAudioDuration = dur;
+                    audioDuration.textContent = formatAudioTime(dur);
+                }
+            },
+            onPlay: function (dur) {
+                isAudioPlaying = true;
+                isAudioPaused = false;
+                audioPlayBtn.textContent = '⏸';
+                if (dur > 0) {
+                    currentAudioDuration = dur;
+                    audioDuration.textContent = formatAudioTime(dur);
+                }
+            },
+            onPause: function () {
+                isAudioPlaying = false;
+                isAudioPaused = true;
+                audioPlayBtn.textContent = '▶';
+            },
+            onProgress: function (cur, dur) {
+                const total = dur > 0 ? dur : currentAudioDuration;
+                if (total > 0) {
+                    currentAudioDuration = total;
+                    audioDuration.textContent = formatAudioTime(total);
+                    audioProgress.value = Math.min(100, (cur / total) * 100);
+                }
+                audioCurrentTime.textContent = formatAudioTime(cur);
+            },
+            onEnded: function () {
+                isAudioPlaying = false;
+                isAudioPaused = false;
+                audioPlayBtn.textContent = '▶';
+                audioProgress.value = 100;
+                audioCurrentTime.textContent = formatAudioTime(currentAudioDuration);
+            },
+            onError: function () {
+                isAudioPlaying = false;
+                isAudioPaused = false;
+                audioPlayBtn.textContent = '▶';
+            }
+        };
+    }
 
     function startSimulatedAudio(c) {
         stopSimulatedAudio();
-        audioPlayBtn.textContent = '⏸';
-        const totalSimDuration = 30;
-        audioDuration.textContent = formatAudioTime(totalSimDuration);
-
-        if ('speechSynthesis' in window && c && c.questions && c.questions[0]) {
-            const q = c.questions[0];
-            const num = q.part_q_num || q.sequence_no;
-            let speakText = `Number ${num}. Look at the picture marked number ${num} in your test book. `;
-            if (q.options && q.options.length) {
-                q.options.forEach(opt => {
-                    speakText += `Option (${opt.label}). ${opt.content}. `;
-                });
-            }
-            const utter = new SpeechSynthesisUtterance(speakText);
-            utter.lang = 'en-US';
-            utter.rate = 0.95;
-            utter.onend = function () {
-                stopSimulatedAudio();
-                audioPlayBtn.textContent = '▶';
-                audioProgress.value = 100;
-                audioCurrentTime.textContent = formatAudioTime(totalSimDuration);
-            };
-            window.speechSynthesis.speak(utter);
+        const speechText = buildClusterSpeechText(c);
+        if (!speechText) {
+            return;
         }
-
-        speechTimer = setInterval(function () {
-            simulatedSeconds += 1;
-            if (simulatedSeconds > totalSimDuration) {
-                stopSimulatedAudio();
-                audioPlayBtn.textContent = '▶';
-                simulatedSeconds = 0;
-                return;
-            }
-            audioCurrentTime.textContent = formatAudioTime(simulatedSeconds);
-            audioProgress.value = (simulatedSeconds / totalSimDuration) * 100;
-        }, 1000);
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playSpeech === 'function') {
+            window.ToeicAudioPlayer.playSpeech(speechText, buildAudioCallbacks(c));
+        }
     }
 
     audioPlayBtn.addEventListener('click', function () {
         const c = clusters[currentClusterIdx];
-        if (audioElement.src && !audioElement.error && !audioElement.src.endsWith('/null') && !audioElement.src.endsWith('#')) {
-            if (audioElement.paused) {
-                audioElement.play().then(() => {
-                    audioPlayBtn.textContent = '⏸';
-                }).catch(() => {
-                    startSimulatedAudio(c);
-                });
+        if (!c) return;
+
+        if (isAudioPlaying && !isAudioPaused) {
+            if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.pause === 'function') {
+                window.ToeicAudioPlayer.pause();
             } else {
-                audioElement.pause();
-                audioPlayBtn.textContent = '▶';
-            }
-        } else {
-            if (speechTimer) {
                 stopSimulatedAudio();
-                audioPlayBtn.textContent = '▶';
-            } else {
-                startSimulatedAudio(c);
             }
+            return;
         }
+
+        if (isAudioPaused && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.resume === 'function') {
+            window.ToeicAudioPlayer.resume();
+            return;
+        }
+
+        if (hasValidMp3Url(c.audio_url) && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playMp3 === 'function') {
+            window.ToeicAudioPlayer.playMp3(audioElement, c.audio_url, buildAudioCallbacks(c));
+            return;
+        }
+
+        startSimulatedAudio(c);
     });
 
     audioRewind10.addEventListener('click', function () {
-        if (audioElement.src && !audioElement.paused && !isNaN(audioElement.duration)) {
-            audioElement.currentTime = Math.max(0, audioElement.currentTime - 10);
-        } else {
-            simulatedSeconds = Math.max(0, simulatedSeconds - 10);
-            audioCurrentTime.textContent = formatAudioTime(simulatedSeconds);
-            audioProgress.value = (simulatedSeconds / 30) * 100;
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.seekBy === 'function') {
+            const nextSec = window.ToeicAudioPlayer.seekBy(-10);
+            if (nextSec !== null && currentAudioDuration > 0) {
+                audioCurrentTime.textContent = formatAudioTime(nextSec);
+                audioProgress.value = Math.min(100, (nextSec / currentAudioDuration) * 100);
+            }
         }
     });
 
     audioForward10.addEventListener('click', function () {
-        if (audioElement.src && !audioElement.paused && !isNaN(audioElement.duration)) {
-            audioElement.currentTime = Math.min(audioElement.duration || 30, audioElement.currentTime + 10);
-        } else {
-            simulatedSeconds = Math.min(30, simulatedSeconds + 10);
-            audioCurrentTime.textContent = formatAudioTime(simulatedSeconds);
-            audioProgress.value = (simulatedSeconds / 30) * 100;
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.seekBy === 'function') {
+            const nextSec = window.ToeicAudioPlayer.seekBy(10);
+            if (nextSec !== null && currentAudioDuration > 0) {
+                audioCurrentTime.textContent = formatAudioTime(nextSec);
+                audioProgress.value = Math.min(100, (nextSec / currentAudioDuration) * 100);
+            }
         }
     });
 
     audioProgress.addEventListener('input', function () {
-        if (!isNaN(audioElement.duration) && audioElement.duration > 0) {
-            audioElement.currentTime = (audioProgress.value / 100) * audioElement.duration;
-        } else {
-            simulatedSeconds = Math.round((audioProgress.value / 100) * 30);
-            audioCurrentTime.textContent = formatAudioTime(simulatedSeconds);
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.seekTo === 'function' && currentAudioDuration > 0) {
+            const targetSec = Math.round((audioProgress.value / 100) * currentAudioDuration);
+            window.ToeicAudioPlayer.seekTo(targetSec);
+            audioCurrentTime.textContent = formatAudioTime(targetSec);
         }
     });
 
     function setupAudio(url, c) {
         stopSimulatedAudio();
-        simulatedSeconds = 0;
         const isListening = (c && (c.is_listening || ['PART1','PART2','PART3','PART4'].includes(c.section_code)));
 
-        if (url || isListening) {
+        if (hasValidMp3Url(url) || isListening) {
             audioPlayerBar.style.display = 'flex';
             audioPlayBtn.textContent = '▶';
             audioProgress.value = 0;
             audioCurrentTime.textContent = '00:00';
-            audioDuration.textContent = '00:30';
 
-            if (url) {
+            const speechText = buildClusterSpeechText(c);
+            const wordCount = speechText ? speechText.split(/\s+/).filter(Boolean).length : 0;
+            currentAudioDuration = wordCount > 0 ? Math.max(4, Math.round((wordCount / 130) * 60)) : 30;
+            audioDuration.textContent = formatAudioTime(currentAudioDuration);
+
+            if (hasValidMp3Url(url)) {
                 if (audioElement.src !== url) {
                     audioElement.src = url;
                     audioElement.load();
@@ -1606,12 +1692,14 @@
         }
 
         // Render Cột Phải: Các câu hỏi trắc nghiệm
+        stopActiveSpeakingRecording(true);
         clusterQuestionsList.innerHTML = '';
         speakingModeBox.classList.add('hidden');
         writingModeBox.classList.add('hidden');
 
         if (c.is_speaking) {
             speakingModeBox.classList.remove('hidden');
+            renderSpeakingQuestionPanel(c);
         } else if (c.is_writing) {
             writingModeBox.classList.remove('hidden');
             const q = c.questions[0];
@@ -1702,7 +1790,25 @@
         showPartDirections(c.section_code);
     });
 
-    // 5. Cột giải thích
+    // 5. Cột giải thích & Transcript
+    const tabTranscriptBtn = document.getElementById('tabTranscript');
+    const tabDichBtn = document.getElementById('tabDich');
+
+    function extractTranscriptParts(rawTranscript) {
+        const text = String(rawTranscript || '').trim();
+        if (!text) {
+            return { english: '', vietnamese: '' };
+        }
+        const splitMatch = text.match(/(?:^|\n)(?:---|\[Dịch[^\]]*\])\s*/i);
+        if (splitMatch && typeof splitMatch.index === 'number') {
+            return {
+                english: text.slice(0, splitMatch.index).trim(),
+                vietnamese: text.slice(splitMatch.index + splitMatch[0].length).trim()
+            };
+        }
+        return { english: text, vietnamese: '' };
+    }
+
     function renderExplanationPanel(c) {
         const tabContainer = document.getElementById('clusterQuestionTabs');
         tabContainer.innerHTML = '';
@@ -1716,23 +1822,59 @@
                 tab.addEventListener('click', function () {
                     tabContainer.querySelectorAll('.explain-tab-btn').forEach(t => t.classList.remove('active'));
                     tab.classList.add('active');
-                    showQuestionExplanation(q);
+                    showQuestionExplanation(q, c);
                 });
                 tabContainer.appendChild(tab);
             });
         }
 
-        showQuestionExplanation(c.questions[0]);
+        showQuestionExplanation(c.questions[0], c);
     }
 
-    function showQuestionExplanation(q) {
+    function showQuestionExplanation(q, cluster) {
+        const c = cluster || clusters[currentClusterIdx] || {};
+        currentExplainQuestion = q;
+
         const hintEl = document.getElementById('explainHintText');
         const contentEl = document.getElementById('explainContentText');
         const correctBadge = document.getElementById('explainCorrectBadge');
 
-        correctBadge.textContent = '✪ Câu ' + q.sequence_no;
-        hintEl.textContent = 'Dạng bài: ' + (q.explanation ? 'Có giải thích chi tiết' : 'Luyện tập tiêu chuẩn TOEIC');
-        contentEl.textContent = q.explanation || 'Nội dung giải thích và transcript chi tiết sẽ được hiển thị đầy đủ sau khi nộp bài.';
+        const rawTranscript = (c.transcript || (q && q.transcript) || '').trim();
+        const transcriptParts = extractTranscriptParts(rawTranscript);
+
+        correctBadge.textContent = '✪ Câu ' + (q ? q.sequence_no : '');
+
+        if (currentExplainTab === 'transcript') {
+            hintEl.textContent = transcriptParts.english
+                ? 'Lời thoại (Transcript) chuẩn của bài nghe'
+                : 'Dạng bài: ' + (q && q.explanation ? 'Có giải thích chi tiết' : 'Luyện tập tiêu chuẩn TOEIC');
+            contentEl.textContent = transcriptParts.english
+                || (q && q.explanation)
+                || 'Nội dung transcript chi tiết sẽ được hiển thị khi câu hỏi có dữ liệu lời thoại.';
+        } else {
+            hintEl.textContent = (q && q.explanation) ? 'Giải thích & dịch nghĩa chi tiết' : 'Bản dịch tham khảo';
+            contentEl.textContent = (q && q.explanation)
+                || transcriptParts.vietnamese
+                || 'Nội dung dịch nghĩa và giải thích chi tiết sẽ được hiển thị đầy đủ sau khi nộp bài.';
+        }
+    }
+
+    if (tabTranscriptBtn) {
+        tabTranscriptBtn.addEventListener('click', function () {
+            currentExplainTab = 'transcript';
+            tabTranscriptBtn.classList.add('active');
+            if (tabDichBtn) tabDichBtn.classList.remove('active');
+            showQuestionExplanation(currentExplainQuestion || (clusters[currentClusterIdx]?.questions?.[0]), clusters[currentClusterIdx]);
+        });
+    }
+
+    if (tabDichBtn) {
+        tabDichBtn.addEventListener('click', function () {
+            currentExplainTab = 'dich';
+            tabDichBtn.classList.add('active');
+            if (tabTranscriptBtn) tabTranscriptBtn.classList.remove('active');
+            showQuestionExplanation(currentExplainQuestion || (clusters[currentClusterIdx]?.questions?.[0]), clusters[currentClusterIdx]);
+        });
     }
 
     btnToggleExplain.addEventListener('click', function () {
@@ -1807,6 +1949,356 @@
             updateAnsweredBadge();
         }
     });
+
+    // 9b. Speaking MediaRecorder + Web Audio đo âm lượng thật + SpeechRecognition en-US + Upload tự động
+    const btnRecordStart = document.getElementById('btnRecordStart');
+    const btnRecordStop = document.getElementById('btnRecordStop');
+    const speakingRecordStatus = document.getElementById('speakingRecordStatus');
+    const speakingPartTimingBadge = document.getElementById('speakingPartTimingBadge');
+    const speakingVoiceNotice = document.getElementById('speakingVoiceNotice');
+    const audioSpeakingPlayback = document.getElementById('audioSpeakingPlayback');
+    const speakingUploadUrl = @json(route('thi-thu.ghi-am-noi', $attempt->attempt_id ?? 0));
+    const examCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+
+    const speakingPartTimings = {
+        SPK_T1: { prep: 45, resp: 45, label: 'Part 1: Chuẩn bị 45s • Đọc to 45s (Thang ETS 0–3)' },
+        SPK_T2: { prep: 45, resp: 30, label: 'Part 2: Chuẩn bị 45s • Mô tả tranh 30s (Thang ETS 0–3)' },
+        SPK_T3: { prep: 3, resp: 30, label: 'Part 3: Chuẩn bị 3s • Trả lời 15–30s (Thang ETS 0–3)' },
+        SPK_T4: { prep: 45, resp: 30, label: 'Part 4: Đọc bảng 45s • Trả lời 15–30s (Thang ETS 0–3)' },
+        SPK_T5: { prep: 30, resp: 60, label: 'Part 5: Chuẩn bị 30s • Quan điểm 60s (Thang ETS 0–5)' }
+    };
+
+    let speakingMediaRecorder = null;
+    let speakingStream = null;
+    let speakingChunks = [];
+    let speakingIsRecording = false;
+    let speakingDiscardOnStop = false;
+    let speakingRecordStartAt = 0;
+    let speakingTimerInterval = null;
+    let speakingAudioContext = null;
+    let speakingVolumeInterval = null;
+    let speakingSpeechRecognition = null;
+    let speakingFinalTranscript = '';
+    let speakingInterimTranscript = '';
+    let speakingPeakVolume = 0;
+    let speakingSpeechSeconds = 0;
+    let speakingActiveQuestionId = null;
+
+    function stopSpeakingMonitors() {
+        if (speakingTimerInterval) {
+            clearInterval(speakingTimerInterval);
+            speakingTimerInterval = null;
+        }
+        if (speakingVolumeInterval) {
+            clearInterval(speakingVolumeInterval);
+            speakingVolumeInterval = null;
+        }
+        if (speakingAudioContext) {
+            try { speakingAudioContext.close(); } catch (e) {}
+            speakingAudioContext = null;
+        }
+        if (speakingSpeechRecognition) {
+            try { speakingSpeechRecognition.stop(); } catch (e) {}
+            speakingSpeechRecognition = null;
+        }
+        if (speakingStream) {
+            try { speakingStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            speakingStream = null;
+        }
+    }
+
+    function stopActiveSpeakingRecording(discard) {
+        if (!speakingIsRecording) {
+            return;
+        }
+        speakingDiscardOnStop = Boolean(discard);
+        speakingIsRecording = false;
+        if (btnRecordStart) btnRecordStart.disabled = false;
+        if (btnRecordStop) btnRecordStop.disabled = true;
+        if (speakingMediaRecorder && speakingMediaRecorder.state !== 'inactive') {
+            try { speakingMediaRecorder.stop(); } catch (e) {}
+        } else {
+            stopSpeakingMonitors();
+        }
+    }
+
+    function renderSpeakingQuestionPanel(c) {
+        const q = c && c.questions && c.questions[0] ? c.questions[0] : null;
+        const timing = speakingPartTimings[c.section_code] || speakingPartTimings.SPK_T1;
+        if (speakingPartTimingBadge) {
+            speakingPartTimingBadge.textContent = timing.label;
+        }
+        if (!q) return;
+
+        const savedUrl = speakingLocalUrlByQuestion[q.question_id] || userAnswers[q.question_id] || q.saved_media_url || '';
+        const meta = speakingMetaByQuestion[q.question_id] || null;
+
+        if (btnRecordStart) {
+            btnRecordStart.disabled = false;
+            btnRecordStart.textContent = savedUrl ? '● Ghi âm lại' : '● Bắt đầu ghi âm';
+        }
+        if (btnRecordStop) {
+            btnRecordStop.disabled = true;
+        }
+
+        if (savedUrl) {
+            if (audioSpeakingPlayback) {
+                audioSpeakingPlayback.src = savedUrl;
+                audioSpeakingPlayback.classList.remove('hidden');
+            }
+            if (speakingRecordStatus) {
+                const durText = meta && meta.duration_seconds ? ' (' + Math.round(meta.duration_seconds) + 's)' : '';
+                speakingRecordStatus.textContent = '✅ Đã lưu bản ghi âm' + durText;
+                speakingRecordStatus.style.color = '#059669';
+            }
+            if (speakingVoiceNotice) {
+                if (meta && meta.has_speech === false) {
+                    speakingVoiceNotice.classList.remove('hidden');
+                    speakingVoiceNotice.style.background = '#fef2f2';
+                    speakingVoiceNotice.style.border = '1px solid #fecaca';
+                    speakingVoiceNotice.style.color = '#b91c1c';
+                    speakingVoiceNotice.textContent = 'Cảnh báo: Không phát hiện âm lượng giọng nói trong bản ghi (im lặng). Bạn nên ghi âm lại để không bị 0 điểm.';
+                } else {
+                    speakingVoiceNotice.classList.remove('hidden');
+                    speakingVoiceNotice.style.background = '#f0fdf4';
+                    speakingVoiceNotice.style.border = '1px solid #bbf7d0';
+                    speakingVoiceNotice.style.color = '#166534';
+                    speakingVoiceNotice.textContent = meta && meta.transcription
+                        ? 'Đã nhận tín hiệu giọng nói: "' + meta.transcription + '"'
+                        : 'Đã thu âm thành công. Bản ghi sẽ được AI chấm điểm theo chuẩn ETS sau khi bạn nộp bài.';
+                }
+            }
+        } else {
+            if (audioSpeakingPlayback) {
+                audioSpeakingPlayback.pause();
+                audioSpeakingPlayback.removeAttribute('src');
+                audioSpeakingPlayback.classList.add('hidden');
+            }
+            if (speakingRecordStatus) {
+                speakingRecordStatus.textContent = 'Chưa ghi âm';
+                speakingRecordStatus.style.color = '#64748b';
+            }
+            if (speakingVoiceNotice) {
+                speakingVoiceNotice.classList.add('hidden');
+            }
+        }
+    }
+
+    async function uploadRecordedSpeakingBlob(questionId, audioBlob, meta) {
+        const localUrl = URL.createObjectURL(audioBlob);
+        speakingLocalUrlByQuestion[questionId] = localUrl;
+        speakingMetaByQuestion[questionId] = meta;
+
+        if (audioSpeakingPlayback) {
+            audioSpeakingPlayback.src = localUrl;
+            audioSpeakingPlayback.classList.remove('hidden');
+        }
+
+        if (currentAttemptId <= 0) {
+            userAnswers[questionId] = localUrl;
+            updateAnsweredBadge();
+            renderPopoverPalette();
+            renderSpeakingQuestionPanel(clusters[currentClusterIdx]);
+            return;
+        }
+
+        if (speakingRecordStatus) {
+            speakingRecordStatus.textContent = '⏳ Đang tải bản ghi âm lên máy chủ...';
+            speakingRecordStatus.style.color = '#0284c7';
+        }
+
+        const formData = new FormData();
+        formData.append('question_id', String(questionId));
+        formData.append('audio', audioBlob, 'speaking_q' + questionId + '.webm');
+        formData.append('duration_seconds', String(meta.duration_seconds));
+        formData.append('speech_seconds', String(meta.speech_seconds));
+        formData.append('peak_volume', String(meta.peak_volume));
+        formData.append('has_speech', meta.has_speech ? '1' : '0');
+        if (meta.transcription) {
+            formData.append('transcription', meta.transcription);
+        }
+
+        try {
+            const resp = await fetch(speakingUploadUrl, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': examCsrfToken
+                },
+                body: formData
+            });
+            const data = await resp.json().catch(function () { return {}; });
+            if (resp.ok && data.success && data.audio_url) {
+                userAnswers[questionId] = data.audio_url;
+                updateAnsweredBadge();
+                renderPopoverPalette();
+                renderSpeakingQuestionPanel(clusters[currentClusterIdx]);
+            } else {
+                if (speakingRecordStatus) {
+                    speakingRecordStatus.textContent = '❌ Lưu bản ghi âm thất bại. Vui lòng thử ghi lại.';
+                    speakingRecordStatus.style.color = '#dc2626';
+                }
+            }
+        } catch (err) {
+            console.error('Upload speaking audio error:', err);
+            if (speakingRecordStatus) {
+                speakingRecordStatus.textContent = '❌ Lỗi mạng khi lưu bản ghi âm. Vui lòng thử lại.';
+                speakingRecordStatus.style.color = '#dc2626';
+            }
+        }
+    }
+
+    if (btnRecordStart) {
+        btnRecordStart.addEventListener('click', async function () {
+            const c = clusters[currentClusterIdx];
+            const q = c && c.questions && c.questions[0] ? c.questions[0] : null;
+            if (!q || speakingIsRecording) return;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                alert('Trình duyệt của bạn không hỗ trợ ghi âm microphone (MediaRecorder). Hãy dùng Chrome hoặc Edge phiên bản mới.');
+                return;
+            }
+
+            // Tạm tắt kiểm tra blur để hộp thoại "Cho phép Microphone" của trình duyệt không bị tính vi phạm chống gian lận
+            suppressAntiCheat = true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                setTimeout(function () { suppressAntiCheat = false; }, 350);
+
+                speakingStream = stream;
+                speakingChunks = [];
+                speakingDiscardOnStop = false;
+                speakingActiveQuestionId = q.question_id;
+                speakingFinalTranscript = '';
+                speakingInterimTranscript = '';
+                speakingPeakVolume = 0;
+                speakingSpeechSeconds = 0;
+
+                // 1. Đo âm lượng thực tế bằng Web Audio API để chống ghi âm im lặng
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        speakingAudioContext = new AudioCtx();
+                        const source = speakingAudioContext.createMediaStreamSource(stream);
+                        const analyser = speakingAudioContext.createAnalyser();
+                        analyser.fftSize = 1024;
+                        source.connect(analyser);
+                        const timeData = new Uint8Array(analyser.fftSize);
+                        speakingVolumeInterval = setInterval(function () {
+                            analyser.getByteTimeDomainData(timeData);
+                            let sumSq = 0;
+                            for (let i = 0; i < timeData.length; i++) {
+                                const norm = (timeData[i] - 128) / 128;
+                                sumSq += norm * norm;
+                            }
+                            const rms = Math.sqrt(sumSq / timeData.length);
+                            if (rms > speakingPeakVolume) speakingPeakVolume = rms;
+                            if (rms > 0.018) speakingSpeechSeconds += 0.1;
+                        }, 100);
+                    }
+                } catch (e) {}
+
+                // 2. Nhận diện giọng nói en-US song song (nếu trình duyệt hỗ trợ)
+                try {
+                    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+                    if (SpeechRec) {
+                        const rec = new SpeechRec();
+                        rec.lang = 'en-US';
+                        rec.continuous = true;
+                        rec.interimResults = true;
+                        rec.onresult = function (event) {
+                            let finalStr = '';
+                            let interimStr = '';
+                            for (let i = 0; i < event.results.length; i++) {
+                                const piece = event.results[i][0] ? event.results[i][0].transcript : '';
+                                if (event.results[i].isFinal) finalStr += piece + ' ';
+                                else interimStr += piece + ' ';
+                            }
+                            speakingFinalTranscript = finalStr.trim();
+                            speakingInterimTranscript = interimStr.trim();
+                        };
+                        rec.onerror = function () {};
+                        rec.start();
+                        speakingSpeechRecognition = rec;
+                    }
+                } catch (e) {}
+
+                const mimeCandidate = (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus'))
+                    ? { mimeType: 'audio/webm;codecs=opus' }
+                    : undefined;
+                speakingMediaRecorder = mimeCandidate ? new MediaRecorder(stream, mimeCandidate) : new MediaRecorder(stream);
+
+                speakingMediaRecorder.ondataavailable = function (e) {
+                    if (e.data && e.data.size > 0) {
+                        speakingChunks.push(e.data);
+                    }
+                };
+
+                speakingMediaRecorder.onstop = function () {
+                    const qId = speakingActiveQuestionId;
+                    const capturedTranscript = (speakingFinalTranscript + ' ' + speakingInterimTranscript).trim();
+                    const capturedDuration = Math.max(0.2, (Date.now() - speakingRecordStartAt) / 1000);
+                    const capturedSpeechSec = Number(speakingSpeechSeconds.toFixed(2));
+                    const capturedPeak = Number(speakingPeakVolume.toFixed(4));
+                    const capturedHasSpeech = (capturedTranscript.length > 0) || (capturedSpeechSec >= 0.35 && capturedPeak >= 0.015);
+                    const chunksCopy = speakingChunks.slice();
+                    const shouldDiscard = speakingDiscardOnStop;
+
+                    stopSpeakingMonitors();
+                    speakingDiscardOnStop = false;
+                    speakingChunks = [];
+
+                    if (shouldDiscard || !chunksCopy.length || !qId) {
+                        return;
+                    }
+
+                    const blobType = (speakingMediaRecorder && speakingMediaRecorder.mimeType) || 'audio/webm';
+                    const audioBlob = new Blob(chunksCopy, { type: blobType });
+                    uploadRecordedSpeakingBlob(qId, audioBlob, {
+                        duration_seconds: Number(capturedDuration.toFixed(1)),
+                        speech_seconds: capturedSpeechSec,
+                        peak_volume: capturedPeak,
+                        has_speech: capturedHasSpeech,
+                        transcription: capturedTranscript
+                    });
+                };
+
+                speakingMediaRecorder.start();
+                speakingIsRecording = true;
+                speakingRecordStartAt = Date.now();
+                btnRecordStart.disabled = true;
+                if (btnRecordStop) btnRecordStop.disabled = false;
+                if (speakingRecordStatus) {
+                    speakingRecordStatus.textContent = '🔴 Đang ghi âm (00:00)...';
+                    speakingRecordStatus.style.color = '#dc2626';
+                }
+
+                const maxSec = (speakingPartTimings[c.section_code]?.resp || 60) + 15;
+                speakingTimerInterval = setInterval(function () {
+                    const sec = Math.floor((Date.now() - speakingRecordStartAt) / 1000);
+                    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+                    const ss = String(sec % 60).padStart(2, '0');
+                    if (speakingRecordStatus) {
+                        speakingRecordStatus.textContent = `🔴 Đang ghi âm (${mm}:${ss})...`;
+                    }
+                    if (sec >= maxSec) {
+                        stopActiveSpeakingRecording(false);
+                    }
+                }, 500);
+            } catch (err) {
+                stopSpeakingMonitors();
+                setTimeout(function () { suppressAntiCheat = false; }, 250);
+                alert('Không thể truy cập Microphone. Vui lòng cấp quyền micro cho trình duyệt (biểu tượng ổ khóa trên thanh địa chỉ) rồi thử lại.');
+                console.error('Mock Test Speaking microphone error:', err);
+            }
+        });
+    }
+
+    if (btnRecordStop) {
+        btnRecordStop.addEventListener('click', function () {
+            stopActiveSpeakingRecording(false);
+        });
+    }
 
     // 10. Question Palette Modal & Popover (Hiển thị tổng quan cả 7 Part)
     const palettePopover = document.getElementById('palettePopover');
@@ -1993,6 +2485,8 @@
     function allowExamNavigation() {
         isIntentionalNavigation = true;
         suppressAntiCheat = true;
+        stopSimulatedAudio();
+        stopActiveSpeakingRecording(true);
         try {
             if (document.fullscreenElement && document.exitFullscreen) {
                 document.exitFullscreen().catch(function () {});
@@ -2235,6 +2729,14 @@
             input.name = 'answers[' + qId + ']';
             input.value = userAnswers[qId];
             container.appendChild(input);
+        });
+
+        Object.keys(speakingMetaByQuestion).forEach(function (qId) {
+            const metaInput = document.createElement('input');
+            metaInput.type = 'hidden';
+            metaInput.name = 'speaking_meta[' + qId + ']';
+            metaInput.value = JSON.stringify(speakingMetaByQuestion[qId]);
+            container.appendChild(metaInput);
         });
 
         form.submit();

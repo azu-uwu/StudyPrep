@@ -1,10 +1,17 @@
 <x-layouts.app active="thi-thu" title="StudyPrep - Kết quả bài thi">
 @push('styles')
+@php
+    $isSpeakingOnly = ! empty($hasSpeakingQuestions) && empty($hasWritingQuestions) && $correctCount === 0 && $incorrectCount === 0;
+    $isWritingOnly = ! empty($hasWritingQuestions) && empty($hasSpeakingQuestions) && $correctCount === 0 && $incorrectCount === 0;
+    $isAwaitingAllSpeaking = $isSpeakingOnly && (($speakingGradedCount ?? 0) === 0) && (($speakingPendingCount ?? 0) > 0);
+    $isAwaitingAllWriting = $isWritingOnly && (($writingGradedCount ?? 0) === 0) && (($writingPendingCount ?? 0) > 0);
+    $isAwaitingAi = $isAwaitingAllSpeaking || $isAwaitingAllWriting;
+@endphp
 <style>
-:root{--purple:#5b50ff;--purple-dark:#493de0;--ink:#171a35;--muted:#7c8499;--line:#e9ebf2;--red:#ff2e0b;--green:#059669;--blue:#2864ff}
+:root{--purple:#5b50ff;--purple-dark:#493de0;--ink:#171a35;--muted:#7c8499;--line:#e9ebf2;--red:#ff2e0b;--green:#059669;--blue:#2864ff;--amber:#d97706}
 *{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:12px}
 button{font:inherit;cursor:pointer}.close{position:fixed;top:15px;left:22px;border:0;background:transparent;color:#77819b;font-size:16px;font-weight:300;padding:3px 5px}
-main{width:min(100% - 28px,{{ !empty($hasWritingQuestions) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
+main{width:min(100% - 28px,{{ (!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions)) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
 .eyebrow{font-size:9px;color:#7e879c;letter-spacing:.5px;margin-bottom:7px;font-weight:700}
 h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:-.2px;color:#1e293b}
 .subtitle{font-size:11px;color:#64748b;margin-bottom:12px}
@@ -12,19 +19,19 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 .score-ring{width:84px;height:84px;position:relative}
 .score-ring svg{width:84px;height:84px;transform:rotate(-90deg)}
 .ring-track{fill:none;stroke:#f0f2f6;stroke-width:8}
-.ring-progress{fill:none;stroke:{{ $accuracy >= 50 ? 'var(--green)' : 'var(--red)' }};stroke-width:8;stroke-linecap:round;stroke-dasharray:{{ (int) round(($accuracy / 100) * 195) }} 220}
+.ring-progress{fill:none;stroke:{{ $isAwaitingAi ? 'var(--amber)' : ($accuracy >= 50 ? 'var(--green)' : 'var(--red)') }};stroke-width:8;stroke-linecap:round;stroke-dasharray:{{ $isAwaitingAi ? 45 : (int) round(($accuracy / 100) * 195) }} 220}
 .score-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.score{font-size:18px;font-weight:850;color:{{ $accuracy >= 50 ? 'var(--green)' : 'var(--red)' }};line-height:1.2}
+.score{font-size:{{ $isAwaitingAi ? '14px' : '18px' }};font-weight:850;color:{{ $isAwaitingAi ? 'var(--amber)' : ($accuracy >= 50 ? 'var(--green)' : 'var(--red)') }};line-height:1.2}
 .score-label{font-size:8px;color:#8a91a3;margin-top:2px;font-weight:600}
 .stats-card,.parts-card,.writing-review-card{border:1px solid var(--line);border-radius:12px;text-align:left;overflow:hidden;box-shadow:0 2px 8px #1e293b05;background:#fff}
 .stats-row{display:grid;grid-template-columns:repeat(3,1fr);padding:10px 6px;text-align:center}
 .stat+.stat{border-left:1px solid #f0f1f5}
 .stat-number{font-size:15px;font-weight:800;line-height:1.35;color:#1e293b}
 .stat-label{font-size:9px;color:#7d869b;margin-top:2px;font-weight:600}
-.stats-note{border-top:1px solid #f0f1f5;text-align:center;color:#858da0;font-size:9px;padding:8px 6px;background:#fafafa}
+.stats-note{border-top:1px solid #f0f1f5;text-align:center;color:#858da0;font-size:10px;padding:8px 10px;background:#fafafa}
 .parts-card{margin-top:12px;padding:14px 12px 12px}
 .parts-title{text-transform:uppercase;letter-spacing:.3px;font-size:9px;color:#7b8499;margin-bottom:14px;font-weight:750}
-.part-row{display:grid;grid-template-columns:82px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:0 0 12px}
+.part-row{display:grid;grid-template-columns:82px minmax(0,1fr) 124px;gap:8px;align-items:center;margin:0 0 12px}
 .part-row:last-child{margin-bottom:2px}
 .part-name{font-size:10px;font-weight:700;color:#334155}
 .bar-track{height:6px;border-radius:5px;background:#f0f1f5;overflow:hidden}
@@ -71,7 +78,13 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
         <circle class="ring-progress" cx="42" cy="42" r="31"></circle>
       </svg>
       <div class="score-center">
-        @if(!empty($hasWritingQuestions) && $correctCount === 0 && $incorrectCount === 0)
+        @if($isAwaitingAi)
+          <div class="score">Chờ AI</div>
+          <div class="score-label">chưa chấm</div>
+        @elseif($isSpeakingOnly)
+          <div class="score" id="speakingHeroScore">{{ $speakingScaleScore ?? 0 }}</div>
+          <div class="score-label">/ 200 ETS</div>
+        @elseif($isWritingOnly)
           <div class="score" id="writingHeroScore">{{ $writingScaleScore ?? 0 }}</div>
           <div class="score-label">/ 200 ETS</div>
         @else
@@ -84,21 +97,50 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 
   <section class="stats-card" aria-label="Tổng kết kết quả">
     <div class="stats-row">
-      @if(!empty($hasWritingQuestions) && $correctCount === 0 && $incorrectCount === 0)
-        <div class="stat"><div class="stat-number" style="color:var(--purple)">{{ $writingScaleScore ?? 0 }}/200</div><div class="stat-label">Điểm ETS Writing</div></div>
-        <div class="stat"><div class="stat-number" style="color:var(--green)">{{ $writingEarnedRaw ?? 0 }}/{{ $writingMaxRaw ?? 0 }}</div><div class="stat-label">Điểm thô ETS</div></div>
-        <div class="stat"><div class="stat-number" style="color:#64748b">{{ $unansweredCount }}</div><div class="stat-label">Bỏ trống</div></div>
+      @if($isSpeakingOnly)
+        <div class="stat">
+          <div class="stat-number" style="color:{{ $isAwaitingAllSpeaking ? 'var(--amber)' : 'var(--purple)' }}">{{ $isAwaitingAllSpeaking ? 'Chờ chấm AI' : (($speakingScaleScore ?? 0).'/200') }}</div>
+          <div class="stat-label">Điểm ETS Speaking</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number" style="color:{{ $isAwaitingAllSpeaking ? 'var(--amber)' : 'var(--green)' }}">{{ $isAwaitingAllSpeaking ? 'Chờ chấm' : (($speakingEarnedRaw ?? 0).'/'.($speakingMaxRaw ?? 0)) }}</div>
+          <div class="stat-label">Điểm thô ETS</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number" style="color:#64748b">{{ ($speakingPendingCount ?? 0) > 0 ? $speakingPendingCount : $unansweredCount }}</div>
+          <div class="stat-label">{{ ($speakingPendingCount ?? 0) > 0 ? 'Câu chờ chấm AI' : 'Chưa ghi âm' }}</div>
+        </div>
+      @elseif($isWritingOnly)
+        <div class="stat">
+          <div class="stat-number" style="color:{{ $isAwaitingAllWriting ? 'var(--amber)' : 'var(--purple)' }}">{{ $isAwaitingAllWriting ? 'Chờ chấm AI' : (($writingScaleScore ?? 0).'/200') }}</div>
+          <div class="stat-label">Điểm ETS Writing</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number" style="color:{{ $isAwaitingAllWriting ? 'var(--amber)' : 'var(--green)' }}">{{ $isAwaitingAllWriting ? 'Chờ chấm' : (($writingEarnedRaw ?? 0).'/'.($writingMaxRaw ?? 0)) }}</div>
+          <div class="stat-label">Điểm thô ETS</div>
+        </div>
+        <div class="stat">
+          <div class="stat-number" style="color:#64748b">{{ ($writingPendingCount ?? 0) > 0 ? $writingPendingCount : $unansweredCount }}</div>
+          <div class="stat-label">{{ ($writingPendingCount ?? 0) > 0 ? 'Câu chờ chấm AI' : 'Bỏ trống' }}</div>
+        </div>
       @else
         <div class="stat"><div class="stat-number" style="color:var(--green)">{{ $correctCount }}</div><div class="stat-label">Đúng</div></div>
         <div class="stat"><div class="stat-number" style="color:var(--red)">{{ $incorrectCount }}</div><div class="stat-label">Sai</div></div>
         <div class="stat"><div class="stat-number" style="color:#64748b">{{ $unansweredCount }}</div><div class="stat-label">Chưa làm</div></div>
       @endif
     </div>
-    @if(isset($scoreResult) && $scoreResult->total_score > 0)
+    @if($isAwaitingAi)
+    <div class="stats-note" style="font-weight:700; color:#b45309; background:#fffbeb;">
+        Bài làm đã được lưu đầy đủ. Nhấn nút “Chấm điểm AI” bên dưới để nhận điểm ETS (0–200) và nhận xét chi tiết.
+    </div>
+    @elseif(isset($scoreResult) && $scoreResult->total_score > 0)
     <div class="stats-note" style="font-weight:700; color:#1e293b;">
         Điểm ước lượng: {{ (int) $scoreResult->total_score }} điểm
         @if($scoreResult->listening_score > 0 || $scoreResult->reading_score > 0)
             (LC: {{ (int) $scoreResult->listening_score }} | RC: {{ (int) $scoreResult->reading_score }})
+        @endif
+        @if($scoreResult->speaking_score > 0)
+            (Speaking: {{ (int) $scoreResult->speaking_score }}/200)
         @endif
         @if($scoreResult->writing_score > 0)
             (Writing: {{ (int) $scoreResult->writing_score }}/200)
@@ -115,13 +157,123 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
   <section class="parts-card">
     <div class="parts-title">KẾT QUẢ CHI TIẾT THEO PART</div>
     @foreach($partStats as $part)
+    @php
+      $partIsPendingOnly = (($part['pending_count'] ?? 0) > 0) && (($part['graded_count'] ?? 0) === 0);
+      $partIsPartialPending = (($part['pending_count'] ?? 0) > 0) && (($part['graded_count'] ?? 0) > 0);
+    @endphp
     <div class="part-row">
       <div class="part-name">{{ $part['code'] }}</div>
       <div class="bar-track">
-        <div class="bar {{ $part['percentage'] >= 50 ? 'green' : '' }}" style="width:{{ $part['percentage'] }}%"></div>
+        @if($partIsPendingOnly)
+          <div class="bar" style="width:100%; background:#fde68a;"></div>
+        @else
+          <div class="bar {{ $part['percentage'] >= 50 ? 'green' : '' }}" style="width:{{ $part['percentage'] }}%"></div>
+        @endif
       </div>
-      <div class="part-pct">{{ $part['correct'] }}/{{ $part['total'] }} ({{ $part['percentage'] }}%)</div>
+      @if($partIsPendingOnly)
+        <div class="part-pct" style="color:#b45309;">Chờ chấm AI</div>
+      @elseif($partIsPartialPending)
+        <div class="part-pct" style="color:#0369a1;">{{ $part['correct'] }}/{{ $part['total'] }} (chờ {{ $part['pending_count'] }})</div>
+      @else
+        <div class="part-pct">{{ $part['correct'] }}/{{ $part['total'] }} ({{ $part['percentage'] }}%)</div>
+      @endif
     </div>
+    @endforeach
+  </section>
+  @endif
+
+  @if(!empty($hasSpeakingQuestions) && !empty($speakingResults))
+  <section class="writing-section" id="mockSpeakingSection">
+    <div class="writing-toolbar" style="background:#f0f9ff; border-color:#bae6fd;">
+      <div>
+        <h2 class="writing-toolbar-title" style="color:#0c4a6e;">Đánh giá TOEIC Speaking chuẩn ETS (Thang 0–200)</h2>
+        <p class="writing-toolbar-sub">
+          Chấm theo trọng số ETS từng Part (Part 1–4: 0–3đ, Part 5: 0–5đ) và 4 tiêu chí chi tiết (Phát âm &amp; Ngữ điệu, Độ trôi chảy, Ngữ pháp &amp; Từ vựng, Nội dung).
+        </p>
+      </div>
+      @if(($speakingPendingCount ?? 0) > 0)
+        <button type="button" class="btn-ai-grade" id="btnGradeAllSpeaking" style="background:linear-gradient(135deg,#0284c7 0%,#0369a1 100%);" data-grade-url="{{ route('thi-thu.cham-noi', $attempt->attempt_id) }}">
+          <span>🎙</span> <span>Chấm điểm AI toàn bộ bài Nói ({{ $speakingPendingCount }} câu)</span>
+        </button>
+      @endif
+    </div>
+
+    <div id="mockSpeakingStatusMsg" style="display:none; padding:10px 14px; border-radius:9px; font-size:12px; font-weight:700;"></div>
+
+    @foreach($speakingResults as $sr)
+      <article class="writing-review-card" data-speaking-response-id="{{ $sr['response_id'] }}">
+        <div class="wr-head">
+          <h3 class="wr-title">Câu {{ $sr['sequence_no'] }} · {{ $sr['part_title'] }}</h3>
+          <div style="display:flex; align-items:center; gap:8px;">
+            @if($sr['status'] === 'graded' && !empty($sr['evaluation']))
+              <span class="wr-badge" style="background:#e0f2fe; color:#0369a1; border-color:#bae6fd;">ETS: {{ $sr['evaluation']['ets_score'] }}/{{ $sr['ets_max'] }} điểm · {{ $sr['evaluation']['score_100'] }}/100</span>
+            @elseif($sr['status'] === 'failed')
+              <span class="wr-badge wr-badge--error">Chấm AI thất bại</span>
+              <button type="button" class="btn-ai-grade" style="padding:5px 10px; font-size:11px; background:#0284c7;" data-grade-speaking-one="{{ $sr['response_id'] }}" data-grade-url="{{ route('thi-thu.cham-noi', $attempt->attempt_id) }}">Thử chấm lại</button>
+            @else
+              <span class="wr-badge wr-badge--pending">Chờ chấm AI</span>
+              <button type="button" class="btn-ai-grade" style="padding:5px 10px; font-size:11px; background:#0284c7;" data-grade-speaking-one="{{ $sr['response_id'] }}" data-grade-url="{{ route('thi-thu.cham-noi', $attempt->attempt_id) }}">Chấm câu này</button>
+            @endif
+          </div>
+        </div>
+
+        @if(!empty($sr['image_url']))
+          <div style="margin-bottom:10px;">
+            <img src="{{ $sr['image_url'] }}" alt="Ảnh đề bài Speaking" style="max-width:100%; max-height:220px; border-radius:8px; border:1px solid #e2e8f0;">
+          </div>
+        @endif
+
+        @if(!empty($sr['stimulus_text']))
+          <div class="wr-box"><strong>Đoạn văn / Bảng thông tin:</strong> {{ $sr['stimulus_text'] }}</div>
+        @endif
+
+        @if(!empty($sr['prompt']))
+          <div class="wr-box"><strong>Đề bài:</strong> {{ $sr['prompt'] }}</div>
+        @endif
+
+        <div class="wr-box" style="background:#f0f9ff; border-color:#bae6fd;">
+          <strong>Bản ghi âm của bạn:</strong>
+          @if(!empty($sr['audio_url']))
+            <div style="margin-top:6px;">
+              <audio src="{{ $sr['audio_url'] }}" controls style="width:100%; height:36px;"></audio>
+            </div>
+          @else
+            <div style="color:#b91c1c; font-weight:700;">(Chưa ghi âm câu trả lời)</div>
+          @endif
+        </div>
+
+        @if($sr['status'] === 'graded' && !empty($sr['evaluation']))
+          <div class="wr-box" style="background:#ffffff;">
+            <strong>🎙 Lời nói nhận dạng được:</strong>
+            <div>{{ !empty($sr['evaluation']['transcription']) ? '"'.$sr['evaluation']['transcription'].'"' : '(Không phát hiện lời nói tiếng Anh rõ ràng)' }}</div>
+          </div>
+
+          <p style="margin:6px 0 8px; font-size:12px; color:#1e293b;"><strong>Nhận xét chung:</strong> {{ $sr['evaluation']['summary'] ?? '' }}</p>
+
+          @if(!empty($sr['evaluation']['criteria']))
+            <div class="wr-criteria-grid">
+              @foreach($sr['evaluation']['criteria'] as $crit)
+                <div class="wr-crit" style="border-left-color:#0284c7;">
+                  <div class="wr-crit-head">
+                    <span>{{ $crit['title'] }}</span>
+                    <span>{{ $crit['score'] }}/{{ $crit['max'] ?? 25 }}</span>
+                  </div>
+                  <p class="wr-crit-text">{{ $crit['feedback'] }}</p>
+                  <p class="wr-crit-text" style="color:#0369a1;"><strong>Gợi ý:</strong> {{ $crit['suggestion'] }}</p>
+                </div>
+              @endforeach
+            </div>
+          @endif
+
+          @if(!empty($sr['evaluation']['tips']))
+            <div class="wr-box" style="background:#fffbeb; border-color:#fde68a; margin-top:8px;">
+              <strong>🎯 Gợi ý nâng band TOEIC Speaking:</strong> {{ $sr['evaluation']['tips'] }}
+            </div>
+          @endif
+        @elseif($sr['status'] === 'failed' && !empty($sr['error_message']))
+          <p style="margin:6px 0 0; font-size:12px; color:#b91c1c; font-weight:700;">{{ $sr['error_message'] }}</p>
+        @endif
+      </article>
     @endforeach
   </section>
   @endif
@@ -227,23 +379,23 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
   <a href="{{ url('/luyen-tap') }}" class="continue">Về trang Luyện tập →</a>
 </main>
 
-@if(!empty($hasWritingQuestions))
+@if(!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions))
 @push('scripts')
 <script>
 (function () {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
-    const statusBox = document.getElementById('mockWritingStatusMsg');
 
-    function showStatus(msg, isError) {
-        if (!statusBox) return;
-        statusBox.style.display = 'block';
-        statusBox.style.background = isError ? '#fef2f2' : '#ecfdf5';
-        statusBox.style.color = isError ? '#b91c1c' : '#065f46';
-        statusBox.style.border = isError ? '1px solid #fecaca' : '1px solid #a7f3d0';
-        statusBox.textContent = msg;
+    function showBoxStatus(boxId, msg, isError) {
+        const box = document.getElementById(boxId);
+        if (!box) return;
+        box.style.display = 'block';
+        box.style.background = isError ? '#fef2f2' : '#ecfdf5';
+        box.style.color = isError ? '#b91c1c' : '#065f46';
+        box.style.border = isError ? '1px solid #fecaca' : '1px solid #a7f3d0';
+        box.textContent = msg;
     }
 
-    async function triggerWritingGrade(url, responseId, btn) {
+    async function triggerAiGrade(url, responseId, btn, statusBoxId, successMsg) {
         if (!url || !btn || btn.disabled) return;
         const oldHtml = btn.innerHTML;
         btn.disabled = true;
@@ -262,30 +414,43 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
-                showStatus('Đã chấm điểm TOEIC Writing hoàn tất! Đang cập nhật kết quả...', false);
+                showBoxStatus(statusBoxId, successMsg, false);
                 window.location.reload();
                 return;
             }
-            showStatus(data.message || 'Chưa thể chấm điểm AI. Vui lòng kiểm tra GEMINI_API_KEY và thử lại.', true);
+            showBoxStatus(statusBoxId, data.message || 'Chưa thể chấm điểm AI. Vui lòng kiểm tra GEMINI_API_KEY và thử lại.', true);
             btn.disabled = false;
             btn.innerHTML = oldHtml;
         } catch (err) {
-            showStatus('Lỗi kết nối tới máy chủ chấm điểm AI. Vui lòng thử lại.', true);
+            showBoxStatus(statusBoxId, 'Lỗi kết nối tới máy chủ chấm điểm AI. Vui lòng thử lại.', true);
             btn.disabled = false;
             btn.innerHTML = oldHtml;
         }
     }
 
-    const gradeAllBtn = document.getElementById('btnGradeAllWriting');
-    if (gradeAllBtn) {
-        gradeAllBtn.addEventListener('click', function () {
-            triggerWritingGrade(gradeAllBtn.dataset.gradeUrl, null, gradeAllBtn);
+    const gradeAllWritingBtn = document.getElementById('btnGradeAllWriting');
+    if (gradeAllWritingBtn) {
+        gradeAllWritingBtn.addEventListener('click', function () {
+            triggerAiGrade(gradeAllWritingBtn.dataset.gradeUrl, null, gradeAllWritingBtn, 'mockWritingStatusMsg', 'Đã chấm điểm TOEIC Writing hoàn tất! Đang cập nhật kết quả...');
         });
     }
 
     document.querySelectorAll('[data-grade-one]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            triggerWritingGrade(btn.dataset.gradeUrl, btn.dataset.gradeOne, btn);
+            triggerAiGrade(btn.dataset.gradeUrl, btn.dataset.gradeOne, btn, 'mockWritingStatusMsg', 'Đã chấm câu Writing hoàn tất! Đang cập nhật...');
+        });
+    });
+
+    const gradeAllSpeakingBtn = document.getElementById('btnGradeAllSpeaking');
+    if (gradeAllSpeakingBtn) {
+        gradeAllSpeakingBtn.addEventListener('click', function () {
+            triggerAiGrade(gradeAllSpeakingBtn.dataset.gradeUrl, null, gradeAllSpeakingBtn, 'mockSpeakingStatusMsg', 'Đã chấm điểm TOEIC Speaking hoàn tất! Đang cập nhật kết quả...');
+        });
+    }
+
+    document.querySelectorAll('[data-grade-speaking-one]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            triggerAiGrade(btn.dataset.gradeUrl, btn.dataset.gradeSpeakingOne, btn, 'mockSpeakingStatusMsg', 'Đã chấm câu Speaking hoàn tất! Đang cập nhật...');
         });
     });
 })();

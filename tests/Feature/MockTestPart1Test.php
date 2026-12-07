@@ -111,6 +111,9 @@ class MockTestPart1Test extends TestCase
         $response->assertSee('antiCheatFullscreenGate', false);
         $response->assertSee('antiCheatMouseBanner', false);
         $response->assertDontSee("showMouseLeaveWarning('⚠️", false);
+        $response->assertSee('ToeicAudioPlayer.playSpeech', false);
+        $response->assertSee('ToeicAudioPlayer.playMp3', false);
+        $response->assertDontSee('new SpeechSynthesisUtterance', false);
         $response->assertSee('visibilitychange', false);
         $response->assertSee('requestFullscreen', false);
     }

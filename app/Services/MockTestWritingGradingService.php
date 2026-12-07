@@ -8,6 +8,12 @@ use Illuminate\Support\Facades\Validator;
 
 class MockTestWritingGradingService
 {
+    private const FALLBACK_MODELS = [
+        'gemini-2.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-flash-latest',
+    ];
+
     private const IMAGE_LIMIT = 10_000_000;
 
     /**
@@ -217,7 +223,7 @@ class MockTestWritingGradingService
             'Không dùng HTML hay Markdown trong nội dung phản hồi.',
         ]);
 
-        $aiResult = $this->geminiAiService->sendGenerateContent(
+        $aiResult = $this->sendWithModelFallback(
             [['role' => 'user', 'parts' => $parts]],
             $systemInstruction,
             [
@@ -324,6 +330,44 @@ class MockTestWritingGradingService
         $roundedStep10 = (int) (round($rawScale / 10.0) * 10);
 
         return max(0, min(200, $roundedStep10));
+    }
+
+    /**
+     * Gửi yêu cầu tới Gemini; nếu model trong .env trả 404 (đã ngừng hỗ trợ như gemini-2.0-flash),
+     * tự động chuyển sang model Flash đang hoạt động.
+     *
+     * @param  array<int, array<string, mixed>>  $contents
+     * @param  array<string, mixed>  $generationConfig
+     * @return array<string, mixed>
+     */
+    private function sendWithModelFallback(array $contents, string $systemInstruction, array $generationConfig): array
+    {
+        $result = $this->geminiAiService->sendGenerateContent($contents, $systemInstruction, $generationConfig);
+
+        if (($result['success'] ?? false) || ($result['error']['code'] ?? '') !== 'NOT_FOUND') {
+            return $result;
+        }
+
+        $configuredModel = trim((string) ($result['metadata']['model'] ?? ''));
+
+        foreach (self::FALLBACK_MODELS as $fallbackModel) {
+            if ($fallbackModel === $configuredModel) {
+                continue;
+            }
+
+            $retry = $this->geminiAiService->sendGenerateContent(
+                $contents,
+                $systemInstruction,
+                $generationConfig,
+                $fallbackModel
+            );
+
+            if (($retry['success'] ?? false) || ($retry['error']['code'] ?? '') !== 'NOT_FOUND') {
+                return $retry;
+            }
+        }
+
+        return $result;
     }
 
     /**

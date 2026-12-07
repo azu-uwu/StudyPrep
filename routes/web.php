@@ -121,6 +121,7 @@ Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
                     'part_code' => $partCode,
                     'content' => (string) $q->content,
                     'stimulus_text' => $q->questionSet?->stimulus_text,
+                    'transcript' => $q->questionSet?->transcript,
                     'media_url' => $q->questionSet?->resolved_media_url,
                     'audio_url' => $q->questionSet?->resolved_audio_url,
                     'part_directions_text' => $q->section?->directions_text,
@@ -130,6 +131,7 @@ Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
                 $examQuestions[] = $item;
                 $clustersPayload[] = [
                     'part_code' => $partCode,
+                    'transcript' => $q->questionSet?->transcript,
                     'part_directions_text' => $q->section?->directions_text,
                     'part_directions_audio_url' => $q->section?->resolved_directions_audio_url,
                     'questions' => [$item],
@@ -159,8 +161,10 @@ Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
     return redirect()->route('thi-thu.giao-dien-thi', $lastAttemptId);
 })->name('thi-thu-giao-dien-thi');
 
+Route::post('/thi-thu/ghi-am-noi/{attemptId}', [MockTestController::class, 'uploadSpeakingRecording'])->name('thi-thu.ghi-am-noi');
 Route::post('/thi-thu/nop-bai/{attemptId}', [MockTestController::class, 'submit'])->name('thi-thu.nop-bai');
 Route::post('/thi-thu/ket-qua/{attemptId}/cham-viet', [MockTestController::class, 'gradeWriting'])->name('thi-thu.cham-viet');
+Route::post('/thi-thu/ket-qua/{attemptId}/cham-noi', [MockTestController::class, 'gradeSpeaking'])->name('thi-thu.cham-noi');
 
 Route::get('/thi-thu/ket-qua/{attemptId}', [MockTestController::class, 'result'])->name('thi-thu.ket-qua');
 Route::get('/thi-thu/ket-qua', function () {

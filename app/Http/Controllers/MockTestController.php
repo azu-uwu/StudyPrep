@@ -8,6 +8,7 @@ use App\Models\TestAttempt;
 use App\Models\TestForm;
 use App\Models\User;
 use App\Services\ExamSampleDataService;
+use App\Services\MockTestSpeakingGradingService;
 use App\Services\MockTestWritingGradingService;
 use App\Services\TestFormService;
 use Illuminate\Http\JsonResponse;
@@ -15,13 +16,15 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class MockTestController extends Controller
 {
     public function __construct(
         protected TestFormService $testFormService,
-        protected MockTestWritingGradingService $writingGradingService
+        protected MockTestWritingGradingService $writingGradingService,
+        protected MockTestSpeakingGradingService $speakingGradingService
     ) {}
 
     /**
@@ -81,9 +84,33 @@ class MockTestController extends Controller
             'title' => 'Part 1: READ A TEXT ALOUD',
             'text' => 'Directions: In this part, you will read aloud the text on the screen. You will have 45 seconds to prepare. Then you will have 45 seconds to read the text aloud.',
         ],
+        'SPK_T2' => [
+            'title' => 'Part 2: DESCRIBE A PICTURE',
+            'text' => 'Directions: In this part, you will describe the picture on your screen in as much detail as you can. You will have 45 seconds to prepare your response. Then you will have 30 seconds to speak about the picture.',
+        ],
+        'SPK_T3' => [
+            'title' => 'Part 3: RESPOND TO QUESTIONS',
+            'text' => 'Directions: In this part, you will answer three questions. You will have 3 seconds to prepare after you hear each question. You will have 15 seconds to respond to Questions 5 and 6, and 30 seconds to respond to Question 7.',
+        ],
+        'SPK_T4' => [
+            'title' => 'Part 4: RESPOND TO QUESTIONS USING INFORMATION PROVIDED',
+            'text' => 'Directions: In this part, you will answer three questions based on the information provided. You will have 45 seconds to read the information before the questions begin. You will have 15 seconds to respond to Questions 8 and 9, and 30 seconds to respond to Question 10.',
+        ],
+        'SPK_T5' => [
+            'title' => 'Part 5: EXPRESS AN OPINION',
+            'text' => 'Directions: In this part, you will give your opinion about a specific topic. Be sure to say as much as you can in the time allowed. You will have 30 seconds to prepare. Then you will have 60 seconds to speak.',
+        ],
         'WRITING_T1' => [
             'title' => 'Part 1: WRITE A SENTENCE BASED ON A PICTURE',
             'text' => 'Directions: In this part, you will write one sentence that is based on a picture. With each picture you will be given two words or phrases that you must use in your sentence.',
+        ],
+        'WRITING_T2' => [
+            'title' => 'Part 2: RESPOND TO A WRITTEN REQUEST',
+            'text' => 'Directions: In this part, you will show how well you can write a response to an email. Your response will be scored on the quality and variety of your sentences, vocabulary, and organization.',
+        ],
+        'WRITING_T3' => [
+            'title' => 'Part 3: WRITE AN OPINION ESSAY',
+            'text' => 'Directions: In this part, you will write an essay in response to a question that asks you to state, explain, and support your opinion on an issue. Typically, an effective essay will contain a minimum of 300 words.',
         ],
     ];
 
@@ -502,64 +529,81 @@ class MockTestController extends Controller
         $totalSeconds = $durationMinutes * 60;
         $remainingSeconds = max(0, $totalSeconds - $elapsedSeconds);
 
-        // Chuẩn hóa danh sách câu hỏi: nếu đã có responses thì dùng responses, nếu chưa thì tải từ session/test_form
+        // Chuẩn hóa danh sách câu hỏi: ưu tiên đủ danh sách câu hỏi từ session (kèm dữ liệu đã lưu từng câu),
+        // fallback về responses đã lưu trong DB hoặc toàn bộ đề test_form.
         $questionItems = collect();
+        $responsesByQuestionId = $attempt->responses->keyBy('question_id');
+        $sessionQuestionIds = session("attempt_{$attemptId}_question_ids");
 
-        if ($attempt->responses->isNotEmpty()) {
+        if (! empty($sessionQuestionIds) && is_array($sessionQuestionIds)) {
+            $rawQuestions = Question::query()
+                ->whereIn('question_id', $sessionQuestionIds)
+                ->with([
+                    'options',
+                    'questionSet',
+                    'section.skill',
+                    'questionType',
+                ])
+                ->get()
+                ->keyBy('question_id');
+
+            $seq = 1;
+            foreach ($sessionQuestionIds as $qId) {
+                $qId = (int) $qId;
+                if (isset($rawQuestions[$qId])) {
+                    $savedResp = $responsesByQuestionId->get($qId);
+                    $decodedFb = $savedResp ? json_decode((string) $savedResp->feedback, true) : null;
+                    $savedSpeakingMeta = (is_array($decodedFb) && isset($decodedFb['meta']) && is_array($decodedFb['meta']))
+                        ? $decodedFb['meta']
+                        : null;
+
+                    $questionItems->push([
+                        'question' => $rawQuestions[$qId],
+                        'sequence_no' => $seq++,
+                        'saved_answer' => $savedResp?->text_response,
+                        'saved_media_url' => $savedResp?->media_url,
+                        'saved_speaking_meta' => $savedSpeakingMeta,
+                    ]);
+                }
+            }
+        } elseif ($attempt->responses->isNotEmpty()) {
             foreach ($attempt->responses as $resp) {
                 if ($resp->question) {
+                    $decodedFb = json_decode((string) $resp->feedback, true);
+                    $savedSpeakingMeta = (is_array($decodedFb) && isset($decodedFb['meta']) && is_array($decodedFb['meta']))
+                        ? $decodedFb['meta']
+                        : null;
+
                     $questionItems->push([
                         'question' => $resp->question,
                         'sequence_no' => (int) $resp->sequence_no,
                         'saved_answer' => $resp->text_response,
+                        'saved_media_url' => $resp->media_url,
+                        'saved_speaking_meta' => $savedSpeakingMeta,
                     ]);
                 }
             }
-        } else {
-            // Trường hợp mới bắt đầu thi: lấy danh sách ID câu hỏi từ session hoặc từ đề thi test_form
-            $questionIds = session("attempt_{$attemptId}_question_ids");
-            if (! empty($questionIds)) {
-                $rawQuestions = Question::query()
-                    ->whereIn('question_id', $questionIds)
-                    ->with([
-                        'options',
-                        'questionSet',
-                        'section.skill',
-                        'questionType',
-                    ])
-                    ->get()
-                    ->keyBy('question_id');
+        } elseif ($attempt->test_form_id && $attempt->testForm) {
+            $rawQuestions = $attempt->testForm->questions()
+                ->where('questions.status', Question::STATUS_ACTIVE)
+                ->with([
+                    'options',
+                    'questionSet',
+                    'section.skill',
+                    'questionType',
+                ])
+                ->orderBy('test_form_question.sequence_no')
+                ->get();
 
-                $seq = 1;
-                foreach ($questionIds as $qId) {
-                    if (isset($rawQuestions[$qId])) {
-                        $questionItems->push([
-                            'question' => $rawQuestions[$qId],
-                            'sequence_no' => $seq++,
-                            'saved_answer' => null,
-                        ]);
-                    }
-                }
-            } elseif ($attempt->test_form_id && $attempt->testForm) {
-                $rawQuestions = $attempt->testForm->questions()
-                    ->where('questions.status', Question::STATUS_ACTIVE)
-                    ->with([
-                        'options',
-                        'questionSet',
-                        'section.skill',
-                        'questionType',
-                    ])
-                    ->orderBy('test_form_question.sequence_no')
-                    ->get();
-
-                $seq = 1;
-                foreach ($rawQuestions as $q) {
-                    $questionItems->push([
-                        'question' => $q,
-                        'sequence_no' => $seq++,
-                        'saved_answer' => null,
-                    ]);
-                }
+            $seq = 1;
+            foreach ($rawQuestions as $q) {
+                $questionItems->push([
+                    'question' => $q,
+                    'sequence_no' => $seq++,
+                    'saved_answer' => null,
+                    'saved_media_url' => null,
+                    'saved_speaking_meta' => null,
+                ]);
             }
         }
 
@@ -582,6 +626,8 @@ class MockTestController extends Controller
             $q = $item['question'];
             $seqNo = $item['sequence_no'];
             $savedAnswer = $item['saved_answer'];
+            $savedMediaUrl = $item['saved_media_url'] ?? null;
+            $savedSpeakingMeta = $item['saved_speaking_meta'] ?? null;
             if (! $q) {
                 continue;
             }
@@ -622,6 +668,8 @@ class MockTestController extends Controller
 
             $setTitle = trim((string) ($q->questionSet?->title ?? ''));
             $stimulusText = $q->questionSet?->stimulus_text ?? null;
+            $rawTranscript = trim((string) ($q->questionSet?->transcript ?? ''));
+            $transcript = $rawTranscript !== '' ? $rawTranscript : null;
 
             // Xác định khoá nhóm
             if ($isGroupable && $setTitle !== '') {
@@ -639,15 +687,20 @@ class MockTestController extends Controller
                 'content' => $q->content,
                 'options' => $safeOptions,
                 'saved_answer' => $savedAnswer,
+                'saved_media_url' => $savedMediaUrl,
                 'is_speaking' => $isSpeaking,
                 'is_writing' => $isWriting,
                 'explanation' => $q->explanation,
+                'transcript' => $transcript,
             ];
 
             if ($currentCluster && $currentCluster['key'] === $clusterKey) {
                 $currentCluster['questions'][] = $questionItem;
                 $currentCluster['end_seq'] = (int) $seqNo;
                 $currentCluster['end_part_num'] = $partQNum;
+                if (empty($currentCluster['transcript']) && $transcript !== null) {
+                    $currentCluster['transcript'] = $transcript;
+                }
             } else {
                 if ($currentCluster) {
                     $clusters[] = $currentCluster;
@@ -669,6 +722,7 @@ class MockTestController extends Controller
                     'total_part_questions' => $totalInThisPart,
                     'title' => $setTitle,
                     'stimulus_text' => $stimulusText,
+                    'transcript' => $transcript,
                     'audio_url' => $audioUrl,
                     'media_url' => $mediaUrl,
                     'questions' => [$questionItem],
@@ -681,6 +735,8 @@ class MockTestController extends Controller
                 'section_code' => $secCode,
                 'cluster_index' => count($clusters),
                 'saved_answer' => $savedAnswer,
+                'saved_media_url' => $savedMediaUrl,
+                'saved_speaking_meta' => $savedSpeakingMeta,
             ];
         }
 
@@ -738,6 +794,76 @@ class MockTestController extends Controller
     }
 
     /**
+     * BƯỚC 4b: Tải tệp ghi âm Speaking lên máy chủ ngay trong lúc thi để lưu chắc chắn & phục vụ chấm điểm AI.
+     */
+    public function uploadSpeakingRecording(Request $request, int $attemptId): JsonResponse
+    {
+        $attempt = TestAttempt::query()->findOrFail($attemptId);
+
+        if ($attempt->status === TestAttempt::STATUS_COMPLETED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bài thi đã kết thúc nên không thể ghi âm bổ sung.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'question_id' => 'required|integer|exists:questions,question_id',
+            'audio' => 'required|file|max:20480',
+            'transcription' => 'nullable|string|max:4000',
+            'duration_seconds' => 'nullable|numeric|min:0|max:300',
+            'speech_seconds' => 'nullable|numeric|min:0|max:300',
+            'peak_volume' => 'nullable|numeric|min:0|max:1',
+            'has_speech' => 'nullable|boolean',
+        ]);
+
+        $questionId = (int) $validated['question_id'];
+        $question = Question::query()->with('section')->findOrFail($questionId);
+        $normPart = $this->speakingGradingService->normalizePartCode($question->section?->code);
+        $spec = $this->speakingGradingService->specFor($normPart);
+
+        $file = $request->file('audio');
+        $storedPath = $file->store('mock_speaking_records', 'public');
+        $audioUrl = Storage::url($storedPath);
+
+        $meta = [
+            'duration_seconds' => isset($validated['duration_seconds']) ? (float) $validated['duration_seconds'] : null,
+            'speech_seconds' => isset($validated['speech_seconds']) ? (float) $validated['speech_seconds'] : null,
+            'peak_volume' => isset($validated['peak_volume']) ? (float) $validated['peak_volume'] : null,
+            'has_speech' => $request->has('has_speech') ? filter_var($request->input('has_speech'), FILTER_VALIDATE_BOOLEAN) : null,
+            'transcription' => trim((string) ($validated['transcription'] ?? '')),
+        ];
+
+        $questionIds = session("attempt_{$attemptId}_question_ids", []);
+        $seqIndex = is_array($questionIds) ? array_search($questionId, array_map('intval', $questionIds), true) : false;
+        $seqNo = $seqIndex !== false ? ($seqIndex + 1) : ((int) DB::table('attempt_response')->where('attempt_id', $attemptId)->max('sequence_no') + 1);
+
+        DB::table('attempt_response')->updateOrInsert(
+            [
+                'attempt_id' => $attempt->attempt_id,
+                'question_id' => $questionId,
+            ],
+            [
+                'sequence_no' => $seqNo,
+                'media_url' => $audioUrl,
+                'feedback' => json_encode([
+                    'source' => 'mock-speaking-ai-pending',
+                    'part_code' => $normPart,
+                    'part_title' => $spec['title'],
+                    'ets_max' => $spec['ets_max'],
+                    'meta' => $meta,
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]
+        );
+
+        return response()->json([
+            'success' => true,
+            'audio_url' => $audioUrl,
+            'meta' => $meta,
+        ]);
+    }
+
+    /**
      * BƯỚC 5: Xử lý nộp bài thi và chấm điểm Server-side
      */
     public function submit(Request $request, int $attemptId): RedirectResponse
@@ -754,22 +880,30 @@ class MockTestController extends Controller
             return redirect()->route('thi-thu.ket-qua', $attemptId);
         }
 
-        // Đảm bảo có các dòng response trong DB nếu thí sinh nộp bài thẳng mà chưa từng bấm Lưu & Thoát
-        if ($attempt->responses->isEmpty()) {
-            $questionIds = session("attempt_{$attemptId}_question_ids");
-            if (empty($questionIds) && $attempt->test_form_id && $attempt->testForm) {
-                $questionIds = $attempt->testForm->questions()->pluck('questions.question_id')->all();
-            }
-            if (! empty($questionIds)) {
-                $insertRows = [];
-                $seq = 1;
-                foreach ($questionIds as $qId) {
+        // Đảm bảo tất cả các câu hỏi của bài thi đều có dòng response trong DB (kể cả câu bỏ trống chưa từng ghi âm/lưu)
+        $questionIds = session("attempt_{$attemptId}_question_ids");
+        if (empty($questionIds) && $attempt->responses->isEmpty() && $attempt->test_form_id && $attempt->testForm) {
+            $questionIds = $attempt->testForm->questions()->pluck('questions.question_id')->all();
+        }
+        if (! empty($questionIds) && is_array($questionIds)) {
+            $existingQIds = $attempt->responses->pluck('question_id')->map(fn ($id): int => (int) $id)->all();
+            $existingLookup = array_flip($existingQIds);
+            $insertRows = [];
+            $seq = 1;
+
+            foreach ($questionIds as $qId) {
+                $qId = (int) $qId;
+                if (! isset($existingLookup[$qId])) {
                     $insertRows[] = [
                         'attempt_id' => $attempt->attempt_id,
-                        'question_id' => (int) $qId,
-                        'sequence_no' => $seq++,
+                        'question_id' => $qId,
+                        'sequence_no' => $seq,
                     ];
                 }
+                $seq++;
+            }
+
+            if (! empty($insertRows)) {
                 DB::table('attempt_response')->insert($insertRows);
                 $attempt->load([
                     'responses.question.options',
@@ -780,6 +914,7 @@ class MockTestController extends Controller
 
         $answers = (array) $request->input('answers', []);
         $writingTexts = (array) $request->input('writing_text', []);
+        $speakingMetas = (array) $request->input('speaking_meta', []);
 
         $correctCount = 0;
         $lcCorrect = 0;
@@ -787,7 +922,7 @@ class MockTestController extends Controller
         $spkScore = 0.0;
         $wrtScore = 0.0;
 
-        DB::transaction(function () use ($attempt, $answers, $writingTexts, &$correctCount, &$lcCorrect, &$rcCorrect, &$spkScore, &$wrtScore): void {
+        DB::transaction(function () use ($attempt, $answers, $writingTexts, $speakingMetas, &$correctCount, &$lcCorrect, &$rcCorrect, &$spkScore, &$wrtScore): void {
             foreach ($attempt->responses as $response) {
                 $q = $response->question;
                 if (! $q) {
@@ -828,14 +963,56 @@ class MockTestController extends Controller
                         ]);
                     }
                 } elseif ($isSpeaking) {
-                    $mediaPath = $answers[$qId] ?? null;
-                    $response->update([
-                        'media_url' => $mediaPath,
-                        'score' => ! empty($mediaPath) ? 1.00 : 0.00,
-                        'submitted_at' => now(),
-                    ]);
-                    if (! empty($mediaPath)) {
-                        $spkScore += 1.00;
+                    $submittedMedia = trim((string) ($answers[$qId] ?? ''));
+                    $mediaPath = $submittedMedia !== '' ? $submittedMedia : trim((string) ($response->media_url ?? ''));
+                    $normPart = $this->speakingGradingService->normalizePartCode($secCode);
+                    $spec = $this->speakingGradingService->specFor($normPart);
+
+                    $existingFb = json_decode((string) $response->feedback, true);
+                    $meta = is_array($existingFb['meta'] ?? null) ? $existingFb['meta'] : [];
+                    if (isset($speakingMetas[$qId])) {
+                        $decodedMeta = is_string($speakingMetas[$qId])
+                            ? json_decode($speakingMetas[$qId], true)
+                            : (is_array($speakingMetas[$qId]) ? $speakingMetas[$qId] : null);
+                        if (is_array($decodedMeta)) {
+                            $meta = array_merge($meta, $decodedMeta);
+                        }
+                    }
+
+                    $hasSpeechFlag = array_key_exists('has_speech', $meta)
+                        ? filter_var($meta['has_speech'], FILTER_VALIDATE_BOOLEAN)
+                        : null;
+                    $clientTr = trim((string) ($meta['transcription'] ?? ''));
+
+                    if ($mediaPath === '') {
+                        $emptyEval = $this->speakingGradingService->buildEmptyOrSilenceEvaluation($normPart, 'no_audio');
+                        $response->update([
+                            'media_url' => null,
+                            'score' => 0.00,
+                            'feedback' => json_encode($emptyEval, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'submitted_at' => now(),
+                        ]);
+                    } elseif ($clientTr === '' && $hasSpeechFlag === false) {
+                        $silenceEval = $this->speakingGradingService->buildEmptyOrSilenceEvaluation($normPart, 'silence');
+                        $response->update([
+                            'media_url' => $mediaPath,
+                            'score' => 0.00,
+                            'feedback' => json_encode($silenceEval, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'submitted_at' => now(),
+                        ]);
+                    } else {
+                        $response->update([
+                            'media_url' => $mediaPath,
+                            'score' => null,
+                            'feedback' => json_encode([
+                                'source' => 'mock-speaking-ai-pending',
+                                'part_code' => $normPart,
+                                'part_title' => $spec['title'],
+                                'ets_max' => $spec['ets_max'],
+                                'meta' => $meta,
+                            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'submitted_at' => now(),
+                        ]);
                     }
                 } else {
                     $userChoice = trim((string) ($answers[$qId] ?? ''));
@@ -1052,6 +1229,168 @@ class MockTestController extends Controller
     }
 
     /**
+     * BƯỚC 5c: Chấm điểm AI chuẩn ETS TOEIC Speaking (0–200) cho các câu Nói trong bài thi thử.
+     */
+    public function gradeSpeaking(Request $request, int $attemptId): JsonResponse
+    {
+        $attempt = TestAttempt::query()
+            ->with([
+                'scoreResult',
+                'responses' => fn ($q) => $q->orderBy('sequence_no')->with([
+                    'question.section',
+                    'question.questionSet',
+                ]),
+            ])
+            ->findOrFail($attemptId);
+
+        if ($attempt->status !== TestAttempt::STATUS_COMPLETED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bài thi chưa được nộp nên chưa thể chấm điểm AI.',
+            ], 422);
+        }
+
+        $targetResponseId = $request->filled('response_id') ? (int) $request->input('response_id') : null;
+        $forceRegrade = (bool) $request->boolean('force', false);
+
+        $speakingResponses = $attempt->responses->filter(function ($resp): bool {
+            $code = strtoupper((string) ($resp->question?->section?->code ?? ''));
+
+            return str_starts_with($code, 'SPK_');
+        })->values();
+
+        if ($speakingResponses->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bài thi này không có câu hỏi kỹ năng Nói.',
+            ], 404);
+        }
+
+        $itemsOut = [];
+        $errors = [];
+
+        foreach ($speakingResponses as $resp) {
+            $existing = json_decode((string) $resp->feedback, true);
+            $alreadyGraded = is_array($existing) && ($existing['source'] ?? null) === 'mock-speaking-ai';
+            $recordingMeta = is_array($existing['meta'] ?? null) ? $existing['meta'] : [];
+
+            $shouldGrade = ($targetResponseId === null || (int) $resp->response_id === $targetResponseId)
+                && ($forceRegrade || ! $alreadyGraded);
+
+            if ($shouldGrade) {
+                $result = $this->speakingGradingService->gradeResponse($resp, $recordingMeta);
+
+                if (($result['success'] ?? false) && isset($result['evaluation'])) {
+                    $eval = $result['evaluation'];
+                    $eval['meta'] = $recordingMeta;
+                    $resp->update([
+                        'score' => (float) $eval['ets_score'],
+                        'feedback' => json_encode($eval, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                    ]);
+                    $itemsOut[] = [
+                        'response_id' => (int) $resp->response_id,
+                        'status' => 'graded',
+                        'evaluation' => $eval,
+                    ];
+                } else {
+                    $errMsg = (string) ($result['message'] ?? 'Chấm điểm AI thất bại. Vui lòng thử lại.');
+                    $normPart = $this->speakingGradingService->normalizePartCode($resp->question?->section?->code);
+                    $spec = $this->speakingGradingService->specFor($normPart);
+
+                    if (! $alreadyGraded) {
+                        $resp->update([
+                            'feedback' => json_encode([
+                                'source' => 'mock-speaking-ai-error',
+                                'part_code' => $normPart,
+                                'part_title' => $spec['title'],
+                                'ets_max' => $spec['ets_max'],
+                                'meta' => $recordingMeta,
+                                'message' => $errMsg,
+                            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                        ]);
+                    }
+
+                    $errors[] = $errMsg;
+                    $itemsOut[] = [
+                        'response_id' => (int) $resp->response_id,
+                        'status' => 'failed',
+                        'message' => $errMsg,
+                    ];
+                }
+            } elseif ($alreadyGraded) {
+                $itemsOut[] = [
+                    'response_id' => (int) $resp->response_id,
+                    'status' => 'graded',
+                    'evaluation' => $existing,
+                ];
+            }
+        }
+
+        // Tính lại điểm tổng Speaking thang ETS 0–200 trên toàn bộ các câu Speaking của lượt thi
+        $attempt->load('responses.question.section', 'scoreResult');
+        $etsSummaryItems = [];
+        $gradedCount = 0;
+        $totalSpeakingCount = 0;
+
+        foreach ($attempt->responses as $resp) {
+            $code = strtoupper((string) ($resp->question?->section?->code ?? ''));
+            if (! str_starts_with($code, 'SPK_')) {
+                continue;
+            }
+            $totalSpeakingCount++;
+            $spec = $this->speakingGradingService->specFor($code);
+            $decoded = json_decode((string) $resp->feedback, true);
+            $isGraded = is_array($decoded) && ($decoded['source'] ?? null) === 'mock-speaking-ai';
+
+            if ($isGraded) {
+                $gradedCount++;
+                $etsSummaryItems[] = [
+                    'ets_score' => (int) ($decoded['ets_score'] ?? 0),
+                    'ets_max' => (int) ($decoded['ets_max'] ?? $spec['ets_max']),
+                ];
+            } else {
+                $etsSummaryItems[] = [
+                    'ets_score' => 0,
+                    'ets_max' => $spec['ets_max'],
+                ];
+            }
+        }
+
+        $speakingScore200 = $this->speakingGradingService->calculateToeicSpeakingScaleScore($etsSummaryItems);
+
+        if ($gradedCount > 0) {
+            $existingScore = $attempt->scoreResult;
+            $lcScore = (float) ($existingScore?->listening_score ?? 0);
+            $rcScore = (float) ($existingScore?->reading_score ?? 0);
+            $wrtScore = (float) ($existingScore?->writing_score ?? 0);
+            $totalScore = $lcScore + $rcScore + $speakingScore200 + $wrtScore;
+
+            ScoreResult::query()->updateOrCreate(
+                ['attempt_id' => $attempt->attempt_id],
+                [
+                    'listening_score' => $lcScore,
+                    'reading_score' => $rcScore,
+                    'speaking_score' => $speakingScore200,
+                    'writing_score' => $wrtScore,
+                    'total_score' => $totalScore,
+                    'graded_at' => now(),
+                ]
+            );
+        }
+
+        return response()->json([
+            'success' => empty($errors),
+            'message' => empty($errors)
+                ? 'Đã chấm điểm TOEIC Speaking chuẩn ETS hoàn tất.'
+                : $errors[0],
+            'speaking_score_200' => $speakingScore200,
+            'graded_count' => $gradedCount,
+            'total_speaking_count' => $totalSpeakingCount,
+            'items' => $itemsOut,
+        ], empty($errors) ? 200 : 502);
+    }
+
+    /**
      * BƯỚC 5 (tiếp): Xem kết quả chi tiết bài thi
      */
     public function result(int $attemptId): View
@@ -1076,7 +1415,13 @@ class MockTestController extends Controller
         $writingResults = [];
         $writingEarnedRaw = 0;
         $writingMaxRaw = 0;
+        $writingGradedCount = 0;
         $writingPendingCount = 0;
+        $speakingResults = [];
+        $speakingEarnedRaw = 0;
+        $speakingMaxRaw = 0;
+        $speakingGradedCount = 0;
+        $speakingPendingCount = 0;
 
         foreach ($attempt->responses as $resp) {
             $q = $resp->question;
@@ -1086,6 +1431,7 @@ class MockTestController extends Controller
 
             $partCode = strtoupper((string) ($q->section?->code ?? 'UNKNOWN'));
             $isWriting = str_starts_with($partCode, 'WRITING_');
+            $isSpeaking = str_starts_with($partCode, 'SPK_');
 
             if (! isset($partStats[$partCode])) {
                 $partStats[$partCode] = [
@@ -1095,12 +1441,64 @@ class MockTestController extends Controller
                     'correct' => 0,
                     'percentage' => 0,
                     'is_writing' => $isWriting,
+                    'is_speaking' => $isSpeaking,
+                    'graded_count' => 0,
+                    'pending_count' => 0,
                 ];
             }
 
             $hasAnswered = ! empty(trim((string) ($resp->text_response ?? ''))) || ! empty($resp->media_url);
             if ($hasAnswered) {
                 $answeredCount++;
+            }
+
+            if ($isSpeaking) {
+                $normPart = $this->speakingGradingService->normalizePartCode($partCode);
+                $spec = $this->speakingGradingService->specFor($normPart);
+                $decoded = json_decode((string) $resp->feedback, true);
+
+                $status = 'pending';
+                $evaluation = null;
+                $errorMessage = null;
+
+                if (is_array($decoded) && ($decoded['source'] ?? null) === 'mock-speaking-ai') {
+                    $status = 'graded';
+                    $evaluation = $decoded;
+                    $earned = (int) ($decoded['ets_score'] ?? 0);
+                    $max = (int) ($decoded['ets_max'] ?? $spec['ets_max']);
+                    $speakingEarnedRaw += $earned;
+                    $speakingMaxRaw += $max;
+                    $speakingGradedCount++;
+                    $partStats[$partCode]['correct'] += $earned;
+                    $partStats[$partCode]['total'] += $max;
+                    $partStats[$partCode]['graded_count']++;
+                } else {
+                    $speakingMaxRaw += $spec['ets_max'];
+                    $partStats[$partCode]['total'] += $spec['ets_max'];
+                    $speakingPendingCount++;
+                    $partStats[$partCode]['pending_count']++;
+                    if (is_array($decoded) && ($decoded['source'] ?? null) === 'mock-speaking-ai-error') {
+                        $status = 'failed';
+                        $errorMessage = (string) ($decoded['message'] ?? 'Chấm điểm AI thất bại. Vui lòng thử lại.');
+                    }
+                }
+
+                $speakingResults[] = [
+                    'response_id' => (int) $resp->response_id,
+                    'sequence_no' => (int) $resp->sequence_no,
+                    'part_code' => $normPart,
+                    'part_title' => $spec['title'],
+                    'ets_max' => $spec['ets_max'],
+                    'prompt' => trim((string) ($q->content ?? '')),
+                    'stimulus_text' => trim((string) ($q->questionSet?->stimulus_text ?? '')),
+                    'image_url' => $q->questionSet?->resolved_media_url,
+                    'audio_url' => $resp->media_url,
+                    'status' => $status,
+                    'evaluation' => $evaluation,
+                    'error_message' => $errorMessage,
+                ];
+
+                continue;
             }
 
             if ($isWriting) {
@@ -1119,12 +1517,15 @@ class MockTestController extends Controller
                     $max = (int) ($decoded['ets_max'] ?? $spec['ets_max']);
                     $writingEarnedRaw += $earned;
                     $writingMaxRaw += $max;
+                    $writingGradedCount++;
                     $partStats[$partCode]['correct'] += $earned;
                     $partStats[$partCode]['total'] += $max;
+                    $partStats[$partCode]['graded_count']++;
                 } else {
                     $writingMaxRaw += $spec['ets_max'];
                     $partStats[$partCode]['total'] += $spec['ets_max'];
                     $writingPendingCount++;
+                    $partStats[$partCode]['pending_count']++;
                     if (is_array($decoded) && ($decoded['source'] ?? null) === 'mock-writing-ai-error') {
                         $status = 'failed';
                         $errorMessage = (string) ($decoded['message'] ?? 'Chấm điểm AI thất bại. Vui lòng thử lại.');
@@ -1179,11 +1580,29 @@ class MockTestController extends Controller
                 ))
             : 0;
 
+        $hasSpeakingQuestions = ! empty($speakingResults);
+        $speakingScaleScore = $hasSpeakingQuestions
+            ? ($attempt->scoreResult && $attempt->scoreResult->speaking_score > 0
+                ? (int) round((float) $attempt->scoreResult->speaking_score)
+                : $this->speakingGradingService->calculateToeicSpeakingScaleScore(
+                    array_map(fn (array $s): array => [
+                        'ets_score' => (int) ($s['evaluation']['ets_score'] ?? 0),
+                        'ets_max' => (int) $s['ets_max'],
+                    ], $speakingResults)
+                ))
+            : 0;
+
         if ($objectiveCount > 0) {
             $accuracy = (int) round(($correctCount / $objectiveCount) * 100);
             $incorrectCount = max(0, min($answeredCount, $objectiveCount) - $correctCount);
-        } elseif ($hasWritingQuestions && $writingMaxRaw > 0) {
+        } elseif ($hasSpeakingQuestions && ! $hasWritingQuestions && $speakingMaxRaw > 0) {
+            $accuracy = (int) round(($speakingEarnedRaw / $speakingMaxRaw) * 100);
+            $incorrectCount = 0;
+        } elseif ($hasWritingQuestions && ! $hasSpeakingQuestions && $writingMaxRaw > 0) {
             $accuracy = (int) round(($writingEarnedRaw / $writingMaxRaw) * 100);
+            $incorrectCount = 0;
+        } elseif (($writingMaxRaw + $speakingMaxRaw) > 0) {
+            $accuracy = (int) round((($writingEarnedRaw + $speakingEarnedRaw) / ($writingMaxRaw + $speakingMaxRaw)) * 100);
             $incorrectCount = 0;
         } else {
             $accuracy = 0;
@@ -1219,7 +1638,15 @@ class MockTestController extends Controller
             'writingScaleScore' => $writingScaleScore,
             'writingEarnedRaw' => $writingEarnedRaw,
             'writingMaxRaw' => $writingMaxRaw,
+            'writingGradedCount' => $writingGradedCount,
             'writingPendingCount' => $writingPendingCount,
+            'hasSpeakingQuestions' => $hasSpeakingQuestions,
+            'speakingResults' => $speakingResults,
+            'speakingScaleScore' => $speakingScaleScore,
+            'speakingEarnedRaw' => $speakingEarnedRaw,
+            'speakingMaxRaw' => $speakingMaxRaw,
+            'speakingGradedCount' => $speakingGradedCount,
+            'speakingPendingCount' => $speakingPendingCount,
         ]);
     }
 
