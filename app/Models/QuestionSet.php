@@ -64,7 +64,7 @@ class QuestionSet extends Model
         return null;
     }
 
-    private function normalizePublicAssetUrl(?string $value): ?string
+    public static function resolvePublicAssetUrl(?string $value): ?string
     {
         $raw = trim((string) ($value ?? ''));
         if ($raw === '') {
@@ -85,6 +85,36 @@ class QuestionSet extends Model
         }
 
         return asset('storage/'.$clean);
+    }
+
+    /**
+     * Chuẩn hóa thuộc tính src của các thẻ <img> bên trong chuỗi HTML (stimulus_text)
+     * để hiển thị đúng trên cả domain gốc lẫn thư mục con (VD: /StudyPrep/public/).
+     */
+    public static function resolveHtmlMediaUrls(?string $html): ?string
+    {
+        if ($html === null || $html === '' || stripos($html, '<img') === false) {
+            return $html;
+        }
+
+        return (string) preg_replace_callback(
+            '/(<img\b[^>]*\bsrc\s*=\s*)(["\'])([^"\']+)(\2)/iu',
+            static function (array $matches): string {
+                $src = trim($matches[3]);
+                $resolved = self::resolvePublicAssetUrl($src);
+                if ($resolved === null || $resolved === '') {
+                    return $matches[0];
+                }
+
+                return $matches[1].$matches[2].e($resolved).$matches[4];
+            },
+            $html
+        );
+    }
+
+    private function normalizePublicAssetUrl(?string $value): ?string
+    {
+        return self::resolvePublicAssetUrl($value);
     }
 
     public function questions(): HasMany

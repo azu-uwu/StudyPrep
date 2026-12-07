@@ -958,6 +958,7 @@ class PracticeAttemptService
                 $passageHtml = nl2br(e($rawPassage));
             } else {
                 $passageHtml = strip_tags($rawPassage, '<p><br><br/><b><strong><i><em><u><span><ul><ol><li><table><thead><tbody><tr><th><td><h1><h2><h3><h4><h5><h6><div><hr><img>');
+                $passageHtml = QuestionSet::resolveHtmlMediaUrls($passageHtml);
             }
         }
 
@@ -965,8 +966,8 @@ class PracticeAttemptService
         $mediaUrl = (string) ($qSet->media_url ?? '');
         $isAudio = $mediaType === 'AUDIO' || preg_match('/\.(mp3|wav|ogg|m4a|webm)$/i', $mediaUrl) === 1;
 
-        if (! $isAudio && ! empty($qSet->media_url)) {
-            $imgHtml = '<div style="margin-top: 16px; text-align: center;"><img src="'.e($qSet->media_url).'" alt="Reading Material" style="max-width: 100%; height: auto; border-radius: 8px;" /></div>';
+        if (! $isAudio && $qSet->resolved_media_url) {
+            $imgHtml = '<div style="margin-top: 16px; text-align: center;"><img src="'.e($qSet->resolved_media_url).'" alt="Reading Material" style="max-width: 100%; height: auto; border-radius: 8px;" /></div>';
             $passageHtml = $passageHtml ? ($passageHtml.$imgHtml) : $imgHtml;
         }
 
