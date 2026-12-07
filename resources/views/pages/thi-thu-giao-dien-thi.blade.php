@@ -1012,7 +1012,7 @@
         </p>
         <div class="anticheat-gate-actions">
             <button type="button" class="anticheat-btn-fullscreen" id="btnEnterExamFullscreen">
-                🔒 Vào toàn màn hình &amp; Làm bài
+                Vào toàn màn hình &amp; Làm bài
             </button>
             <button type="button" class="anticheat-btn-exit-alt" id="btnGateExitExam">
                 Thoát bài thi
@@ -1210,11 +1210,6 @@
                 <div id="explainContentText" style="white-space: pre-wrap;">Đang cập nhật...</div>
             </div>
         </div>
-
-        <div class="explain-bottom-pill">
-            <span>💡 Chạm vào từ để tra nghĩa, bôi đen cụm để dịch</span>
-            <span style="cursor: pointer;" onclick="this.parentElement.style.display='none'">✕</span>
-        </div>
     </section>
 
     <!-- CỘT 3: CHỌN ĐÁP ÁN (BÊN PHẢI) -->
@@ -1222,10 +1217,6 @@
         <div class="right-panel-header">
             <h2 class="right-panel-title">Chọn đáp án</h2>
             <button type="button" id="btnDirectionsReview" style="border:none; background:transparent; color:#0284c7; font-size:11px; font-weight:700; cursor:pointer;">Hướng dẫn Part</button>
-        </div>
-
-        <div class="helper-tooltip-banner">
-            <span>💡</span> <span>Chạm vào từ để tra nghĩa, bôi đen cụm để dịch</span>
         </div>
 
         <!-- Danh sách các câu hỏi trong cụm (Multiple Choice) -->
@@ -2789,7 +2780,7 @@
             antiCheatGateDesc.innerHTML = '<strong>' + reasonText + '</strong><br>Không được di chuột lên thanh tab, chuyển tab hoặc thoát chế độ toàn màn hình. Nếu tiếp tục vi phạm đủ <strong>' + MAX_VIOLATIONS + ' lần</strong>, hệ thống sẽ tự động nộp bài!';
         }
         if (btnEnterExamFullscreen) {
-            btnEnterExamFullscreen.textContent = '🔒 Quay lại toàn màn hình & Tiếp tục thi';
+            btnEnterExamFullscreen.textContent = 'Quay lại toàn màn hình & Tiếp tục thi';
         }
         if (antiCheatGate) {
             antiCheatGate.hidden = false;

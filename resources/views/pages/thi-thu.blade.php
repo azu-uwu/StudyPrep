@@ -20,6 +20,12 @@
         padding: 8px 0 36px;
     }
     .toeic-page * { box-sizing: border-box; }
+    .toeic-page button,
+    .toeic-page input,
+    .toeic-page select,
+    .toeic-page textarea {
+        font-family: inherit;
+    }
     .toeic-page .toeic-hero {
         position: relative;
         overflow: hidden;
@@ -76,7 +82,12 @@
     .toeic-page .info-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, .8fr); gap: 18px; margin-bottom: 30px; }
     .toeic-page .info-card { min-width: 0; padding: 22px; border: 1px solid var(--toeic-line); border-radius: 18px; background: #fff; }
     .toeic-page .card-heading { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-size: 15px; font-weight: 800; }
-    .toeic-page .heading-icon { display: grid; width: 35px; height: 35px; flex: 0 0 35px; place-items: center; border-radius: 11px; background: #f0efff; color: var(--toeic-primary); font-size: 17px; }
+    .toeic-page .heading-icon { display: inline-flex; align-items: center; justify-content: center; width: 35px; height: 35px; flex: 0 0 35px; border-radius: 11px; background: #f0efff; color: var(--toeic-primary); }
+    .toeic-page .heading-icon svg,
+    .toeic-page .exam-icon svg,
+    .toeic-page .exam-chevron svg,
+    .toeic-page .create-exam-btn svg,
+    .toeic-page .security-note svg { display: block; flex-shrink: 0; }
     .toeic-page .rule-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
     .toeic-page .rule-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 9px; color: #536078; font-size: 12px; line-height: 1.65; }
     .toeic-page .rule-check { display: grid; width: 19px; height: 19px; place-items: center; margin-top: 1px; border-radius: 50%; background: #eefbf4; color: #168454; font-size: 11px; font-weight: 900; }
@@ -123,8 +134,9 @@
     .toeic-page .security-note strong { color: #754b08; }
     .toeic-page .exam-sublist-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid #edf0f6; }
     .toeic-page .exam-sublist-label { color:var(--toeic-muted); font-size:11px; font-weight:750; text-transform:uppercase; letter-spacing:.04em; }
-    .toeic-page .create-exam-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:0 12px; border:1px solid #dcdcff; border-radius:9px; background:#f5f4ff; color:var(--toeic-primary); font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap; }
-    .toeic-page .create-exam-btn:hover { background:#eae9ff; border-color:#bcbaff; }
+    .toeic-page .list-heading-row .exam-sublist-toolbar { padding: 0; border-top: 0; margin-bottom: 0; }
+    .toeic-page .create-exam-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px; padding:0 14px; border:1px solid #dcdcff; border-radius:10px; background:#f5f4ff; color:var(--toeic-primary); font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer; white-space:nowrap; transition:background .15s, border-color .15s, transform .15s; }
+    .toeic-page .create-exam-btn:hover { background:#eae9ff; border-color:#bcbaff; transform:translateY(-1px); }
     .toeic-page .exam-sublist-toolbar + .exam-subitem { border-top:0; }
     .toeic-page .create-modal-backdrop { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; padding:20px; background:#11182b80; }
     .toeic-page .create-modal-backdrop[hidden] { display:none; }
@@ -148,7 +160,8 @@
     .toeic-page .exam-category-copy { display: block; min-width: 0; }
     .toeic-page .exam-category-end { display: flex; flex: 0 0 auto; align-items: center; gap: 13px; }
     .toeic-page .exam-count { padding: 6px 9px; border-radius: 8px; background: #f3f4fa; color: #66718a; font-size: 11px; font-weight: 750; white-space: nowrap; }
-    .toeic-page .exam-chevron { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 9px; background: #f3f4ff; color: var(--toeic-primary); font-size: 22px; line-height: 1; transition: transform .2s; }
+    .toeic-page .exam-chevron { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px; background: #f3f4ff; color: var(--toeic-primary); transition: transform .2s ease, background .15s ease; }
+    .toeic-page .exam-category-toggle:hover .exam-chevron { background: #e8e9ff; }
     .toeic-page .exam-category-toggle[aria-expanded="true"] .exam-chevron { transform: rotate(180deg); }
     .toeic-page .exam-sublist { padding: 0 20px 14px 83px; background: #fff; }
     .toeic-page .exam-sublist-toolbar { margin-bottom: 2px; }
@@ -267,7 +280,16 @@
 
     <section class="info-grid" aria-label="Thông tin thi thử">
         <div class="info-card">
-            <h2 class="card-heading"><span class="heading-icon">ⓘ</span> Quy chế thi thử</h2>
+            <h2 class="card-heading">
+                <span class="heading-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                </span>
+                Quy chế thi thử
+            </h2>
             <ul class="rule-list">
                 <li><span class="rule-check">✓</span><span>Mỗi lần bắt đầu bài thi sẽ <strong>trừ 1 lượt</strong>; lượt thi không được hoàn lại nếu thoát giữa chừng.</span></li>
                 <li><span class="rule-check">✓</span><span>Bật <strong>chế độ toàn màn hình</strong> trong suốt thời gian làm bài.</span></li>
@@ -277,7 +299,14 @@
         </div>
         <aside class="info-card credit-card">
             <div>
-                <h2 class="card-heading"><span class="heading-icon">↗</span> Nạp lại lượt thi</h2>
+                <h2 class="card-heading">
+                    <span class="heading-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                        </svg>
+                    </span>
+                    Nạp lại lượt thi
+                </h2>
                 <div class="credit-label">Luyện tập để nhận thêm lượt</div>
                 <div class="credit-number">+1 <span>lượt thi</span></div>
                 <p class="credit-note">Hoàn thành hoạt động Flashcard để rèn từ vựng và nhận thêm lượt thi.</p>
@@ -292,7 +321,15 @@
                 <h2 class="list-title" id="exam-list-title">Các loại đề thi</h2>
                 <p class="list-subtitle">Chọn dạng bài thi phù hợp với mục tiêu luyện tập của bạn.</p>
             </div>
-            <div class="exam-sublist-toolbar"><button class="create-exam-btn" type="button" data-create-exam data-exam-type="Kiểm tra đầu vào" data-require-auth>＋ Tạo đề mới</button></div>
+            <div class="exam-sublist-toolbar">
+                <button class="create-exam-btn" type="button" data-create-exam data-exam-type="Kiểm tra đầu vào" data-require-auth>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                    <span>Tạo đề mới</span>
+                </button>
+            </div>
 
         </div>
 
@@ -301,14 +338,27 @@
             <article class="exam-category">
                 <button class="exam-category-toggle" type="button" aria-expanded="true" aria-controls="placement-tests">
                     <span class="exam-main">
-                        <span class="exam-icon exam-icon--amber" aria-hidden="true">📊</span>
+                        <span class="exam-icon exam-icon--amber" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg>
+                        </span>
                         <span class="exam-category-copy">
                             <span class="exam-meta"><span class="exam-tag exam-tag--amber">PLACEMENT TEST</span><span class="exam-note">Khảo sát trình độ</span></span>
                             <span class="exam-name">Kiểm tra đầu vào</span>
                             <span class="exam-details">Đánh giá nhanh trình độ hiện tại của bạn</span>
                         </span>
                     </span>
-                    <span class="exam-category-end"><span class="exam-count">{{ count($placementTests ?? []) }} bài thi</span><span class="exam-chevron" aria-hidden="true">⌄</span></span>
+                    <span class="exam-category-end">
+                        <span class="exam-count">{{ count($placementTests ?? []) }} bài thi</span>
+                        <span class="exam-chevron" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </span>
+                    </span>
                 </button>
                 <div class="exam-sublist" id="placement-tests">
                     @forelse($placementTests ?? [] as $exam)
@@ -331,14 +381,30 @@
             <article class="exam-category">
                 <button class="exam-category-toggle" type="button" aria-expanded="true" aria-controls="listening-reading-tests">
                     <span class="exam-main">
-                        <span class="exam-icon exam-icon--blue" aria-hidden="true">🏆</span>
+                        <span class="exam-icon exam-icon--blue" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                                <path d="M4 22h16"></path>
+                                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                            </svg>
+                        </span>
                         <span class="exam-category-copy">
                             <span class="exam-meta"><span class="exam-tag">Luyện thi TOEIC chuẩn đề</span></span>
                             <span class="exam-name">TOEIC Listening &amp; Reading</span>
                             <span class="exam-details">Luyện đủ 2 kỹ năng Nghe và Đọc · 120 phút</span>
                         </span>
                     </span>
-                    <span class="exam-category-end"><span class="exam-count">{{ count($lrTests ?? []) }} bài thi</span><span class="exam-chevron" aria-hidden="true">⌄</span></span>
+                    <span class="exam-category-end">
+                        <span class="exam-count">{{ count($lrTests ?? []) }} bài thi</span>
+                        <span class="exam-chevron" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </span>
+                    </span>
                 </button>
                 <div class="exam-sublist" id="listening-reading-tests">
                     @forelse($lrTests ?? [] as $exam)
@@ -361,14 +427,27 @@
             <article class="exam-category">
                 <button class="exam-category-toggle" type="button" aria-expanded="true" aria-controls="speaking-writing-tests">
                     <span class="exam-main">
-                        <span class="exam-icon exam-icon--rose" aria-hidden="true">🎙️</span>
+                        <span class="exam-icon exam-icon--rose" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                                <line x1="12" y1="19" x2="12" y2="22"></line>
+                            </svg>
+                        </span>
                         <span class="exam-category-copy">
                             <span class="exam-meta"><span class="exam-tag exam-tag--rose">SPEAKING &amp; WRITING</span><span class="exam-note">Kỹ năng nâng cao</span></span>
                             <span class="exam-name">TOEIC Speaking &amp; Writing</span>
                             <span class="exam-details">Luyện nói và viết · Hỗ trợ chấm điểm</span>
                         </span>
                     </span>
-                    <span class="exam-category-end"><span class="exam-count">{{ count($swTests ?? []) }} bài thi</span><span class="exam-chevron" aria-hidden="true">⌄</span></span>
+                    <span class="exam-category-end">
+                        <span class="exam-count">{{ count($swTests ?? []) }} bài thi</span>
+                        <span class="exam-chevron" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </span>
+                    </span>
                 </button>
                 <div class="exam-sublist" id="speaking-writing-tests">
                     @forelse($swTests ?? [] as $exam)
@@ -389,7 +468,11 @@
         </div>
 
         <div class="security-note">
-            <span aria-hidden="true">⚠️</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="margin-top: 2px; color: #b45309;" aria-hidden="true">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
             <span><strong>Lưu ý trước khi thi:</strong> Hãy chuẩn bị đủ thời gian và kết nối Internet ổn định. Việc trừ lượt, ghi nhận vi phạm và chấm điểm thực tế cần được kết nối với backend để phản ánh chính xác trạng thái tài khoản.</span>
         </div>
     </section>
