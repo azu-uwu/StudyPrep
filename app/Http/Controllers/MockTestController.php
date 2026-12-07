@@ -525,9 +525,10 @@ class MockTestController extends Controller
         }
 
         $durationMinutes = (int) session("attempt_{$attemptId}_duration", 120);
-        $elapsedSeconds = now()->diffInSeconds($attempt->started_at ?? now());
-        $totalSeconds = $durationMinutes * 60;
-        $remainingSeconds = max(0, $totalSeconds - $elapsedSeconds);
+        $startedAt = $attempt->started_at ?? now();
+        $elapsedSeconds = (int) floor(max(0, $startedAt->diffInSeconds(now(), false)));
+        $totalSeconds = max(1, $durationMinutes) * 60;
+        $remainingSeconds = (int) max(0, $totalSeconds - $elapsedSeconds);
 
         // Chuẩn hóa danh sách câu hỏi: ưu tiên đủ danh sách câu hỏi từ session (kèm dữ liệu đã lưu từng câu),
         // fallback về responses đã lưu trong DB hoặc toàn bộ đề test_form.

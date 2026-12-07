@@ -116,5 +116,49 @@ class MockTestPart1Test extends TestCase
         $response->assertDontSee('new SpeechSynthesisUtterance', false);
         $response->assertSee('visibilitychange', false);
         $response->assertSee('requestFullscreen', false);
+
+        // Kiểm tra đồng bộ font chữ, đồng hồ nguyên (không số thập phân), lưới tiến độ và tự chuyển câu Listening
+        $response->assertSee('--sp-font-family', false);
+        $response->assertSee('listeningAutoNextBar', false);
+        $response->assertSee('startListeningAutoNext', false);
+        $response->assertSee('palette-popover-summary', false);
+        $this->assertMatchesRegularExpression('/id="topbarTimer">◷ \d{2}:\d{2}:\d{2}<\/span>/', $response->getContent());
+        $this->assertDoesNotMatchRegularExpression('/id="topbarTimer">[^<]*\.\d+/', $response->getContent());
+    }
+
+    public function test_exam_timer_stays_integer_when_attempt_started_with_microseconds(): void
+    {
+        if (! $this->user) {
+            $this->markTestSkipped('No user found in MySQL database.');
+        }
+
+        $this->actingAs($this->user)
+            ->post(route('thi-thu.bat-dau', 7), [
+                'exam_mode' => 'selected_parts',
+                'exam_parts' => ['PART1'],
+            ]);
+
+        $attempt = TestAttempt::where('user_id', $this->user->user_id)
+            ->where('test_form_id', 7)
+            ->latest('attempt_id')
+            ->first();
+
+        $this->assertNotNull($attempt);
+
+        $attempt->forceFill([
+            'started_at' => now()->subSeconds(73)->subMicroseconds(470418),
+        ])->save();
+
+        $response = $this->actingAs($this->user)
+            ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+        $response->assertStatus(200);
+        $this->assertMatchesRegularExpression('/id="topbarTimer">◷ \d{2}:\d{2}:\d{2}<\/span>/', $response->getContent());
+        $this->assertDoesNotMatchRegularExpression('/let remainingSeconds = Math\.max\(0, Math\.floor\(Number\(\d+\.\d+\)/', $response->getContent());
+
+        $playerJs = file_get_contents(public_path('js/toeic-audio-player.js'));
+        $this->assertIsString($playerJs);
+        $this->assertStringContainsString('activeHtmlAudio.onerror = null;', $playerJs);
+        $this->assertStringContainsString('activeSessionId', $playerJs);
     }
 }

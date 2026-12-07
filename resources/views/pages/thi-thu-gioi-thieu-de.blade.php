@@ -5,6 +5,7 @@
             max-width: 1120px;
             margin: 0 auto;
             padding: 8px 0 40px;
+            font-family: var(--sp-font-family, 'Nunito', 'Instrument Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif);
             color: #17213b;
         }
         .exam-detail-page * { box-sizing: border-box; }

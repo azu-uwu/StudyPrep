@@ -31,9 +31,12 @@
         margin: 0;
         background: var(--bg-page);
         color: var(--ink);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-family: var(--sp-font-family, 'Nunito', 'Instrument Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif);
         font-size: 13px;
         line-height: 1.5;
+    }
+    button, input, textarea, select {
+        font-family: inherit;
     }
 
     /* TOP BAR */
@@ -86,6 +89,7 @@
         color: #ffffff;
         font-weight: 800;
         font-size: 11px;
+        font-variant-numeric: tabular-nums;
         padding: 4px 9px;
         border-radius: 6px;
         display: inline-flex;
@@ -273,6 +277,55 @@
         align-items: center;
         gap: 10px;
         margin-bottom: 16px;
+    }
+    .listening-autonext-bar {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1e40af;
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin: -8px 0 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    .listening-autonext-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .listening-autonext-btn {
+        border: 1px solid #93c5fd;
+        background: #ffffff;
+        color: #1d4ed8;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 9px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .listening-autonext-btn.primary {
+        background: #0284c7;
+        border-color: #0284c7;
+        color: #ffffff;
+    }
+    .palette-popover-summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+        border-radius: 8px;
+        background: #f0f9ff;
+        border: 1px solid #bae6fd;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #0369a1;
     }
     .audio-btn-circle {
         width: 32px;
@@ -1049,8 +1102,11 @@
             <span class="blue-text">Study</span><span class="orange-text">Prep</span>
         </div>
         <button type="button" class="topbar-btn-close" id="btnExit" title="Thoát bài thi" aria-label="Thoát">×</button>
-        <span class="topbar-question-badge" id="topbarQuestionBadge">Q 1/{{ $totalQuestions }}</span>
-        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d:%02d', floor($remainingSeconds / 3600), floor(($remainingSeconds % 3600) / 60), $remainingSeconds % 60) }}</span>
+        @php
+            $remainingSecondsInt = max(0, (int) floor((float) $remainingSeconds));
+        @endphp
+        <span class="topbar-question-badge" id="topbarQuestionBadge">Câu 1/{{ $totalQuestions }}</span>
+        <span class="topbar-timer-badge" id="topbarTimer">◷ {{ sprintf('%02d:%02d:%02d', intdiv($remainingSecondsInt, 3600), intdiv($remainingSecondsInt % 3600, 60), $remainingSecondsInt % 60) }}</span>
     </div>
 
     <div class="topbar-center">
@@ -1062,8 +1118,8 @@
     </div>
 
     <div class="topbar-right" style="position: relative;">
-        <button type="button" class="topbar-action-icon" id="btnPalette" title="Danh sách câu hỏi">
-            <span>⊞</span> <span id="paletteCountText">0/{{ $totalQuestions }}</span>
+        <button type="button" class="topbar-action-icon" id="btnPalette" title="Tổng quan tiến độ & danh sách câu hỏi">
+            <span>⊞</span> <span id="paletteCountText">1/{{ $totalQuestions }} · Đã làm 0</span>
         </button>
         <button type="button" class="topbar-action-icon" id="btnBookmark" title="Đánh dấu câu hỏi này">
             <span id="bookmarkIcon">⚐</span>
@@ -1107,7 +1163,14 @@
             <span class="audio-time-label" id="audioCurrentTime">00:00</span>
             <input type="range" class="audio-slider" id="audioProgress" min="0" max="100" value="0" step="0.1">
             <span class="audio-time-label" id="audioDuration">00:00</span>
-            <audio id="audioElement" preload="metadata"></audio>
+            <audio id="audioElement" preload="none"></audio>
+        </div>
+        <div class="listening-autonext-bar" id="listeningAutoNextBar" style="display: none;">
+            <span id="listeningAutoNextText">⏳ Đã nghe xong — tự động chuyển câu sau 5s</span>
+            <span class="listening-autonext-actions">
+                <button type="button" class="listening-autonext-btn primary" id="btnListeningAutoNextNow">Chuyển ngay →</button>
+                <button type="button" class="listening-autonext-btn" id="btnListeningAutoNextCancel">Ở lại câu này</button>
+            </span>
         </div>
 
         <!-- Hình ảnh câu hỏi (Part 1, v.v.) -->
@@ -1266,8 +1329,8 @@
     const clusters = @json($clustersPayload);
     const flatQuestions = @json($flatQuestions);
     const partDirections = @json($partDirections);
-    const totalQuestions = {{ $totalQuestions }};
-    let remainingSeconds = {{ $remainingSeconds }};
+    const totalQuestions = {{ (int) $totalQuestions }};
+    let remainingSeconds = Math.max(0, Math.floor(Number({{ max(0, (int) floor((float) $remainingSeconds)) }}) || 0));
 
     let currentClusterIdx = 0;
     let showExplanation = false;
@@ -1321,6 +1384,10 @@
     const audioProgress = document.getElementById('audioProgress');
     const audioCurrentTime = document.getElementById('audioCurrentTime');
     const audioDuration = document.getElementById('audioDuration');
+    const listeningAutoNextBar = document.getElementById('listeningAutoNextBar');
+    const listeningAutoNextText = document.getElementById('listeningAutoNextText');
+    const btnListeningAutoNextNow = document.getElementById('btnListeningAutoNextNow');
+    const btnListeningAutoNextCancel = document.getElementById('btnListeningAutoNextCancel');
 
     const imageBox = document.getElementById('imageBox');
     const imageElement = document.getElementById('imageElement');
@@ -1350,12 +1417,12 @@
     const exitConfirmModal = document.getElementById('exitConfirmModal');
     const btnCancelExit = document.getElementById('btnCancelExit');
 
-    // 1. Đồng hồ đếm ngược (định dạng HH:mm:ss cập nhật từng giây)
+    // 1. Đồng hồ đếm ngược (định dạng nguyên HH:mm:ss cập nhật từng giây)
     function formatTime(sec) {
-        if (sec < 0) sec = 0;
-        const h = Math.floor(sec / 3600);
-        const m = Math.floor((sec % 3600) / 60);
-        const s = sec % 60;
+        const total = Math.max(0, Math.floor(Number(sec) || 0));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
         return [
             String(h).padStart(2, '0'),
             String(m).padStart(2, '0'),
@@ -1390,23 +1457,117 @@
     let currentAudioDuration = 30;
     let currentExplainTab = 'transcript';
     let currentExplainQuestion = null;
+    let listeningAutoNextTimer = null;
+    let listeningAutoNextRemaining = 0;
+    let listeningAutoPlayTimeout = null;
 
     function hasValidMp3Url(url) {
         const cleaned = String(url || '').trim();
         return cleaned !== '' && !cleaned.endsWith('/null') && !cleaned.endsWith('#');
     }
 
+    function isListeningCluster(c) {
+        return Boolean(c && (c.is_listening || ['PART1', 'PART2', 'PART3', 'PART4'].includes(String(c.section_code || '').toUpperCase())));
+    }
+
+    function cancelListeningAutoNext() {
+        if (listeningAutoNextTimer) {
+            clearInterval(listeningAutoNextTimer);
+            listeningAutoNextTimer = null;
+        }
+        if (listeningAutoPlayTimeout) {
+            clearTimeout(listeningAutoPlayTimeout);
+            listeningAutoPlayTimeout = null;
+        }
+        listeningAutoNextRemaining = 0;
+        if (listeningAutoNextBar) {
+            listeningAutoNextBar.style.display = 'none';
+        }
+    }
+
+    function advanceFromListeningAutoNext() {
+        cancelListeningAutoNext();
+        if (currentClusterIdx >= clusters.length - 1) {
+            return;
+        }
+        currentClusterIdx++;
+        const nextC = clusters[currentClusterIdx];
+        const nextDirectionsAlreadySeen = Boolean(nextC && seenDirections[nextC.section_code]);
+        renderCurrentCluster();
+        if (nextC && isListeningCluster(nextC) && nextDirectionsAlreadySeen) {
+            listeningAutoPlayTimeout = setTimeout(function () {
+                if (clusters[currentClusterIdx] === nextC && !isAudioPlaying) {
+                    playClusterAudio(nextC);
+                }
+            }, 350);
+        }
+    }
+
+    function startListeningAutoNext(c) {
+        cancelListeningAutoNext();
+        if (!isListeningCluster(c) || currentClusterIdx >= clusters.length - 1) {
+            return;
+        }
+        const delaySeconds = (c.is_group || (c.questions && c.questions.length > 1)) ? 8 : 5;
+        listeningAutoNextRemaining = delaySeconds;
+        if (listeningAutoNextBar && listeningAutoNextText) {
+            listeningAutoNextText.textContent = `⏳ Đã nghe xong — chọn đáp án, tự động chuyển sang câu sau trong ${listeningAutoNextRemaining}s`;
+            listeningAutoNextBar.style.display = 'flex';
+        }
+        listeningAutoNextTimer = setInterval(function () {
+            listeningAutoNextRemaining -= 1;
+            if (listeningAutoNextRemaining <= 0) {
+                advanceFromListeningAutoNext();
+                return;
+            }
+            if (listeningAutoNextText) {
+                listeningAutoNextText.textContent = `⏳ Đã nghe xong — chọn đáp án, tự động chuyển sang câu sau trong ${listeningAutoNextRemaining}s`;
+            }
+        }, 1000);
+    }
+
+    if (btnListeningAutoNextNow) {
+        btnListeningAutoNextNow.addEventListener('click', function () {
+            advanceFromListeningAutoNext();
+        });
+    }
+
+    if (btnListeningAutoNextCancel) {
+        btnListeningAutoNextCancel.addEventListener('click', function () {
+            cancelListeningAutoNext();
+        });
+    }
+
+    function cleanEnglishOptionForTts(raw) {
+        return String(raw || '')
+            .replace(/\s*\([^)]*[\u00C0-\u1EF9][^)]*\)\s*/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
     function buildClusterSpeechText(c) {
         if (!c) return '';
-        const directTranscript = String(
-            c.transcript || (c.questions && c.questions[0] && c.questions[0].transcript) || ''
+        const secCode = String(c.section_code || '').toUpperCase();
+        const firstQ = (c.questions && c.questions[0]) ? c.questions[0] : null;
+        const rawDirectTranscript = String(
+            c.transcript || (firstQ && firstQ.transcript) || ''
         ).trim();
+        const directTranscript = rawDirectTranscript ? extractTranscriptParts(rawDirectTranscript).english : '';
+
         if (directTranscript !== '') {
+            if (secCode === 'PART2' && !/\(A\)/i.test(directTranscript) && firstQ && Array.isArray(firstQ.options) && firstQ.options.length) {
+                const optionsSpeech = firstQ.options
+                    .map(function (opt) {
+                        const cleanOpt = cleanEnglishOptionForTts(opt && opt.content ? opt.content : '');
+                        return cleanOpt ? `(${opt.label}) ${cleanOpt}.` : '';
+                    })
+                    .filter(Boolean)
+                    .join(' ');
+                return optionsSpeech ? `${directTranscript} ${optionsSpeech}`.trim() : directTranscript;
+            }
             return directTranscript;
         }
 
-        const secCode = String(c.section_code || '').toUpperCase();
-        const firstQ = (c.questions && c.questions[0]) ? c.questions[0] : null;
         if (!firstQ) {
             return String(c.stimulus_text || '').trim();
         }
@@ -1416,8 +1577,9 @@
             let text = `Number ${num}. Look at the picture marked number ${num} in your test book. `;
             if (Array.isArray(firstQ.options) && firstQ.options.length) {
                 firstQ.options.forEach(function (opt) {
-                    if (opt && opt.content) {
-                        text += `(${opt.label}) ${opt.content}. `;
+                    const cleanOpt = cleanEnglishOptionForTts(opt && opt.content ? opt.content : '');
+                    if (cleanOpt) {
+                        text += `(${opt.label}) ${cleanOpt}. `;
                     }
                 });
             }
@@ -1428,8 +1590,9 @@
             let text = `Number ${num}. ${firstQ.content || ''} `;
             if (Array.isArray(firstQ.options) && firstQ.options.length) {
                 firstQ.options.forEach(function (opt) {
-                    if (opt && opt.content) {
-                        text += `(${opt.label}) ${opt.content}. `;
+                    const cleanOpt = cleanEnglishOptionForTts(opt && opt.content ? opt.content : '');
+                    if (cleanOpt) {
+                        text += `(${opt.label}) ${cleanOpt}. `;
                     }
                 });
             }
@@ -1447,8 +1610,15 @@
     }
 
     function stopSimulatedAudio() {
+        cancelListeningAutoNext();
         isAudioPlaying = false;
         isAudioPaused = false;
+        if (audioElement) {
+            audioElement.onloadedmetadata = null;
+            audioElement.ontimeupdate = null;
+            audioElement.onended = null;
+            audioElement.onerror = null;
+        }
         if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.stop === 'function') {
             window.ToeicAudioPlayer.stop();
         } else {
@@ -1463,15 +1633,19 @@
     }
 
     function buildAudioCallbacks(c) {
+        const expectedCluster = c;
         return {
             fallbackText: buildClusterSpeechText(c),
             onMetadata: function (dur) {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
                 if (dur > 0) {
                     currentAudioDuration = dur;
                     audioDuration.textContent = formatAudioTime(dur);
                 }
             },
             onPlay: function (dur) {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
+                cancelListeningAutoNext();
                 isAudioPlaying = true;
                 isAudioPaused = false;
                 audioPlayBtn.textContent = '⏸';
@@ -1481,11 +1655,13 @@
                 }
             },
             onPause: function () {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
                 isAudioPlaying = false;
                 isAudioPaused = true;
                 audioPlayBtn.textContent = '▶';
             },
             onProgress: function (cur, dur) {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
                 const total = dur > 0 ? dur : currentAudioDuration;
                 if (total > 0) {
                     currentAudioDuration = total;
@@ -1495,13 +1671,16 @@
                 audioCurrentTime.textContent = formatAudioTime(cur);
             },
             onEnded: function () {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
                 isAudioPlaying = false;
                 isAudioPaused = false;
                 audioPlayBtn.textContent = '▶';
                 audioProgress.value = 100;
                 audioCurrentTime.textContent = formatAudioTime(currentAudioDuration);
+                startListeningAutoNext(expectedCluster);
             },
             onError: function () {
+                if (clusters[currentClusterIdx] !== expectedCluster) return;
                 isAudioPlaying = false;
                 isAudioPaused = false;
                 audioPlayBtn.textContent = '▶';
@@ -1518,6 +1697,16 @@
         if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playSpeech === 'function') {
             window.ToeicAudioPlayer.playSpeech(speechText, buildAudioCallbacks(c));
         }
+    }
+
+    function playClusterAudio(c) {
+        if (!c) return;
+        cancelListeningAutoNext();
+        if (hasValidMp3Url(c.audio_url) && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playMp3 === 'function') {
+            window.ToeicAudioPlayer.playMp3(audioElement, c.audio_url, buildAudioCallbacks(c));
+            return;
+        }
+        startSimulatedAudio(c);
     }
 
     audioPlayBtn.addEventListener('click', function () {
@@ -1538,12 +1727,7 @@
             return;
         }
 
-        if (hasValidMp3Url(c.audio_url) && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playMp3 === 'function') {
-            window.ToeicAudioPlayer.playMp3(audioElement, c.audio_url, buildAudioCallbacks(c));
-            return;
-        }
-
-        startSimulatedAudio(c);
+        playClusterAudio(c);
     });
 
     audioRewind10.addEventListener('click', function () {
@@ -1576,7 +1760,7 @@
 
     function setupAudio(url, c) {
         stopSimulatedAudio();
-        const isListening = (c && (c.is_listening || ['PART1','PART2','PART3','PART4'].includes(c.section_code)));
+        const isListening = isListeningCluster(c);
 
         if (hasValidMp3Url(url) || isListening) {
             audioPlayerBar.style.display = 'flex';
@@ -1589,14 +1773,10 @@
             currentAudioDuration = wordCount > 0 ? Math.max(4, Math.round((wordCount / 130) * 60)) : 30;
             audioDuration.textContent = formatAudioTime(currentAudioDuration);
 
-            if (hasValidMp3Url(url)) {
-                if (audioElement.src !== url) {
-                    audioElement.src = url;
-                    audioElement.load();
-                }
-            } else {
-                audioElement.removeAttribute('src');
-            }
+            // Không load trước MP3 khi mới chuyển câu để tránh kích hoạt lỗi 404 ngoài ý muốn;
+            // MP3 hoặc TTS chỉ được nạp khi thí sinh bấm phát hoặc tự động phát theo luồng Listening.
+            audioElement.pause();
+            audioElement.removeAttribute('src');
         } else {
             audioPlayerBar.style.display = 'none';
             audioElement.pause();
@@ -1611,6 +1791,7 @@
 
         // Kiểm tra xem đã xem hướng dẫn của Part này chưa
         if (!seenDirections[c.section_code]) {
+            stopSimulatedAudio();
             showPartDirections(c.section_code);
             return;
         }
@@ -1618,8 +1799,11 @@
         directionsView.style.display = 'none';
         examWorkspace.style.display = 'grid';
 
-        // Cập nhật Top bar
-        topbarQuestionBadge.textContent = c.badge_label;
+        // Cập nhật Top bar (hiển thị rõ tiến độ trên tổng số câu của đề)
+        const seqRangeText = (c.start_seq === c.end_seq)
+            ? `Câu ${c.start_seq}/${totalQuestions}`
+            : `Câu ${c.start_seq}–${c.end_seq}/${totalQuestions}`;
+        topbarQuestionBadge.textContent = `${seqRangeText} · ${c.badge_label}`;
         btnPrev.disabled = (currentClusterIdx === 0);
         btnNext.disabled = (currentClusterIdx === clusters.length - 1);
 
@@ -1653,10 +1837,12 @@
             imageBox.style.display = 'none';
         }
 
-        // Stimulus (Part 6, Part 7)
-        if (c.stimulus_text || c.title) {
+        // Stimulus (Part 6, Part 7; ẩn tiêu đề nội bộ question_set.title ở Part 1/Part 2 nếu không có nội dung stimulus)
+        const hasStimulusText = Boolean(c.stimulus_text && String(c.stimulus_text).trim() !== '');
+        const shouldShowStimulus = hasStimulusText || (!['PART1', 'PART2'].includes(c.section_code) && Boolean(c.title));
+        if (shouldShowStimulus) {
             stimulusBox.style.display = 'block';
-            stimulusTitle.textContent = c.title || '';
+            stimulusTitle.textContent = ['PART1', 'PART2'].includes(c.section_code) ? '' : (c.title || '');
             var stimulusHtml = String(c.stimulus_text || '');
             if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
                 var tmpStimulus = document.createElement('div');
@@ -1783,6 +1969,13 @@
         const c = clusters[currentClusterIdx];
         seenDirections[c.section_code] = true;
         renderCurrentCluster();
+        if (isListeningCluster(c)) {
+            listeningAutoPlayTimeout = setTimeout(function () {
+                if (clusters[currentClusterIdx] === c && !isAudioPlaying) {
+                    playClusterAudio(c);
+                }
+            }, 300);
+        }
     });
 
     btnDirectionsReview.addEventListener('click', function () {
@@ -1928,10 +2121,12 @@
         }
     });
 
-    // 8. Đếm số câu đã làm
+    // 8. Đếm số câu hiện tại & số câu đã làm trên nút lưới tổng quan
     function updateAnsweredBadge() {
-        const answeredCount = Object.keys(userAnswers).filter(k => userAnswers[k] && userAnswers[k].trim() !== '').length;
-        paletteCountText.textContent = answeredCount + '/' + totalQuestions;
+        const answeredCount = Object.keys(userAnswers).filter(k => userAnswers[k] && String(userAnswers[k]).trim() !== '').length;
+        const currentC = clusters[currentClusterIdx];
+        const currentSeq = currentC ? (currentC.end_seq || currentC.start_seq || 1) : 1;
+        paletteCountText.textContent = `${currentSeq}/${totalQuestions} · Đã làm ${answeredCount}`;
     }
 
     // 9. Writing textarea input
@@ -2320,6 +2515,18 @@
 
         popoverPartsContainer.innerHTML = '';
 
+        const totalAnsweredAll = Object.keys(userAnswers).filter(k => userAnswers[k] && String(userAnswers[k]).trim() !== '').length;
+        const currentSeqLabel = currentC
+            ? (currentC.start_seq === currentC.end_seq ? `Câu ${currentC.start_seq}` : `Câu ${currentC.start_seq}–${currentC.end_seq}`)
+            : 'Câu 1';
+        const summaryEl = document.createElement('div');
+        summaryEl.className = 'palette-popover-summary';
+        summaryEl.innerHTML = `
+            <span>Đang ở: ${currentSeqLabel}/${totalQuestions}</span>
+            <span>Đã làm: ${totalAnsweredAll}/${totalQuestions}</span>
+        `;
+        popoverPartsContainer.appendChild(summaryEl);
+
         Object.keys(groupedByPart).forEach(function (secCode) {
             const partQuestions = groupedByPart[secCode];
             const answeredInPart = partQuestions.filter(q => userAnswers[q.question_id] && userAnswers[q.question_id].trim() !== '').length;
@@ -2343,7 +2550,7 @@
             partQuestions.forEach(function (fq) {
                 const cell = document.createElement('div');
                 cell.className = 'palette-popover-cell';
-                cell.textContent = fq.part_q_num || fq.sequence_no;
+                cell.textContent = fq.sequence_no;
                 cell.title = `Câu ${fq.sequence_no} (${secCode})`;
 
                 const isCurrent = currentC && currentC.questions.some(q => q.question_id === fq.question_id);

@@ -9,7 +9,8 @@
 @endphp
 <style>
 :root{--purple:#5b50ff;--purple-dark:#493de0;--ink:#171a35;--muted:#7c8499;--line:#e9ebf2;--red:#ff2e0b;--green:#059669;--blue:#2864ff;--amber:#d97706}
-*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:12px}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:var(--sp-font-family,'Nunito','Instrument Sans',ui-sans-serif,system-ui,'Segoe UI',sans-serif);font-size:12px}
+button,input,textarea,select{font-family:inherit}
 button{font:inherit;cursor:pointer}.close{position:fixed;top:15px;left:22px;border:0;background:transparent;color:#77819b;font-size:16px;font-weight:300;padding:3px 5px}
 main{width:min(100% - 28px,{{ (!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions)) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
 .eyebrow{font-size:9px;color:#7e879c;letter-spacing:.5px;margin-bottom:7px;font-weight:700}

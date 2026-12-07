@@ -18,6 +18,7 @@
     var activeElapsed = 0;
     var activeEstimatedDuration = 10;
     var activeCallbacks = {};
+    var activeSessionId = 0;
     var cachedVoicePair = null;
 
     function getEnglishVoices() {
@@ -197,9 +198,14 @@
     }
 
     function stopAll() {
+        activeSessionId += 1;
         stopTimers();
         if (activeHtmlAudio) {
             try {
+                activeHtmlAudio.onloadedmetadata = null;
+                activeHtmlAudio.ontimeupdate = null;
+                activeHtmlAudio.onended = null;
+                activeHtmlAudio.onerror = null;
                 activeHtmlAudio.pause();
                 activeHtmlAudio.currentTime = 0;
             } catch (e) {}
@@ -210,14 +216,15 @@
         activeChunks = [];
         activeChunkIndex = 0;
         activeElapsed = 0;
+        activeCallbacks = {};
 
         if ('speechSynthesis' in global) {
             try { global.speechSynthesis.cancel(); } catch (e) {}
         }
     }
 
-    function speakNextChunk(voicePair) {
-        if (!activeSpeaking || activePaused) return;
+    function speakNextChunk(voicePair, sessionId) {
+        if (sessionId !== activeSessionId || !activeSpeaking || activePaused) return;
         if (activeChunkIndex >= activeChunks.length) {
             stopTimers();
             activeSpeaking = false;
@@ -243,15 +250,15 @@
         }
 
         utter.onend = function () {
-            if (!activeSpeaking || activePaused) return;
+            if (sessionId !== activeSessionId || !activeSpeaking || activePaused) return;
             activeChunkIndex += 1;
-            speakNextChunk(voicePair);
+            speakNextChunk(voicePair, sessionId);
         };
 
         utter.onerror = function () {
-            if (!activeSpeaking) return;
+            if (sessionId !== activeSessionId || !activeSpeaking) return;
             activeChunkIndex += 1;
-            speakNextChunk(voicePair);
+            speakNextChunk(voicePair, sessionId);
         };
 
         global.speechSynthesis.speak(utter);
@@ -259,6 +266,7 @@
 
     function playSpeech(text, callbacks) {
         stopAll();
+        var sessionId = activeSessionId;
         activeCallbacks = callbacks || {};
         activeChunks = splitIntoSpeechChunks(text);
         if (!activeChunks.length) {
@@ -280,7 +288,7 @@
         }
 
         activeTimer = setInterval(function () {
-            if (!activeSpeaking || activePaused) return;
+            if (sessionId !== activeSessionId || !activeSpeaking || activePaused) return;
             if (activeElapsed < activeEstimatedDuration) {
                 activeElapsed += 1;
                 if (typeof activeCallbacks.onProgress === 'function') {
@@ -290,13 +298,14 @@
         }, 1000);
 
         ensureVoicesReady(function (voice) {
-            if (!activeSpeaking) return;
-            speakNextChunk(voice);
+            if (sessionId !== activeSessionId || !activeSpeaking) return;
+            speakNextChunk(voice, sessionId);
         });
     }
 
     function playMp3(audioEl, url, callbacks) {
         stopAll();
+        var sessionId = activeSessionId;
         activeCallbacks = callbacks || {};
         if (!audioEl) {
             audioEl = new Audio();
@@ -305,6 +314,7 @@
         audioEl.src = url;
 
         audioEl.onloadedmetadata = function () {
+            if (sessionId !== activeSessionId) return;
             var dur = isFinite(audioEl.duration) ? Math.round(audioEl.duration) : 0;
             if (typeof activeCallbacks.onMetadata === 'function') {
                 activeCallbacks.onMetadata(dur);
@@ -312,6 +322,7 @@
         };
 
         audioEl.ontimeupdate = function () {
+            if (sessionId !== activeSessionId) return;
             var cur = Math.floor(audioEl.currentTime || 0);
             var dur = isFinite(audioEl.duration) ? Math.round(audioEl.duration) : 0;
             if (typeof activeCallbacks.onProgress === 'function') {
@@ -320,20 +331,23 @@
         };
 
         audioEl.onended = function () {
+            if (sessionId !== activeSessionId) return;
             if (typeof activeCallbacks.onEnded === 'function') {
                 activeCallbacks.onEnded();
             }
         };
 
         audioEl.onerror = function () {
+            if (sessionId !== activeSessionId) return;
+            var cb = activeCallbacks || {};
             // Nếu file MP3 bị thiếu (404) hoặc không tải được, tự động chuyển sang đọc văn bản/transcript
-            if (activeCallbacks && activeCallbacks.fallbackText) {
+            if (cb.fallbackText) {
                 console.info('Audio MP3 không khả dụng, tự động chuyển sang đọc transcript.');
-                playSpeech(activeCallbacks.fallbackText, activeCallbacks);
+                playSpeech(cb.fallbackText, cb);
                 return;
             }
-            if (typeof activeCallbacks.onError === 'function') {
-                activeCallbacks.onError('Không thể tải file âm thanh MP3.');
+            if (typeof cb.onError === 'function') {
+                cb.onError('Không thể tải file âm thanh MP3.');
             }
         };
 
@@ -343,6 +357,7 @@
         }
         if (playPromise && typeof playPromise.catch === 'function') {
             playPromise.catch(function () {
+                if (sessionId !== activeSessionId) return;
                 if (typeof activeCallbacks.onPause === 'function') {
                     activeCallbacks.onPause();
                 }
@@ -379,12 +394,14 @@
             return;
         }
         if (activeSpeaking && activePaused) {
+            var sessionId = activeSessionId;
             activePaused = false;
             if (typeof activeCallbacks.onPlay === 'function') {
                 activeCallbacks.onPlay(activeEstimatedDuration);
             }
             ensureVoicesReady(function (voice) {
-                speakNextChunk(voice);
+                if (sessionId !== activeSessionId || !activeSpeaking || activePaused) return;
+                speakNextChunk(voice, sessionId);
             });
         }
     }

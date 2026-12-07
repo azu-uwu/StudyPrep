@@ -15,6 +15,7 @@
         --toeic-ink: #17213b;
         --toeic-muted: #69758d;
         --toeic-line: #e7ebf3;
+        font-family: var(--sp-font-family, 'Nunito', 'Instrument Sans', ui-sans-serif, system-ui, 'Segoe UI', sans-serif);
         color: var(--toeic-ink);
         padding: 8px 0 36px;
     }
