@@ -16,11 +16,6 @@
 
     {{-- 1. Thẻ chào mừng (Welcome Banner) --}}
     <section class="admin-welcome-card">
-        <div class="admin-banner-crumb">
-            <span>Hệ thống</span>
-            <span>></span>
-            <span class="crumb-active">Tổng quan Dashboard</span>
-        </div>
         <h1 class="admin-welcome-title">
             {{ $greeting['title'] }}, {{ $adminName }}! <span role="img" aria-label="Vẫy tay">👋</span>
         </h1>

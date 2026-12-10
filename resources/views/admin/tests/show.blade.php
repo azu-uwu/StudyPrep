@@ -435,26 +435,11 @@
                                 {{-- Nút Xem trước Part --}}
                                 <button type="button" class="btn-admin-action" style="background: #f0fdfa; color: #0f766e; border-color: #99f6e4; font-weight: 700; font-size: 12px; padding: 6px 10px; display: inline-flex; align-items: center; gap: 5px;" onclick="openExamPreviewModal('part', '{{ $part['code'] }}', null)" title="Xem trước giao diện học viên cho {{ $part['name'] }}">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                                        <circle cx="12" cy="12" r="3"></circle>
+                                        <circle cx="12" cy="12" r="10"></circle>
+                                        <polygon points="10 8 16 12 10 16 10 8"></polygon>
                                     </svg>
-                                    <span>Xem trước Part</span>
+                                    <span>Xem thử Part</span>
                                 </button>
-
-                                {{-- Nút Lưu Part --}}
-                                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
-                                    @csrf
-                                    <input type="hidden" name="action_type" value="save">
-                                    <input type="hidden" name="part_name" value="{{ $part['name'] }}">
-                                    <button type="submit" class="btn-admin-action" style="background: #ecfdf5; color: #059669; border-color: #a7f3d0; font-weight: 700; font-size: 12px; padding: 6px 10px; display: inline-flex; align-items: center; gap: 5px;" title="Lưu phần thi này">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-                                            <polyline points="17 21 17 13 7 13 7 21"></polyline>
-                                            <polyline points="7 3 7 8 15 8"></polyline>
-                                        </svg>
-                                        <span>Lưu Part</span>
-                                    </button>
-                                </form>
 
                                 {{-- Nút Chọn câu hỏi từ Ngân hàng --}}
                                 <button type="button" class="btn-admin-action" style="background: #eef2ff; color: #4338ca; border-color: #c7d2fe; font-weight: 700; font-size: 12px; padding: 6px 11px;" onclick="openBankPickerModal('{{ $part['code'] }}')" title="Chọn câu hỏi có sẵn từ Ngân hàng cho {{ $part['name'] }}">
@@ -1060,7 +1045,9 @@
                 <div id="previewAiExplainWrap" style="margin-bottom: 14px;">
                     <button type="button" class="btn-admin-action" style="color: #4338ca; border-color: #c7d2fe; background: #eef2ff; font-weight: 700; font-size: 12.5px; padding: 7px 13px; display: inline-flex; align-items: center; gap: 6px;" onclick="requestPreviewAiExplanation()">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>
+                            <path d="M9 18h6"></path>
+                            <path d="M10 22h4"></path>
+                            <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"></path>
                         </svg>
                         <span>AI Giải thích chi tiết câu này</span>
                     </button>

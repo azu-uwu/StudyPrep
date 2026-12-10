@@ -277,7 +277,7 @@
 
                     <div class="vcb-bulk-actions">
                         <button type="button" class="btn-admin-action" onclick="toggleSidePreviewDrawer()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #ffffff; color: #4338ca; border: 1.5px solid #c7d2fe; cursor: pointer;" title="Bật/Tắt bảng xem trước Flashcard ở cạnh phải">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"></rect><line x1="9" y1="9" x2="15" y2="9"></line><line x1="9" y1="13" x2="15" y2="13"></line></svg>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                             <span>Xem Flashcard</span>
                         </button>
                         <button type="button" class="btn-admin-action" onclick="submitBulkTts()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f9ff; color: #0369a1; border: 1.5px solid #7dd3fc; cursor: pointer;" title="Sinh giọng đọc TTS (.mp3) cho các từ chưa có audio">

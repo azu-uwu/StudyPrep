@@ -8533,3 +8533,47 @@ body.admin-body {
         justify-content: center !important;
     }
 }
+
+/* Global Mobile & Small Laptop Overflow Guard for Admin Pages */
+.admin-main,
+.admin-content,
+.admin-chart-card,
+.admin-chart-wrap,
+.vc-left-col,
+.vc-right-col,
+.qgrp-card,
+.vc-card {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.admin-chart-card,
+.admin-chart-wrap {
+    overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+    .admin-topbar-crumb {
+        flex-wrap: wrap;
+        row-gap: 2px;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .user-header-actions,
+    .qbank-sel-actions,
+    .qgrp-header-actions,
+    .qgrp-bottom-actions,
+    .qgrp-opt-row,
+    .qgrp-compact-opt-row {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+
+    .vc-grid,
+    .vc-left-col,
+    .vc-card,
+    .qgrp-card {
+        max-width: 100%;
+    }
+}
