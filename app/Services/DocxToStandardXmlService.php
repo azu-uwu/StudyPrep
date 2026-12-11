@@ -544,14 +544,21 @@ class DocxToStandardXmlService
 
             $setIdx = $groupKeyMap[$setKey];
             $options = is_array($q['options'] ?? null) ? $q['options'] : [];
-            $seq = (int) ($q['question_number'] ?? ($idx + 1));
+            $hasExplicitSourceSeq = array_key_exists('source_seq', $q);
+            $sourceSeq = $hasExplicitSourceSeq
+                ? ($q['source_seq'] !== null ? (int) $q['source_seq'] : null)
+                : (isset($q['question_number']) && (int) $q['question_number'] > 0 ? (int) $q['question_number'] : null);
+            $seq = $sourceSeq !== null && $sourceSeq > 0 ? $sourceSeq : (int) ($q['question_number'] ?? ($idx + 1));
             $qContent = $partCode === 'PART1' ? '' : trim((string) ($q['content'] ?? ''));
             if ($partCode === 'PART6' && $qContent === '') {
                 $qContent = "Blank {$seq} (Complete the text)";
             }
 
             $sets[$setIdx]['questions'][] = [
+                'internal_id' => 'q_'.($idx + 1),
+                'source_seq' => $sourceSeq,
                 'seq' => $seq,
+                'suggested_seq' => null,
                 'content' => $qContent,
                 'options' => $options,
                 'correct' => $q['correct'] ?? null,
@@ -562,9 +569,15 @@ class DocxToStandardXmlService
             ];
         }
 
-        // Sắp xếp câu hỏi con tăng dần theo seq và chuẩn hóa tiêu đề nhóm cho Part 6 / Part 7 nếu chưa có tiêu đề chuẩn
+        // Sắp xếp câu hỏi con tăng dần theo seq nếu tất cả đều có source_seq duy nhất; nếu thiếu/trùng số thì giữ nguyên thứ tự tài liệu
         foreach ($sets as $i => $set) {
-            usort($sets[$i]['questions'], static fn (array $a, array $b): int => ((int) ($a['seq'] ?? 0)) <=> ((int) ($b['seq'] ?? 0)));
+            $qs = $set['questions'] ?? [];
+            $seqList = array_map(static fn (array $sq): int => (int) ($sq['source_seq'] ?? 0), $qs);
+            $allHavePositiveSeq = ! empty($seqList) && ! in_array(0, $seqList, true);
+            $hasUniqueSeqs = count($seqList) === count(array_unique($seqList));
+            if ($allHavePositiveSeq && $hasUniqueSeqs) {
+                usort($sets[$i]['questions'], static fn (array $a, array $b): int => ((int) ($a['seq'] ?? 0)) <=> ((int) ($b['seq'] ?? 0)));
+            }
             if (in_array($sets[$i]['part'] ?? '', ['PART6', 'PART7'], true) && count($sets[$i]['questions']) > 0) {
                 $firstSeq = (int) ($sets[$i]['questions'][0]['seq'] ?? 0);
                 $lastSeq = (int) ($sets[$i]['questions'][count($sets[$i]['questions']) - 1]['seq'] ?? $firstSeq);
@@ -633,7 +646,60 @@ class DocxToStandardXmlService
             $sets[$i]['raw_source'] = implode("\n\n", array_filter($matchedChunks));
         }
 
-        return $this->deduplicateSetsBySeq($sets);
+        $deduped = $this->deduplicateSetsBySeq($sets);
+
+        return $this->annotateSuggestedSequences($deduped);
+    }
+
+    /**
+     * Đề xuất số thứ tự phù hợp theo ngữ cảnh cụm/liền kề mà không tự ý ghi đè số gốc.
+     *
+     * @param  list<array<string, mixed>>  $sets
+     * @return list<array<string, mixed>>
+     */
+    private function annotateSuggestedSequences(array $sets): array
+    {
+        $seenSeqs = [];
+        $runningSeq = 0;
+
+        foreach ($sets as $sIdx => $set) {
+            $title = trim((string) ($set['title'] ?? ''));
+            $rangeStart = null;
+            $rangeEnd = null;
+            if (preg_match('/Questions?\s+(\d{1,3})\s*[\-\–\—]\s*(\d{1,3})/iu', $title, $rm) === 1) {
+                $rangeStart = (int) $rm[1];
+                $rangeEnd = (int) $rm[2];
+            }
+
+            foreach ($set['questions'] ?? [] as $qIdx => $q) {
+                $sourceSeq = isset($q['source_seq']) && $q['source_seq'] !== null ? (int) $q['source_seq'] : null;
+                $currentSeq = (int) ($q['seq'] ?? 0);
+                $isDuplicate = $currentSeq > 0 && isset($seenSeqs[$currentSeq]);
+                $outOfGroupRange = $rangeStart !== null && $rangeEnd !== null
+                    && ($sourceSeq === null || $sourceSeq < $rangeStart || $sourceSeq > $rangeEnd);
+
+                if ($sourceSeq === null || $isDuplicate || $outOfGroupRange) {
+                    $candidate = ($rangeStart !== null && $rangeEnd !== null)
+                        ? ($rangeStart + $qIdx)
+                        : ($runningSeq + 1);
+                    while (isset($seenSeqs[$candidate])) {
+                        $candidate++;
+                    }
+                    if ($candidate !== $currentSeq) {
+                        $sets[$sIdx]['questions'][$qIdx]['suggested_seq'] = $candidate;
+                    }
+                }
+
+                if ($currentSeq > 0) {
+                    $seenSeqs[$currentSeq] = true;
+                    $runningSeq = max($runningSeq, $currentSeq);
+                } else {
+                    $runningSeq++;
+                }
+            }
+        }
+
+        return $sets;
     }
 
     /**
@@ -826,7 +892,8 @@ class DocxToStandardXmlService
                     continue;
                 }
 
-                // Hợp nhất vào câu đã tồn tại (giữ options đầy đủ hơn, giữ explanation/transcript từ bản có giải thích)
+                // Chỉ hợp nhất khi nội dung thực sự giống nhau hoặc một trong hai bản đang trống nội dung/phương án (bù answer key).
+                // Nếu 2 câu trùng số nhưng nội dung/phương án khác nhau -> giữ cả 2 để Admin kiểm tra trên Review!
                 $targetLoc = $seenByKey[$dedupKey];
                 $targetSetIdx = $targetLoc['sIdx'];
                 $targetQIdx = $targetLoc['qIdx'];
@@ -834,8 +901,24 @@ class DocxToStandardXmlService
                     ? $keptQuestions[$targetQIdx]
                     : $sets[$targetSetIdx]['questions'][$targetQIdx];
 
+                $existingContentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($existingQ['content'] ?? ''))));
+                $newContentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($q['content'] ?? ''))));
                 $existingOpts = is_array($existingQ['options'] ?? null) ? $existingQ['options'] : [];
                 $newOpts = is_array($q['options'] ?? null) ? $q['options'] : [];
+                $existingOptsCount = count(array_filter($existingOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
+                $newOptsCount = count(array_filter($newOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
+
+                $isDistinctDuplicateSeq = $existingContentNorm !== ''
+                    && $newContentNorm !== ''
+                    && $existingContentNorm !== $newContentNorm
+                    && $existingOptsCount >= 2
+                    && $newOptsCount >= 2;
+                if ($isDistinctDuplicateSeq) {
+                    $keptQuestions[] = $q;
+
+                    continue;
+                }
+
                 foreach ($newOpts as $letter => $optVal) {
                     if (trim((string) ($existingOpts[$letter] ?? '')) === '' && trim((string) $optVal) !== '') {
                         $existingOpts[$letter] = $optVal;
@@ -977,13 +1060,13 @@ class DocxToStandardXmlService
             }
 
             if ($part === 'PART1' && empty($set['media_url'])) {
-                $setErrors[] = 'Part 1 thiếu hình ảnh minh họa (media_url).';
+                $setErrors[] = 'Chưa có ảnh.';
             }
-            if (in_array($part, ['PART1', 'PART2', 'PART3', 'PART4'], true) && trim((string) ($set['transcript'] ?? '')) === '') {
-                $setErrors[] = "{$part} chưa có Transcript để sinh Audio TTS.";
+            if (in_array($part, ['PART1', 'PART2', 'PART3', 'PART4'], true) && empty($set['audio_url']) && trim((string) ($set['transcript'] ?? '')) === '') {
+                $setErrors[] = 'Chưa có âm thanh hoặc lời thoại.';
             }
             if (in_array($part, ['PART6', 'PART7'], true) && trim((string) ($set['stimulus'] ?? '')) === '' && empty($set['media_url'])) {
-                $setErrors[] = "{$part} đang thiếu đoạn văn đọc hiểu (stimulus_text). Vui lòng nhập đoạn văn hoặc dán/tải ảnh bài đọc trước khi lưu.";
+                $setErrors[] = 'Chưa có đoạn văn.';
             }
 
             foreach ($set['questions'] as $qIdx => $q) {
@@ -991,7 +1074,7 @@ class DocxToStandardXmlService
                 $hasPart6Stimulus = $part === 'PART6' && (trim((string) ($set['stimulus'] ?? '')) !== '' || ! empty($set['media_url']));
                 $isPart1 = $part === 'PART1';
                 if (trim((string) ($q['content'] ?? '')) === '' && ! $hasPart6Stimulus && ! $isPart1) {
-                    $qErrors[] = 'Nội dung câu hỏi đang trống.';
+                    $qErrors[] = 'Chưa có nội dung câu hỏi.';
                 }
 
                 $isProductive = in_array($part, WordQuestionImportService::PRODUCTIVE_PART_CODES, true);
@@ -1005,19 +1088,19 @@ class DocxToStandardXmlService
                         }
                     }
                     if ($filledCount < count($expectedLetters)) {
-                        $qErrors[] = 'Thiếu phương án trả lời (cần đủ '.count($expectedLetters).' lựa chọn).';
+                        $qErrors[] = 'Chưa đủ phương án trả lời.';
                     }
                     if (empty($q['correct'])) {
-                        $qErrors[] = 'Chưa xác định đáp án đúng.';
+                        $qErrors[] = 'Chưa chọn đáp án đúng.';
                     } elseif (! in_array(strtoupper((string) $q['correct']), $expectedLetters, true)) {
                         $badAns = strtoupper((string) $q['correct']);
                         $qErrors[] = $part === 'PART2'
-                            ? "Đáp án gốc là {$badAns} nhưng Part 2 chỉ có A, B, C — vui lòng chọn lại đáp án đúng."
-                            : "Đáp án gốc là {$badAns} không hợp lệ — vui lòng chọn lại đáp án đúng.";
+                            ? "Đáp án {$badAns} không hợp lệ với Part 2 (chỉ có A, B, C)."
+                            : "Đáp án {$badAns} không hợp lệ.";
                     }
                 } else {
                     if (in_array($part, ['SPK_T2', 'WRITING_T1'], true) && empty($q['media_url']) && empty($set['media_url'])) {
-                        $qErrors[] = "{$part} thiếu hình ảnh mô tả.";
+                        $qErrors[] = 'Chưa có ảnh.';
                     }
                 }
 

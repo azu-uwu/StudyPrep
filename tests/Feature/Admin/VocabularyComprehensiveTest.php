@@ -275,13 +275,17 @@ class VocabularyComprehensiveTest extends TestCase
         $updateResp->assertRedirect(route('admin.vocabularies.index'));
         $this->assertDatabaseHas('topics', ['topic_id' => $topic->topic_id, 'name' => $updatedName]);
 
-        // 3. Delete Topic - vocabulary should be safely reassigned to default topic
+        // 3. Delete Topic when it still has linked vocabulary -> blocked with warning
+        $delBlockedResp = $this->actingAs($this->admin)->delete(route('admin.vocabularies.topics.destroy', $topic));
+        $delBlockedResp->assertRedirect(route('admin.vocabularies.index'));
+        $delBlockedResp->assertSessionHas('error');
+        $this->assertDatabaseHas('topics', ['topic_id' => $topic->topic_id]);
+
+        // 4. Delete vocabulary first, then Delete empty Topic -> succeeds
+        $vocab->delete();
         $delResp = $this->actingAs($this->admin)->delete(route('admin.vocabularies.topics.destroy', $topic));
         $delResp->assertRedirect(route('admin.vocabularies.index'));
         $this->assertDatabaseMissing('topics', ['topic_id' => $topic->topic_id]);
-
-        $vocab->refresh();
-        $this->assertEquals($this->defaultTopic->topic_id, $vocab->topic_id);
     }
 
     public static function happyTopicManagementProvider(): array
@@ -970,13 +974,12 @@ class VocabularyComprehensiveTest extends TestCase
 
         $delResp = $this->actingAs($this->admin)->delete(route('admin.vocabularies.topics.destroy', $customTopic));
         $delResp->assertRedirect(route('admin.vocabularies.index'));
+        $delResp->assertSessionHas('error');
 
-        // Topic deleted
-        $this->assertDatabaseMissing('topics', ['topic_id' => $customTopic->topic_id]);
-
-        // Vocabulary reassigned to default system topic
+        // Topic and Vocabulary remain intact (no automatic reassignment)
+        $this->assertDatabaseHas('topics', ['topic_id' => $customTopic->topic_id]);
         $vocab->refresh();
-        $this->assertEquals($this->defaultTopic->topic_id, $vocab->topic_id);
+        $this->assertEquals($customTopic->topic_id, $vocab->topic_id);
 
         // Student progress remains completely intact
         $this->assertDatabaseHas('user_vocabulary', [

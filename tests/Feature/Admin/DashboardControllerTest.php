@@ -195,13 +195,13 @@ class DashboardControllerTest extends TestCase
         $response->assertSee('LƯỢT LÀM BÀI HÔM NAY');
 
         // Check Chart Section
-        $response->assertSee('Xu hướng luyện thi & Lượt nộp bài', false);
+        $response->assertSee('Lượt nộp bài trong tuần', false);
         $response->assertSee('Listening & Reading', false);
         $response->assertSee('Writing & Speaking', false);
         $response->assertSee('Cập nhật '.now()->format('H:i'));
 
         // Check Review Queue Section
-        $response->assertSee('Hàng đợi kiểm duyệt & Chấm bài', false);
+        $response->assertSee('Phản ánh câu hỏi & Lượt thi gần đây', false);
         $response->assertSee('Không có phản ánh câu hỏi cần duyệt.');
         $response->assertDontSee('Q-4402');
     }
@@ -284,5 +284,58 @@ class DashboardControllerTest extends TestCase
             && $s['reading'] === 3
             && $s['speaking'] === 1
             && $s['writing'] === 2);
+    }
+
+    public function test_dashboard_resolves_pending_feedback_when_question_is_approved_and_shows_full_timestamp(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $student = User::factory()->create(['role' => 'student']);
+        Skill::query()->insert([
+            ['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading'],
+        ]);
+        $section = ExamSection::query()->create([
+            'skill_id' => 2,
+            'code' => 'PART5',
+            'name' => 'Part 5',
+            'sequence_no' => 5,
+        ]);
+        $qType = QuestionType::query()->create([
+            'name' => 'Standard',
+            'response_mode' => 'SINGLE_CHOICE',
+        ]);
+        $question = Question::create([
+            'section_id' => $section->section_id,
+            'question_type_id' => $qType->question_type_id,
+            'content' => 'Pending reported question',
+            'difficulty' => 'MEDIUM',
+            'status' => 'REPORTED',
+            'created_at' => now(),
+        ]);
+        $feedback = Feedback::create([
+            'user_id' => $student->user_id,
+            'question_id' => $question->question_id,
+            'content' => 'Câu hỏi bị sai đáp án.',
+            'status' => 'PENDING',
+            'created_at' => now(),
+        ]);
+
+        $before = $this->actingAs($admin)->get(route('admin.dashboard'));
+        $before->assertOk();
+        $before->assertSee('Xem tất cả (1)');
+        $before->assertSee(now()->format('d/m/Y'));
+
+        $this->actingAs($admin)->patch(route('admin.questions.toggle-status', $question), [
+            'status' => 'ACTIVE',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('feedback', [
+            'feedback_id' => $feedback->feedback_id,
+            'status' => 'RESOLVED',
+        ]);
+
+        $after = $this->actingAs($admin)->get(route('admin.dashboard'));
+        $after->assertOk();
+        $after->assertSee('Xem tất cả (0)');
+        $after->assertSee('Không có phản ánh câu hỏi cần duyệt.');
     }
 }

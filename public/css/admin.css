@@ -1323,17 +1323,6 @@ body.admin-body {
     font-size: 13.5px;
 }
 
-.user-status-dot-subtle {
-    position: absolute;
-    bottom: -1px;
-    right: -1px;
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background-color: #10b981;
-    border: 2px solid #ffffff;
-}
-
 .user-name-line {
     display: flex;
     align-items: center;
@@ -5000,33 +4989,6 @@ body.admin-body {
     justify-content: space-between;
 }
 
-/* Reviewer Log Card */
-.qgrp-reviewer-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 0;
-    border-bottom: 1px solid #f1f5f9;
-}
-
-.qgrp-avatar-sm {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #4f46e5;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.qgrp-avatar-sm.teal {
-    background: #0d9488;
-}
-
 /* SECTION 3: Sub-questions */
 .qgrp-subq-card {
     background: #ffffff;
@@ -5373,20 +5335,6 @@ body.admin-body {
     margin: 0;
     letter-spacing: -0.02em;
     font-family: 'Nunito', var(--admin-font);
-}
-
-.vcb-count-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: #ede9fe;
-    color: #4f46e5;
-    font-size: 11.5px;
-    font-weight: 700;
-    padding: 4px 12px;
-    border-radius: 9999px;
-    letter-spacing: 0.04em;
-    width: fit-content;
 }
 
 .vcb-header-actions {
@@ -6752,18 +6700,6 @@ body.admin-body {
     letter-spacing: 0.05em;
 }
 
-.vc-badge-ai {
-    background: #dcfce7;
-    color: #166534;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 4px 10px;
-    border-radius: 9999px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
 /* Fields & Groups */
 .vc-form-group {
     margin-bottom: 18px;
@@ -7309,146 +7245,6 @@ body.admin-body {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-}
-
-/* AI Quality Checker Widget */
-.vc-ai-score-box {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-bottom: 14px;
-}
-
-.vc-score-circle {
-    width: 52px;
-    height: 52px;
-    border-radius: 50%;
-    border: 3.5px solid #3b35dc;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    font-weight: 800;
-    color: #3b35dc;
-    flex-shrink: 0;
-}
-
-.vc-score-details h4 {
-    font-size: 13.5px;
-    font-weight: 800;
-    color: #0f172a;
-    margin: 0 0 3px 0;
-}
-
-.vc-score-details p {
-    font-size: 11.5px;
-    color: #64748b;
-    margin: 0;
-    line-height: 1.35;
-}
-
-.vc-check-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
-    border-top: 1px solid #f1f5f9;
-    padding-top: 10px;
-}
-
-.vc-check-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 12px;
-    color: #475569;
-}
-
-.vc-check-val-blue {
-    font-weight: 700;
-    color: #4f46e5;
-}
-
-.vc-progress-bg {
-    width: 100%;
-    height: 5px;
-    border-radius: 3px;
-    background: #e2e8f0;
-    overflow: hidden;
-    margin-top: 3px;
-}
-
-.vc-progress-fill {
-    height: 100%;
-    background: #4f46e5;
-    border-radius: 3px;
-    width: 95%;
-}
-
-.vc-ai-suggestion-box {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-size: 11.5px;
-    color: #1e40af;
-    line-height: 1.4;
-}
-
-/* Spaced Repetition Box */
-.vc-sm2-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-}
-
-.vc-sm2-card {
-    background: #f8fafc;
-    border: 1px solid #edf0f7;
-    border-radius: 10px;
-    padding: 10px;
-    text-align: center;
-}
-
-.vc-sm2-card-label {
-    font-size: 11px;
-    color: #64748b;
-    margin-bottom: 4px;
-    font-weight: 600;
-}
-
-.vc-sm2-card-val {
-    font-size: 14.5px;
-    font-weight: 800;
-    color: #0f172a;
-}
-
-/* Metadata Box */
-.vc-meta-box {
-    background: #f8fafc;
-    border: 1px solid #edf0f7;
-    border-radius: 12px;
-    padding: 12px 14px;
-    font-size: 11.5px;
-    color: #64748b;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.vc-meta-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-
-.vc-status-dot {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #10b981;
-    margin-right: 4px;
 }
 
 /* Responsive */

@@ -288,11 +288,11 @@
                         </div>
                     </div>
 
-                    {{-- PANEL C: AUDIO & TRANSCRIPT + SINH TTS (PART 1, 2, 3, 4) --}}
+                    {{-- PANEL C: ÂM THANH & LỜI THOẠI (PART 1, 2, 3, 4) --}}
                     <div id="panelAudio" style="display: none; margin-bottom: 16px; padding: 14px 16px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
                             <label class="qcreate-field-label" style="margin: 0; color: #0369a1;">
-                                Âm thanh Listening (Upload Audio hoặc Sinh giọng đọc TTS)
+                                Âm thanh
                             </label>
                             <button type="button" id="btnGenerateTts" data-tts-url="{{ route('api.admin.questions.generate-tts') }}" data-csrf="{{ csrf_token() }}" class="btn-admin-action" style="padding: 5px 12px; font-size: 12px; font-weight: 700; color: #0369a1; border-color: #7dd3fc; background: #ffffff; display: inline-flex; align-items: center; gap: 5px;" onclick="generateTtsAudio()">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -300,7 +300,7 @@
                                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                                     <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                                 </svg>
-                                <span id="btnGenerateTtsLabel">Sinh giọng đọc TTS</span>
+                                <span id="btnGenerateTtsLabel">Tạo âm thanh</span>
                             </button>
                         </div>
 
@@ -309,15 +309,15 @@
                         </div>
 
                         <div id="audioPlayerPreviewWrap" style="display: none; margin-bottom: 10px; padding: 8px 10px; background: #ffffff; border-radius: 8px; border: 1px solid #bae6fd;">
-                            <div id="audioStatusLabel" style="font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 5px;">Tệp âm thanh đã sẵn sàng</div>
+                            <div id="audioStatusLabel" style="font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 5px;">Âm thanh đã sẵn sàng</div>
                             <audio id="audioPreviewPlayer" controls style="width: 100%; height: 34px;"></audio>
                         </div>
 
                         <div>
                             <label class="qcreate-field-label" style="margin-bottom: 4px; display: block;">
-                                Transcript / Lời thoại bài nghe (dùng để sinh giọng đọc TTS &amp; hiện sau khi nộp bài)
+                                Lời thoại
                             </label>
-                            <textarea name="transcript" id="transcriptInput" rows="3" class="qcreate-input-control" style="width: 100%; height: auto; padding: 9px 12px; font-size: 13px; background: #ffffff;" placeholder="Nhập lời thoại tiếng Anh để sinh audio tự động bằng nút 'Sinh giọng đọc TTS'..." oninput="syncSimulator()">{{ old('transcript', '') }}</textarea>
+                            <textarea name="transcript" id="transcriptInput" rows="3" class="qcreate-input-control" style="width: 100%; height: auto; padding: 9px 12px; font-size: 13px; background: #ffffff;" placeholder="Nhập lời thoại tiếng Anh..." oninput="syncSimulator()">{{ old('transcript', '') }}</textarea>
                         </div>
                     </div>
 
@@ -440,9 +440,9 @@
 
                         {{-- Audio Simulator (cho Listening) --}}
                         <div id="simAudioBox" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: #0f172a; border-radius: 10px; color: #f8fafc;">
-                            <div style="font-size: 11.5px; color: #38bdf8; font-weight: 700; margin-bottom: 6px;">AUDIO LISTENING</div>
+                            <div style="font-size: 11.5px; color: #38bdf8; font-weight: 700; margin-bottom: 6px;">ÂM THANH</div>
                             <audio id="simAudioPlayer" controls style="width: 100%; height: 32px; display: none;"></audio>
-                            <div id="simAudioEmptyText" style="font-size: 12px; color: #94a3b8;">Chưa có file âm thanh — hãy tải file MP3 hoặc nhấn "Sinh giọng đọc TTS".</div>
+                            <div id="simAudioEmptyText" style="font-size: 12px; color: #94a3b8;">Chưa có âm thanh</div>
                         </div>
 
                         {{-- Image Simulator --}}
@@ -908,7 +908,7 @@
         var content = (document.getElementById('contentInput')?.value || '').trim();
         var textToSpeak = transcript || content;
         if (!textToSpeak) {
-            alert('Vui lòng nhập Transcript lời thoại hoặc Nội dung câu hỏi trước khi sinh giọng đọc TTS.');
+            alert('Vui lòng nhập lời thoại hoặc nội dung câu hỏi trước khi tạo âm thanh.');
             return;
         }
 
@@ -922,7 +922,7 @@
         var csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || (btn ? btn.dataset.csrf : '');
         if (!ttsUrl) return;
         if (btn) btn.disabled = true;
-        if (lbl) lbl.textContent = 'Đang sinh audio TTS...';
+        if (lbl) lbl.textContent = 'Đang tạo âm thanh...';
 
         fetch(ttsUrl, {
             method: 'POST',
@@ -940,17 +940,17 @@
         .then(function(payload) {
             if (payload && payload.success && payload.audio_url) {
                 document.getElementById('generatedAudioUrlInput').value = payload.audio_url;
-                setAudioPreviewSource(payload.audio_url, 'Đã sinh file audio TTS thành công (' + (payload.duration_estimate || 5) + 's)');
+                setAudioPreviewSource(payload.audio_url, 'Đã tạo âm thanh thành công');
             } else {
-                alert((payload && payload.message) ? payload.message : 'Không thể sinh audio TTS lúc này.');
+                alert((payload && payload.message) ? payload.message : 'Không thể tạo âm thanh lúc này.');
             }
         })
         .catch(function() {
-            alert('Lỗi kết nối tới API sinh giọng đọc TTS.');
+            alert('Lỗi kết nối khi tạo âm thanh.');
         })
         .finally(function() {
             if (btn) btn.disabled = false;
-            if (lbl) lbl.textContent = 'Sinh giọng đọc TTS';
+            if (lbl) lbl.textContent = 'Tạo âm thanh';
         });
     }
 
@@ -1114,7 +1114,7 @@
 
         var existingAudioUrl = document.getElementById('generatedAudioUrlInput')?.value;
         if (existingAudioUrl) {
-            setAudioPreviewSource(existingAudioUrl, 'Âm thanh TTS đã sinh');
+            setAudioPreviewSource(existingAudioUrl, 'Âm thanh đã sẵn sàng');
         }
     });
 </script>

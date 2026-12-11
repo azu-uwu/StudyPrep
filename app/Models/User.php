@@ -210,9 +210,9 @@ class User extends Authenticatable
         $role = Str::lower((string) $this->role);
 
         return match ($role) {
-            'teacher', 'instructor', 'giang_vien' => 'Teacher',
-            'admin', 'super_admin' => 'Admin',
-            default => 'Student',
+            'teacher', 'instructor', 'giang_vien' => 'Giảng viên',
+            'admin', 'super_admin' => 'Quản trị viên',
+            default => 'Học viên',
         };
     }
 
@@ -230,13 +230,13 @@ class User extends Authenticatable
     public function getStatusLabelAttribute(): string
     {
         if ($this->isLocked()) {
-            return 'Locked';
+            return 'Đã khóa';
         }
 
         return match (Str::upper((string) $this->status)) {
-            'PENDING' => 'Pending',
-            'ACTIVE' => 'Active',
-            default => 'Inactive',
+            'PENDING' => 'Chờ xác nhận',
+            'ACTIVE' => 'Hoạt động',
+            default => 'Ngưng hoạt động',
         };
     }
 

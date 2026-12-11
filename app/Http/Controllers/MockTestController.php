@@ -459,18 +459,20 @@ class MockTestController extends Controller
             return ($a->pivot->sequence_no ?? $a->sequence_no ?? 0) <=> ($b->pivot->sequence_no ?? $b->sequence_no ?? 0);
         })->values();
 
+        // Bắt buộc đăng nhập trước khi bắt đầu làm bài thi thử
+        if (! auth()->check()) {
+            return redirect()->route('login')
+                ->with('error', 'Vui lòng đăng nhập để bắt đầu làm bài thi thử.');
+        }
+
         // Trừ 1 lượt thi nếu user có tài khoản
         $userId = auth()->id();
-        if ($userId) {
-            $user = User::query()->find($userId);
-            if ($user && isset($user->energy) && $user->energy <= 0) {
-                return back()->with('error', 'Bạn đã hết lượt thi khả dụng. Hãy hoàn thành Flashcard từ vựng để nhận thêm lượt.');
-            }
-            if ($user && isset($user->energy)) {
-                $user->decrement('energy', 1);
-            }
-        } else {
-            $userId = User::query()->value('user_id') ?? 1;
+        $user = User::query()->find($userId);
+        if ($user && isset($user->energy) && $user->energy <= 0) {
+            return back()->with('error', 'Bạn đã hết lượt thi khả dụng. Hãy hoàn thành Flashcard từ vựng để nhận thêm lượt.');
+        }
+        if ($user && isset($user->energy)) {
+            $user->decrement('energy', 1);
         }
 
         // Đóng các lượt thi cũ còn đang dở của user với đề này trước khi bắt đầu lượt mới

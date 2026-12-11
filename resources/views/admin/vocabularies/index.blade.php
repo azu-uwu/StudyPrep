@@ -49,12 +49,6 @@
     <div class="vcb-header" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: nowrap;">
         <div class="vcb-title-area">
             <h1 class="vcb-title">Quản lý Từ vựng & Flashcards</h1>
-            <div class="vcb-count-badge">
-                <span>•</span>
-                <span>{{ number_format($totalVocabCount) }} TỪ HỆ THỐNG</span>
-                <span>•</span>
-                <span>{{ $totalTopicCount }} BỘ THẺ FLASHCARDS</span>
-            </div>
         </div>
 
         <div class="vcb-header-actions" style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
@@ -76,7 +70,7 @@
                         <span>+ Tạo bộ thẻ mới</span>
                     </button>
                     <button type="button" class="vcb-dropdown-item" onclick="toggleSidePreviewDrawer()">
-                        <span>Flashcard Panel</span>
+                        <span>Xem trước Flashcard</span>
                     </button>
                 </div>
             </div>
@@ -225,7 +219,7 @@
             </div>
 
             <div class="vcb-filter-col">
-                <label class="vcb-filter-label">MỤC TIÊU / LEVEL</label>
+                <label class="vcb-filter-label">MỤC TIÊU ĐIỂM</label>
                 <select name="level" class="vcb-filter-select" onchange="document.getElementById('vcbFilterForm').submit()">
                     <option value="all" {{ $levelFilter === 'all' ? 'selected' : '' }}>Tất cả mục tiêu điểm</option>
                     <option value="450+" {{ $levelFilter === '450+' ? 'selected' : '' }}>Target 450+ (Căn bản)</option>
@@ -272,7 +266,7 @@
                             Chọn tất cả ({{ $vocabularies->count() }} trên trang này)
                         </label>
                         <span>•</span>
-                        <span id="vcbSelectedCountBadge" style="color: #64748b;">Đã chọn 0 mục</span>
+                        <span id="vcbSelectedCountBadge" style="color: #64748b;">Đã chọn 0 từ</span>
                     </div>
 
                     <div class="vcb-bulk-actions">
@@ -280,21 +274,21 @@
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                             <span>Xem Flashcard</span>
                         </button>
-                        <button type="button" class="btn-admin-action" onclick="submitBulkTts()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f9ff; color: #0369a1; border: 1.5px solid #7dd3fc; cursor: pointer;" title="Sinh giọng đọc TTS (.mp3) cho các từ chưa có audio">
+                        <button type="button" class="btn-admin-action vcb-requires-selection" onclick="submitBulkTts()" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f9ff; color: #0369a1; border: 1.5px solid #7dd3fc; cursor: pointer;" title="Tạo tệp âm thanh (.mp3) cho các từ chưa có audio">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                             </svg>
-                            <span>Sinh Audio TTS</span>
+                            <span>Tạo âm thanh</span>
                         </button>
-                        <button type="button" class="vcb-btn-bulk-assign" onclick="openBulkAssignModal()">
+                        <button type="button" class="vcb-btn-bulk-assign vcb-requires-selection" onclick="openBulkAssignModal()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                             </svg>
                             <span>Gán vào bộ thẻ</span>
                         </button>
-                        <button type="button" class="vcb-btn-bulk-delete" onclick="submitBulkDelete()">
+                        <button type="button" class="vcb-btn-bulk-delete vcb-requires-selection" onclick="submitBulkDelete()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -353,7 +347,8 @@
                                             'example_en' => $item->example_en ?? '',
                                             'audio_url' => $item->audio_url ? asset(ltrim($item->audio_url, '/')) : '',
                                             'example_vi' => $item->example_vi ?? '',
-                                            'image_url' => $item->image_url,
+                                            'image_url' => $item->resolved_image_url,
+                                            'raw_image_url' => $item->image_url,
                                             'learners_count' => $item->learners_count ?? 0,
                                             'mastered_count' => $item->mastered_count ?? 0,
                                         ];
@@ -396,8 +391,12 @@
 
                                         {{-- ẢNH --}}
                                         <td class="vcb-img-col">
-                                            @if ($item->image_url)
-                                                <img src="{{ $item->image_url }}" alt="{{ $item->word }}" class="vcb-img-thumb">
+                                            @if ($item->resolved_image_url)
+                                                <img src="{{ $item->resolved_image_url }}"
+                                                     alt="{{ $item->word }}"
+                                                     class="vcb-img-thumb"
+                                                     onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='inline-flex';">
+                                                <span style="display: none; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 8px; background: #f1f5f9; color: #94a3b8; font-size: 11px;" title="Không tải được ảnh">Ảnh lỗi</span>
                                             @else
                                                 <span>—</span>
                                             @endif
@@ -503,7 +502,7 @@
                         </div>
 
                         <div class="vcb-footer-mid">
-                            <span>Dòng/trang:</span>
+                            <span>Số dòng:</span>
                             <select name="per_page" class="vcb-perpage-select" onchange="document.getElementById('vcbFilterForm').per_page = this.value; document.getElementById('vcbFilterForm').submit();">
                                 <option value="25" {{ $perPage == 25 ? 'selected' : '' }}>25</option>
                                 <option value="50" {{ $perPage == 50 ? 'selected' : '' }}>50</option>
@@ -656,7 +655,7 @@
                 <div class="vcb-card-flipper" id="cardFlipper">
                     {{-- Mặt trước --}}
                     <div class="vcb-card-face vcb-card-front">
-                        <img id="simCardImg" @if ($previewVocab?->image_url) src="{{ $previewVocab->image_url }}" @else hidden @endif alt="{{ $previewVocab?->word ?? '' }}" class="vcb-card-banner-img">
+                        <img id="simCardImg" @if ($previewVocab?->resolved_image_url) src="{{ $previewVocab->resolved_image_url }}" @else hidden @endif alt="{{ $previewVocab?->word ?? '' }}" class="vcb-card-banner-img" onerror="this.hidden=true; this.removeAttribute('src');">
                         <div class="vcb-sim-word-row">
                             <span class="vcb-sim-word" id="simWord">{{ $previewVocab?->word ?? 'Chưa có từ' }}</span>
                             <button type="button" class="vcb-audio-btn" onclick="event.stopPropagation(); playAudio(document.getElementById('simWord').innerText)" title="Nghe phát âm chuẩn">
@@ -924,12 +923,12 @@
                 <div class="vcb-form-row-2">
                     <div class="vcb-form-group">
                         <label class="vcb-form-label">Từ vựng (Word) <span style="color: #ef4444;">*</span></label>
-                        <input type="text" id="new_vocab_word" name="word" class="vcb-form-control @error('word') is-invalid @enderror" required placeholder="Ví dụ: extraordinary" value="{{ old('word') }}" oninput="clearFieldError(this)">
+                        <input type="text" id="new_vocab_word" name="word" maxlength="150" class="vcb-form-control @error('word') is-invalid @enderror" required placeholder="Ví dụ: extraordinary" value="{{ old('word') }}" oninput="clearFieldError(this)">
                         <span class="field-error-text text-danger" id="error-new-vocab-word" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('word') ? 'block' : 'none' }};">{{ $errors->first('word') }}</span>
                     </div>
                     <div class="vcb-form-group">
                         <label class="vcb-form-label">Phiên âm IPA</label>
-                        <input type="text" id="new_vocab_pronunciation" name="pronunciation" class="vcb-form-control" placeholder="Ví dụ: /ɪkˈstrɔːr.dən.er.i/" value="{{ old('pronunciation') }}" oninput="clearFieldError(this)">
+                        <input type="text" id="new_vocab_pronunciation" name="pronunciation" maxlength="150" class="vcb-form-control" placeholder="Ví dụ: /ɪkˈstrɔːr.dən.er.i/" value="{{ old('pronunciation') }}" oninput="clearFieldError(this)">
                     </div>
                 </div>
 
@@ -956,18 +955,18 @@
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">Nghĩa tiếng Việt <span style="color: #ef4444;">*</span></label>
-                    <input type="text" id="new_vocab_meaning_vi" name="meaning_vi" class="vcb-form-control @error('meaning_vi') is-invalid @enderror" required placeholder="Ví dụ: Đặc biệt, phi thường" value="{{ old('meaning_vi') }}" oninput="clearFieldError(this)">
+                    <input type="text" id="new_vocab_meaning_vi" name="meaning_vi" maxlength="1000" class="vcb-form-control @error('meaning_vi') is-invalid @enderror" required placeholder="Ví dụ: Đặc biệt, phi thường" value="{{ old('meaning_vi') }}" oninput="clearFieldError(this)">
                     <span class="field-error-text text-danger" id="error-new-vocab-meaning_vi" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('meaning_vi') ? 'block' : 'none' }};">{{ $errors->first('meaning_vi') }}</span>
                 </div>
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">Định nghĩa tiếng Anh (English Definition)</label>
-                    <input type="text" name="definition_en" class="vcb-form-control" placeholder="Ví dụ: To a very unusual or remarkable degree" value="{{ old('definition_en') }}">
+                    <input type="text" name="definition_en" maxlength="1000" class="vcb-form-control" placeholder="Ví dụ: To a very unusual or remarkable degree" value="{{ old('definition_en') }}">
                 </div>
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">URL hình ảnh</label>
-                    <input type="url" name="image_url" id="new_vocab_image_url" class="vcb-form-control @error('image_url') is-invalid @enderror" placeholder="https://example.com/image.jpg" value="{{ old('image_url') }}" oninput="clearFieldError(this)">
+                    <input type="text" name="image_url" id="new_vocab_image_url" maxlength="500" class="vcb-form-control @error('image_url') is-invalid @enderror" placeholder="https://example.com/image.jpg" value="{{ old('image_url') }}" oninput="clearFieldError(this)">
                     <span class="field-error-text text-danger" id="error-new-vocab-image_url" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('image_url') ? 'block' : 'none' }};">{{ $errors->first('image_url') }}</span>
                 </div>
 
@@ -1001,7 +1000,7 @@
             <div class="vcb-modal-body">
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">Tên bộ thẻ Flashcard <span style="color: #ef4444;">*</span></label>
-                    <input type="text" name="name" id="new_topic_name" class="vcb-form-control @error('name') is-invalid @enderror" required placeholder="Ví dụ: Marketing & Promotion 2026" value="{{ old('name') }}" oninput="clearFieldError(this)">
+                    <input type="text" name="name" id="new_topic_name" maxlength="100" class="vcb-form-control @error('name') is-invalid @enderror" required placeholder="Ví dụ: Marketing & Promotion 2026" value="{{ old('name') }}" oninput="clearFieldError(this)">
                     <span class="field-error-text text-danger" id="error-new-topic-name" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('name') ? 'block' : 'none' }};">{{ $errors->first('name') }}</span>
                 </div>
                 <div class="vcb-form-group">
@@ -1097,12 +1096,12 @@
                 <div class="vcb-form-row-2">
                     <div class="vcb-form-group">
                         <label class="vcb-form-label">Từ vựng (Word) <span style="color: #ef4444;">*</span></label>
-                        <input type="text" id="edit_vocab_word" name="word" class="vcb-form-control" required placeholder="Ví dụ: extraordinary" oninput="clearFieldError(this)">
+                        <input type="text" id="edit_vocab_word" name="word" maxlength="150" class="vcb-form-control" required placeholder="Ví dụ: extraordinary" oninput="clearFieldError(this)">
                         <span class="field-error-text text-danger" id="error-edit-vocab-word" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: none;"></span>
                     </div>
                     <div class="vcb-form-group">
                         <label class="vcb-form-label">Phiên âm IPA</label>
-                        <input type="text" id="edit_vocab_ipa" name="pronunciation" class="vcb-form-control" placeholder="Ví dụ: /ɪkˈstrɔːr.dən.er.i/">
+                        <input type="text" id="edit_vocab_ipa" name="pronunciation" maxlength="150" class="vcb-form-control" placeholder="Ví dụ: /ɪkˈstrɔːr.dən.er.i/">
                     </div>
                 </div>
 
@@ -1129,18 +1128,18 @@
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">Nghĩa tiếng Việt <span style="color: #ef4444;">*</span></label>
-                    <input type="text" id="edit_vocab_meaning_vi" name="meaning_vi" class="vcb-form-control" required placeholder="Ví dụ: Đặc biệt, phi thường" oninput="clearFieldError(this)">
+                    <input type="text" id="edit_vocab_meaning_vi" name="meaning_vi" maxlength="1000" class="vcb-form-control" required placeholder="Ví dụ: Đặc biệt, phi thường" oninput="clearFieldError(this)">
                     <span class="field-error-text text-danger" id="error-edit-vocab-meaning_vi" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: none;"></span>
                 </div>
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">Định nghĩa tiếng Anh (English Definition)</label>
-                    <input type="text" id="edit_vocab_def_en" name="definition_en" class="vcb-form-control" placeholder="Ví dụ: To a very unusual or remarkable degree">
+                    <input type="text" id="edit_vocab_def_en" name="definition_en" maxlength="1000" class="vcb-form-control" placeholder="Ví dụ: To a very unusual or remarkable degree">
                 </div>
 
                 <div class="vcb-form-group">
                     <label class="vcb-form-label">URL hình ảnh</label>
-                    <input type="url" id="edit_vocab_image_url" name="image_url" class="vcb-form-control" placeholder="https://example.com/image.jpg" oninput="clearFieldError(this)">
+                    <input type="text" id="edit_vocab_image_url" name="image_url" maxlength="500" class="vcb-form-control" placeholder="https://example.com/image.jpg" oninput="clearFieldError(this)">
                     <span class="field-error-text text-danger" id="error-edit-vocab-image_url" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: none;"></span>
                 </div>
 
@@ -1197,16 +1196,25 @@
                                 </svg>
                             </button>
                             {{-- Nút xóa topic --}}
-                            <form method="POST" action="{{ route('admin.vocabularies.topics.destroy', $tp->topic_id) }}" style="margin: 0;" onsubmit="return confirm('Bạn có chắc chắn muốn xóa bộ thẻ &quot;{{ addslashes($tp->name) }}&quot;?')">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" class="vcb-action-btn" style="color: #ef4444;" title="Xóa bộ thẻ này">
+                            @if (($tp->vocabularies_count ?? 0) > 0)
+                                <button type="button" class="vcb-action-btn" disabled style="color: #cbd5e1; cursor: not-allowed;" title="Không thể xóa vì đang có {{ $tp->vocabularies_count }} từ vựng liên kết. Vui lòng xóa hoặc chuyển các từ vựng trước.">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                         <polyline points="3 6 5 6 21 6"></polyline>
                                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                                     </svg>
                                 </button>
-                            </form>
+                            @else
+                                <form method="POST" action="{{ route('admin.vocabularies.topics.destroy', $tp->topic_id) }}" style="margin: 0;" onsubmit="return confirm('Bạn có chắc chắn muốn xóa bộ thẻ &quot;{{ addslashes($tp->name) }}&quot;?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="vcb-action-btn" style="color: #ef4444;" title="Xóa bộ thẻ này">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                        </svg>
+                                    </button>
+                                </form>
+                            @endif
                         </div>
                     </div>
                 @endforeach
@@ -1417,6 +1425,10 @@
 
         var modalImg = document.getElementById('modalSimCardImg');
         if (modalImg) {
+            modalImg.onerror = function () {
+                this.hidden = true;
+                this.removeAttribute('src');
+            };
             if (item.image_url) {
                 modalImg.src = item.image_url;
                 modalImg.hidden = false;
@@ -1557,6 +1569,10 @@
 
         var image = document.getElementById('simCardImg');
         if (image) {
+            image.onerror = function () {
+                this.hidden = true;
+                this.removeAttribute('src');
+            };
             if (item.image_url) {
                 image.src = item.image_url;
                 image.hidden = false;
@@ -1607,7 +1623,7 @@
         document.getElementById('edit_vocab_def_en').value = item.definition_en || '';
         document.getElementById('edit_vocab_example_en').value = item.example_en || '';
         document.getElementById('edit_vocab_example_vi').value = item.example_vi || '';
-        document.getElementById('edit_vocab_image_url').value = item.image_url || '';
+        document.getElementById('edit_vocab_image_url').value = item.raw_image_url || item.image_url || '';
 
         var posSelect = document.getElementById('edit_vocab_pos');
         if (posSelect && item.pos) {
@@ -1734,9 +1750,15 @@
         var badge = document.getElementById('vcbSelectedCountBadge');
         if (badge) {
             badge.innerText = IS_ALL_MATCHING_SELECTED
-                ? 'Đã chọn ' + effectiveCount + ' mục (toàn bộ kết quả lọc)'
-                : 'Đã chọn ' + checkedCount + ' mục';
+                ? 'Đã chọn ' + effectiveCount + ' từ (toàn bộ kết quả lọc)'
+                : 'Đã chọn ' + checkedCount + ' từ';
         }
+
+        document.querySelectorAll('.vcb-requires-selection').forEach(function(btn) {
+            btn.disabled = effectiveCount === 0;
+            btn.style.opacity = effectiveCount === 0 ? '0.55' : '1';
+            btn.style.cursor = effectiveCount === 0 ? 'not-allowed' : 'pointer';
+        });
 
         var banner = document.getElementById('vcbSelectAllBanner');
         var bannerText = document.getElementById('vcbSelectAllBannerText');
@@ -1951,6 +1973,10 @@
                 m.classList.remove('open');
             });
         }
+    });
+
+    document.addEventListener('DOMContentLoaded', function() {
+        updateSelectedCount();
     });
 
     // Auto reopen modal on server validation errors

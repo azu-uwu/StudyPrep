@@ -252,9 +252,21 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                                 $currentGroupStimulus = implode("\n", $currentGroupStimulusLines);
                             }
 
-                            $contentBuffers[$qNum] = $stem !== '' ? [$stem] : [];
-                            $questions[$qNum] = [
+                            $targetKey = $qNum;
+                            if (
+                                isset($questions[$targetKey])
+                                && count($questions[$targetKey]['options'] ?? []) >= 4
+                                && trim((string) ($questions[$targetKey]['content'] ?? '')) !== ''
+                                && $stem !== ''
+                                && mb_strtolower(trim((string) $questions[$targetKey]['content'])) !== mb_strtolower($stem)
+                            ) {
+                                $targetKey = 'dup_'.$qNum.'_'.count($questions);
+                            }
+
+                            $contentBuffers[$targetKey] = $stem !== '' ? [$stem] : [];
+                            $questions[$targetKey] = [
                                 'question_number' => $qNum,
+                                'source_seq' => $qNum,
                                 'part_code' => $partCode,
                                 'group_key' => $currentGroupKey,
                                 'group_title' => $currentGroupTitle,
@@ -269,10 +281,10 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
                             if ($currentGroupKey !== null) {
                                 $questionsInCurrentGroup++;
                             }
-                            $activeQuestionNumber = $qNum;
+                            $activeQuestionNumber = $targetKey;
 
                             if ($inlineOptsTail !== null && $inlineOptsTail !== '') {
-                                $this->parseOptionsFromLine($inlineOptsTail, $questions[$qNum], $activeOptionLetter);
+                                $this->parseOptionsFromLine($inlineOptsTail, $questions[$targetKey], $activeOptionLetter);
                             }
 
                             continue;
@@ -371,7 +383,9 @@ class PdfReadingQuestionParser implements ToeicPdfSectionParserInterface
             }
         }
 
-        ksort($questions);
+        if (count(array_filter(array_keys($questions), 'is_string')) === 0) {
+            ksort($questions);
+        }
 
         return array_values($questions);
     }

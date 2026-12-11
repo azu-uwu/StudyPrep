@@ -42,7 +42,6 @@
         <div>
             <div class="qimport-title-row">
                 <h1 class="qimport-page-title">Nhập từ vựng hàng loạt</h1>
-                <span class="qimport-badge-code">#VOC-IMPORT-2025-06</span>
             </div>
             <div class="qimport-subtext">
                 Tải lên tệp Excel (.xlsx), CSV hoặc văn bản (.txt) &rarr; Hệ thống tự động bóc tách từ vựng, phiên âm IPA, nghĩa và ví dụ để bạn Xem trước, Chỉnh sửa hoặc Xóa ngay bên dưới.
@@ -100,9 +99,6 @@
                 <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; font-size: 12.5px; color: #475569; line-height: 1.6;">
                     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
                         <strong style="color: #0f172a;">Quy chuẩn 8 cột dữ liệu từ vựng TOEIC ETS:</strong>
-                        <a href="{{ route('admin.vocabularies.sample-csv') }}" style="font-size: 11.5px; font-weight: 700; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; padding: 3px 9px; border-radius: 999px; text-decoration: none;">
-                            Tải file CSV mẫu chuẩn
-                        </a>
                     </div>
 
                     <div style="background: #f8fafc; border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55;">

@@ -106,13 +106,14 @@
                                     id="inputWord"
                                     name="word"
                                     class="vc-input @error('word') is-invalid @enderror"
-                                    value="{{ old('word', 'substantially') }}"
+                                    value="{{ old('word') }}"
+                                    maxlength="150"
                                     required
                                     placeholder="Ví dụ: substantially"
                                     autocomplete="off"
                                     oninput="updateCharCount(this); syncLivePreview(); clearFieldError(this);"
                                 >
-                                <span class="vc-input-counter" id="wordCharCounter">13 ký tự</span>
+                                <span class="vc-input-counter" id="wordCharCounter">{{ mb_strlen((string) old('word', '')) }} / 150 ký tự</span>
                             </div>
                             <span class="field-error-text text-danger" id="error-inputWord" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('word') ? 'block' : 'none' }};">{{ $errors->first('word') }}</span>
                         </div>
@@ -121,7 +122,7 @@
                             <label class="vc-label" for="selectPos">
                                 <span>Từ loại chính (Part of Speech) <span style="color: #ef4444;">*</span></span>
                             </label>
-                            <select id="selectPos" name="part_of_speech" class="vc-select" onchange="syncLivePreview()">
+                            <select id="selectPos" name="part_of_speech" class="vc-select" required onchange="syncLivePreview()">
                                 <option value="Adverb (Phó từ / Trạng từ)" selected>Adverb (Phó từ / Trạng từ)</option>
                                 <option value="Noun (Danh từ)">Noun (Danh từ)</option>
                                 <option value="Verb (Động từ)">Verb (Động từ)</option>
@@ -145,8 +146,9 @@
                                 type="text"
                                 id="inputIpa"
                                 name="pronunciation"
-                                class="vc-input"
-                                value="{{ old('pronunciation', '/səbˈstæn.ʃəl.i/') }}"
+                                class="vc-input @error('pronunciation') is-invalid @enderror"
+                                value="{{ old('pronunciation') }}"
+                                maxlength="150"
                                 placeholder="Ví dụ: /səbˈstæn.ʃəl.i/"
                                 oninput="syncLivePreview()"
                             >
@@ -163,12 +165,13 @@
                     <div class="vc-form-group">
                         <label class="vc-label" for="inputImageUrl">URL hình ảnh (tùy chọn)</label>
                         <input
-                            type="url"
+                            type="text"
                             id="inputImageUrl"
                             name="image_url"
-                            class="vc-input"
+                            class="vc-input @error('image_url') is-invalid @enderror"
                             value="{{ old('image_url') }}"
-                            placeholder="https://example.com/image.jpg"
+                            maxlength="500"
+                            placeholder="https://example.com/image.jpg hoặc storage/vocabularies/..."
                         >
                     </div>
 
@@ -178,7 +181,7 @@
                             <span>Gán vào Bộ thẻ Flashcard <span style="color: #ef4444;">*</span></span>
                         </label>
                         <div class="vc-input-wrap">
-                            <select id="selectTopic" name="topic_id" class="vc-select">
+                            <select id="selectTopic" name="topic_id" class="vc-select" required>
                                 @foreach ($topics as $t)
                                     <option value="{{ $t->topic_id }}" {{ str_contains($t->name, 'Finance') || str_contains($t->name, 'ETS') ? 'selected' : '' }}>
                                         {{ $t->name }} {{ $t->description ? ' (' . \Illuminate\Support\Str::limit($t->description, 28) . ')' : '' }}
@@ -201,28 +204,23 @@
                                 <p>Định nghĩa song ngữ và trích dẫn chuẩn đề ETS Part 5 / Part 7</p>
                             </div>
                         </div>
-                        <span class="vc-badge-ai">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
-                            </svg>
-                            <span>Tự động sinh bằng AI + Sẵn sàng</span>
-                        </span>
                     </div>
 
                     {{-- Row 1: English & Vietnamese definitions --}}
                     <div class="vc-row-2 vc-form-group">
                         <div>
                             <label class="vc-label" for="inputDefEn">
-                                <span>Định nghĩa Tiếng Anh (English Definition) <span style="color: #ef4444;">*</span></span>
+                                <span>Định nghĩa Tiếng Anh (English Definition)</span>
                             </label>
                             <textarea
                                 id="inputDefEn"
                                 name="definition_en"
                                 rows="3"
+                                maxlength="1000"
                                 class="vc-textarea"
                                 oninput="syncLivePreview()"
                                 placeholder="To a great or significant degree; considerably."
-                            >{{ old('definition_en', 'To a great or significant degree; considerably.') }}</textarea>
+                            >{{ old('definition_en') }}</textarea>
                         </div>
 
                         <div>
@@ -233,11 +231,12 @@
                                 id="inputMeaningVi"
                                 name="meaning_vi"
                                 rows="3"
+                                maxlength="1000"
                                 class="vc-textarea @error('meaning_vi') is-invalid @enderror"
                                 required
                                 oninput="syncLivePreview(); clearFieldError(this);"
                                 placeholder="Đáng kể, về căn bản, rất nhiều (biểu thị mức độ lớn)."
-                            >{{ old('meaning_vi', 'Đáng kể, về căn bản, rất nhiều (biểu thị mức độ lớn).') }}</textarea>
+                            >{{ old('meaning_vi') }}</textarea>
                             <span class="field-error-text text-danger" id="error-inputMeaningVi" style="color: #dc2626; font-size: 12px; margin-top: 4px; display: {{ $errors->has('meaning_vi') ? 'block' : 'none' }};">{{ $errors->first('meaning_vi') }}</span>
                         </div>
                     </div>
@@ -476,102 +475,6 @@
                         </div>
                     </div>
                 </div>
-
-                {{-- Widget 2: AI Kiểm định chất lượng từ --}}
-                <div class="vc-widget">
-                    <div class="vc-widget-head">
-                        <div class="vc-widget-title-row">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                                <polyline points="9 12 11 14 15 10"></polyline>
-                            </svg>
-                            <span class="vc-widget-title">AI Kiểm định chất lượng từ</span>
-                        </div>
-                        <span class="vc-badge-ai" style="background: #ccfbf1; color: #0f766e;">Đạt chuẩn 98/100</span>
-                    </div>
-
-                    <div class="vc-ai-score-box">
-                        <div class="vc-score-circle">
-                            <span>98</span>
-                        </div>
-                        <div class="vc-score-details">
-                            <h4>Độ hoàn thiện Flashcard xuất sắc</h4>
-                            <p>Đáp ứng đầy đủ ngữ âm, audio 192kbps, ví dụ chuẩn ngữ cảnh ETS và họ từ phái sinh.</p>
-                        </div>
-                    </div>
-
-                    <div class="vc-check-list">
-                        <div class="vc-check-item">
-                            <span>Kiểm tra chuẩn IPA & Audio:</span>
-                            <span class="vc-check-val-blue">100% Khớp</span>
-                        </div>
-                        <div>
-                            <div class="vc-check-item">
-                                <span>Tần suất xuất hiện đề thi TOEIC:</span>
-                                <span class="vc-check-val-blue">95% (Rất cao – Part 5/7)</span>
-                            </div>
-                            <div class="vc-progress-bg">
-                                <div class="vc-progress-fill"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="vc-ai-suggestion-box">
-                        <div style="font-weight: 700; margin-bottom: 3px; display: flex; align-items: center; gap: 4px;">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-                            </svg>
-                            <span>Gợi ý tối ưu từ AI:</span>
-                        </div>
-                        <div>
-                            Nên bổ sung Collocation hay gặp: <strong>"substantially lower/higher"</strong> và <strong>"differ substantially"</strong> để tối ưu hoá điểm cho học viên Part 5.
-                        </div>
-                    </div>
-                </div>
-
-                {{-- Widget 3: Cấu hình Spaced Repetition --}}
-                <div class="vc-widget">
-                    <div class="vc-widget-head">
-                        <div class="vc-widget-title-row">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="10"></circle>
-                                <polyline points="12 6 12 12 16 14"></polyline>
-                            </svg>
-                            <span class="vc-widget-title">Cấu hình Spaced Repetition</span>
-                        </div>
-                        <span class="vc-widget-badge-subtle">SM-2 Algorithm</span>
-                    </div>
-
-                    <div class="vc-sm2-grid">
-                        <div class="vc-sm2-card">
-                            <div class="vc-sm2-card-label">Độ khó khởi tạo (Ease)</div>
-                            <div class="vc-sm2-card-val">2.5</div>
-                        </div>
-                        <div class="vc-sm2-card">
-                            <div class="vc-sm2-card-label">Khoảng cách lặp (Interval)</div>
-                            <div class="vc-sm2-card-val">1d → 6d → 15d</div>
-                        </div>
-                    </div>
-                </div>
-
-                {{-- Widget 4: Metadata box --}}
-                <div class="vc-meta-box">
-                    <div class="vc-meta-row">
-                        <div>
-                            <span class="vc-status-dot"></span>
-                            <span>Đang đồng bộ nháp</span>
-                        </div>
-                        <span style="font-weight: 600;">14:32:05 hôm nay</span>
-                    </div>
-                    <div class="vc-meta-row">
-                        <span>Người biên soạn:</span>
-                        <span style="font-weight: 600; color: #1e293b;">ThS. Hoàng Minh Tuấn (TOEIC Academic)</span>
-                    </div>
-                    <div class="vc-meta-row">
-                        <span>Trạng thái kiểm duyệt:</span>
-                        <span style="color: #4338ca; font-weight: 600;">Đã qua thẩm định tự động</span>
-                    </div>
-                </div>
             </div>
         </div>
     </form>
@@ -582,7 +485,7 @@
     // Live Character Counter
     function updateCharCount(input) {
         var count = input.value.length;
-        document.getElementById('wordCharCounter').innerText = count + ' ký tự';
+        document.getElementById('wordCharCounter').innerText = count + ' / 150 ký tự';
     }
 
     // Play word pronunciation

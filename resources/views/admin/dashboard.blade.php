@@ -1,11 +1,11 @@
 @extends('layouts.admin', ['active' => 'dashboard'])
 
-@section('title', 'Tổng quan Dashboard')
+@section('title', 'Tổng quan')
 
 @section('top_breadcrumb')
     <span>Hệ thống</span>
     <span class="crumb-arrow">&gt;</span>
-    <span class="crumb-active">Tổng quan Dashboard</span>
+    <span class="crumb-active">Tổng quan</span>
 @endsection
 
 @section('content')
@@ -17,7 +17,7 @@
     {{-- 1. Thẻ chào mừng (Welcome Banner) --}}
     <section class="admin-welcome-card">
         <h1 class="admin-welcome-title">
-            {{ $greeting['title'] }}, {{ $adminName }}! <span role="img" aria-label="Vẫy tay">👋</span>
+            {{ $greeting['title'] }}, {{ $adminName }}
         </h1>
         <p class="admin-welcome-subtitle">
             {{ $greeting['subtitle'] }}
@@ -66,11 +66,11 @@
     <section class="admin-chart-card">
         <div class="admin-chart-header">
             <div>
-                <h2 class="admin-chart-title">Xu hướng luyện thi & Lượt nộp bài</h2>
+                <h2 class="admin-chart-title">Lượt nộp bài trong tuần</h2>
                 <p class="admin-chart-subtitle">Số lượt nộp bài theo cụm kỹ năng trong tuần này</p>
             </div>
             <div class="admin-chart-meta">
-                <span class="admin-update-pill">Cập nhật {{ now()->format('H:i') }}</span>
+                <span class="admin-update-pill">Cập nhật {{ now()->format('H:i:s d/m/Y') }}</span>
                 <div class="admin-chart-legends">
                     <div class="legend-item">
                         <span class="legend-dot dot-purple"></span>
@@ -84,20 +84,20 @@
             </div>
         </div>
 
-        <div class="admin-chart-canvas-container">
+        <div class="admin-chart-canvas-container" style="height: 210px;">
             @if (collect($weeklyChart['listeningReading'])->sum() === 0 && collect($weeklyChart['writingSpeaking'])->sum() === 0)
                 <span class="sr-only">Chưa có lượt thi thử trong tuần này.</span>
             @endif
-            <canvas id="admin-trend-chart" aria-label="Biểu đồ xu hướng luyện thi"></canvas>
+            <canvas id="admin-trend-chart" aria-label="Biểu đồ lượt nộp bài trong tuần"></canvas>
         </div>
     </section>
 
-    {{-- 4. Hàng đợi kiểm duyệt & Chấm bài --}}
+    {{-- 4. Phản ánh câu hỏi & Lượt thi gần đây --}}
     <section class="admin-queue-card">
         <div class="admin-queue-header">
             <div>
-                <h2 class="admin-queue-title">Hàng đợi kiểm duyệt & Chấm bài</h2>
-                <p class="admin-queue-subtitle">Nhiệm vụ đào tạo, phúc khảo chấm điểm AI và phản hồi câu hỏi bài thi</p>
+                <h2 class="admin-queue-title">Phản ánh câu hỏi & Lượt thi gần đây</h2>
+                <p class="admin-queue-subtitle">Phản ánh câu hỏi cần kiểm tra và danh sách lượt thi thử mới nhất</p>
             </div>
             <a href="#xem-tat-ca" class="admin-queue-link">
                 Xem tất cả ({{ $feedbackStats['pending'] }})
@@ -176,6 +176,7 @@
             var labels = {{ \Illuminate\Support\Js::from($weeklyChart['labels']) }};
             var lrData = {{ \Illuminate\Support\Js::from($weeklyChart['listeningReading']) }};
             var wsData = {{ \Illuminate\Support\Js::from($weeklyChart['writingSpeaking']) }};
+            var todayIndex = {{ (int) ($weeklyChart['todayIndex'] ?? 0) }};
 
             new Chart(ctx, {
                 type: 'line',
@@ -235,21 +236,29 @@
                             border: { color: '#eef2f6' },
                             ticks: {
                                 color: function (context) {
-                                    return context.index === 6 ? '#3b35dc' : '#64748b';
+                                    return context.index === todayIndex ? '#3b35dc' : '#64748b';
                                 },
                                 font: function (context) {
                                     return {
                                         size: 12,
-                                        weight: context.index === 6 ? 'bold' : 'normal',
+                                        weight: context.index === todayIndex ? 'bold' : 'normal',
                                         family: "'Instrument Sans', sans-serif"
                                     };
                                 }
                             }
                         },
                         y: {
-                            display: false,
+                            display: true,
                             beginAtZero: true,
-                            max: 105
+                            suggestedMax: 5,
+                            grid: { color: '#f1f5f9' },
+                            border: { display: false },
+                            ticks: {
+                                precision: 0,
+                                stepSize: 1,
+                                color: '#94a3b8',
+                                font: { size: 11 }
+                            }
                         }
                     }
                 }

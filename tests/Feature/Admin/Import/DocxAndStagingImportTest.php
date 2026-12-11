@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\DocxToStandardXmlService;
 use App\Services\PdfImport\OptionalGeminiPatchService;
 use App\Services\PdfImport\Parsers\PdfAnswerScriptParser;
+use App\Services\PdfImport\Parsers\PdfReadingQuestionParser;
 use App\Services\TestFormService;
 use App\Services\TextToSpeechService;
 use App\Services\WordQuestionImportService;
@@ -606,7 +607,7 @@ class DocxAndStagingImportTest extends TestCase
         $reviewPage = $this->actingAs($admin)->get($reviewUrl);
         $reviewPage->assertOk();
         $reviewPage->assertViewIs('admin.questions.bulk-import-review');
-        $reviewPage->assertSee('Duyệt &amp; Lưu vào Ngân hàng đề', false);
+        $reviewPage->assertSee('Lưu câu hỏi', false);
 
         $xmlResp = $this->actingAs($admin)->get(route('admin.questions.import.xml', ['batchId' => $batchId]));
         $xmlResp->assertOk();
@@ -1224,6 +1225,13 @@ TXT;
             });
         }
 
+        if (! Schema::hasColumn('test_form', 'is_published')) {
+            Schema::table('test_form', function (Blueprint $table): void {
+                $table->boolean('is_published')->default(false);
+                $table->timestamp('published_at')->nullable();
+            });
+        }
+
         $admin = User::factory()->admin()->create();
 
         $rcSkill = Skill::firstOrCreate(['code' => 'RC'], ['skill_id' => 2, 'skill_name' => 'Reading']);
@@ -1378,6 +1386,7 @@ TXT;
         $this->assertSame(16, Question::query()->where('section_id', $part6->section_id)->count());
         $this->assertSame(54, Question::query()->where('section_id', $part7->section_id)->count());
         $this->assertSame(100, $testForm->questions()->count());
+        $this->assertFalse((bool) $testForm->fresh()->is_published);
     }
 
     public function test_listening_docx_explanation_zone_does_not_duplicate_questions_and_part1_has_no_default_text(): void
@@ -2569,7 +2578,7 @@ TXT;
 
         $reviewResp = $this->actingAs($admin)->get(route('admin.questions.import.review', ['batchId' => $batchId]));
         $reviewResp->assertOk();
-        $reviewResp->assertSee('PART6 đang thiếu đoạn văn đọc hiểu (stimulus_text)', false);
+        $reviewResp->assertSee('Chưa có đoạn văn.', false);
 
         $commitResp = $this->actingAs($admin)->post(route('admin.questions.import.commit', ['batchId' => $batchId]), [
             'publish_status' => 'ACTIVE',
@@ -2580,5 +2589,129 @@ TXT;
 
         $this->assertSame(4, Question::query()->where('status', Question::STATUS_DRAFT)->count());
         $this->assertSame(0, Question::query()->where('status', Question::STATUS_ACTIVE)->count());
+    }
+
+    public function test_docx_preserves_duplicate_numbers_and_unnumbered_questions_with_suggestions(): void
+    {
+        $wordService = app(WordQuestionImportService::class);
+        $docxService = app(DocxToStandardXmlService::class);
+
+        $lines = [
+            'PART 5',
+            '101. The manager ------- the proposal yesterday.',
+            '(A) sign',
+            '(B) signed',
+            '(C) signing',
+            '(D) signature',
+            'Đáp án: B',
+            '101. All employees ------- attend the safety briefing.',
+            '(A) must',
+            '(B) has',
+            '(C) is',
+            '(D) was',
+            'Đáp án: A',
+            'What should staff bring to the workshop?',
+            '(A) An ID badge (B) A receipt (C) A voucher (D) A brochure',
+            'Đáp án: A',
+        ];
+
+        $parsed = $wordService->parseLines($lines, 'READING');
+        $this->assertCount(3, $parsed);
+        $this->assertNull($parsed[2]['source_seq']);
+
+        $sets = $docxService->buildStandardSets($parsed);
+        $allQs = [];
+        foreach ($sets as $set) {
+            foreach ($set['questions'] ?? [] as $q) {
+                $allQs[] = $q;
+            }
+        }
+
+        $this->assertCount(3, $allQs);
+        $this->assertSame(101, $allQs[0]['source_seq']);
+        $this->assertSame(101, $allQs[1]['source_seq']);
+        $this->assertSame(102, $allQs[1]['suggested_seq']);
+        $this->assertNull($allQs[2]['source_seq']);
+        $this->assertNotSame($allQs[0]['internal_id'], $allQs[1]['internal_id']);
+    }
+
+    public function test_docx_ignores_invoice_and_address_numbers_inside_stimulus_and_renders_editable_seq(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rcSkill = Skill::firstOrCreate(['code' => 'RC'], ['skill_id' => 2, 'skill_name' => 'Reading']);
+        ExamSection::firstOrCreate(['code' => 'PART7'], ['section_id' => 7, 'skill_id' => $rcSkill->skill_id, 'name' => 'Reading Comprehension', 'sequence_no' => 7]);
+        QuestionType::firstOrCreate(['question_type_id' => 1], ['name' => 'MCQ', 'response_mode' => 'SINGLE_CHOICE']);
+
+        $wordService = app(WordQuestionImportService::class);
+        $docxService = app(DocxToStandardXmlService::class);
+
+        $lines = [
+            'PART 7',
+            'Questions 176-177 refer to the following invoice.',
+            '100. Main Street, Suite 200',
+            '15.50 USD',
+            '20. Total Due: $150',
+            '176. Where is the company located?',
+            '(A) On Main Street',
+            '(B) On Oak Road',
+            '(C) In Seattle',
+            '(D) In Boston',
+            'Đáp án: A',
+            '177. What is the total amount due?',
+            '(A) $100',
+            '(B) $150',
+            '(C) $200',
+            '(D) $15',
+            'Đáp án: B',
+        ];
+
+        $parsed = $wordService->parseLines($lines, 'READING');
+        $this->assertCount(2, $parsed);
+        $this->assertStringContainsString('100. Main Street', (string) $parsed[0]['stimulus_text']);
+        $this->assertStringContainsString('20. Total Due', (string) $parsed[0]['stimulus_text']);
+
+        $sets = $docxService->buildStandardSets($parsed);
+        $sets = $docxService->validateSets($sets);
+        $batchId = 'editable_seq_'.uniqid();
+        $docxService->saveStagingPayload($batchId, [
+            'batch_id' => $batchId,
+            'file_name' => 'invoice_test.docx',
+            'import_scope' => 'READING',
+            'publish_status' => 'ACTIVE',
+            'target_test_id' => null,
+            'sets' => $sets,
+            'summary' => $docxService->summarizeSets($sets),
+            'source_text' => '',
+            'created_at' => now()->toIso8601String(),
+        ]);
+
+        $resp = $this->actingAs($admin)->get(route('admin.questions.import.review', ['batchId' => $batchId]));
+        $resp->assertOk();
+        $resp->assertSee('class="srev-input srev-seq-input"', false);
+        $resp->assertSee('type="number"', false);
+    }
+
+    public function test_pdf_reading_parser_preserves_duplicate_question_numbers_without_overwriting(): void
+    {
+        $parser = new PdfReadingQuestionParser;
+        $extracted = [
+            'pages' => [
+                [
+                    'page' => 1,
+                    'blocks' => [
+                        ['text' => 'PART 5', 'y' => 50],
+                        ['text' => '101. The first duplicate question?', 'y' => 100],
+                        ['text' => '(A) one (B) two (C) three (D) four', 'y' => 120],
+                        ['text' => '101. The second duplicate question?', 'y' => 180],
+                        ['text' => '(A) alpha (B) beta (C) gamma (D) delta', 'y' => 200],
+                    ],
+                ],
+            ],
+        ];
+
+        $questions = $parser->parse($extracted);
+        $this->assertCount(2, $questions);
+        $this->assertStringContainsString('first duplicate', $questions[0]['content']);
+        $this->assertStringContainsString('second duplicate', $questions[1]['content']);
     }
 }

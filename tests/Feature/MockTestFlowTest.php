@@ -495,6 +495,15 @@ class MockTestFlowTest extends TestCase
         try {
             $standardTest = $fixture['test_form'];
 
+            $this->actingAs($admin)
+                ->withSession(['admin_authenticated' => true])
+                ->post(route('admin.tests.save', $standardTest->test_form_id), ['action_type' => 'save'])
+                ->assertRedirect(route('admin.tests.show', $standardTest->test_form_id))
+                ->assertSessionHas('success', 'Đã lưu đề thi thành công.');
+
+            $standardTest->refresh();
+            $this->assertFalse((bool) $standardTest->is_published);
+
             // 1. Admin bấm duyệt đề rỗng -> bị chặn kèm thông báo lỗi
             $this->actingAs($admin)
                 ->withSession(['admin_authenticated' => true])

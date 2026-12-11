@@ -42,12 +42,14 @@
         {{-- 2. SYNC NOTICE BANNER --}}
         <div class="qgrp-sync-banner">
             <div class="qgrp-sync-left">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
                 </svg>
-                <span><strong>Chế độ đồng bộ chuẩn ETS 2024:</strong> Đang áp dụng ma trận 5 câu hỏi phân loại cho Passage đôi. Hệ thống tự động kiểm tra số lượng từ vựng, bẫy đáp án và tính phân hóa.</span>
+                <span><strong>Nhóm câu hỏi đọc hiểu:</strong> Cấu trúc 5 câu hỏi cho Passage đôi. Hệ thống kiểm tra độ đầy đủ câu hỏi và phương án trước khi lưu.</span>
             </div>
-            <span class="qgrp-sync-badge">ĐÃ TỰ ĐỘNG LƯU: 15:42:58</span>
+            <span class="qgrp-sync-badge">Sẵn sàng biên tập</span>
         </div>
 
         {{-- 3. MAIN 2-COLUMN GRID --}}
@@ -120,7 +122,7 @@
                                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                             </svg>
-                            <span>Audio đàm thoại & Transcript</span>
+                            <span>Âm thanh & Lời thoại</span>
                         </button>
                         <button type="button" class="qgrp-media-tab-btn">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -257,45 +259,6 @@ Unfortunately, due to an unavoidable commitment at my current firm's regional sy
                             <span style="color: #4f46e5; font-weight: 700;">Time Reading: 100% (Q4)</span>
                         </div>
                     </div>
-                </div>
-
-                {{-- CARD: PHÂN QUYỀN & NHẬT KÝ BIÊN TẬP --}}
-                <div class="qgrp-card" style="padding: 16px;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
-                        <h2 class="qgrp-card-title" style="font-size: 14px; margin: 0;">
-                            <span class="qgrp-dot-accent" style="background: #10b981;"></span>
-                            <span>Phân quyền & Nhật ký biên tập</span>
-                        </h2>
-                        <span style="background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">
-                            Bản thảo nội bộ
-                        </span>
-                    </div>
-
-                    <div class="qgrp-reviewer-item">
-                        <div class="qgrp-avatar-sm">HT</div>
-                        <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 12.5px; font-weight: 700; color: #0f172a;">ThS. Hoàng Minh Tuấn</span>
-                            <span style="font-size: 11px; color: #64748b;">Người biên soạn</span>
-                        </div>
-                    </div>
-
-                    <div class="qgrp-reviewer-item">
-                        <div class="qgrp-avatar-sm teal">ĐT</div>
-                        <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 12.5px; font-weight: 700; color: #0f172a;">Đặng Thu Trang (990 TOEIC)</span>
-                            <span style="font-size: 11px; color: #64748b;">Chuyên gia phản biện</span>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-top: 10px;">
-                        <span>Cập nhật lần cuối:</span>
-                        <strong style="color: #334155;">Hôm nay, 15:42:58</strong>
-                    </div>
-
-                    <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #475569; margin-top: 12px; cursor: pointer;">
-                        <input type="checkbox" name="notify_reviewer" value="1" checked style="accent-color: #4f46e5; margin-top: 2px;">
-                        <span>Gửi email thông báo cho Chuyên viên phản biện ngay sau khi lưu</span>
-                    </label>
                 </div>
             </div>
         </div>

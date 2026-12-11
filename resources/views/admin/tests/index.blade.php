@@ -53,7 +53,7 @@
                 <h1 class="user-page-title">Quản lý đề thi TOEIC</h1>
             </div>
             <p class="user-page-subtitle" style="margin: 4px 0 0 0; color: #64748b; font-size: 13.5px;">
-                Xây dựng, kiểm định chỉ tiêu ETS và quản lý bộ đề thi chuẩn (Listening, Reading, Speaking &amp; Writing)
+                Quản lý danh sách đề thi TOEIC (Listening, Reading, Speaking &amp; Writing).
             </p>
         </div>
 

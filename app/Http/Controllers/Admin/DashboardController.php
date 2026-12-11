@@ -49,8 +49,12 @@ class DashboardController extends Controller
             'week' => (clone $submittedAttempts)->whereBetween('submitted_at', [$weekStart, $weekEnd])->count(),
         ];
 
+        $pendingFeedbackQuery = Feedback::query()
+            ->where('status', 'PENDING')
+            ->whereHas('question');
+
         $feedbackStats = [
-            'pending' => Feedback::query()->where('status', 'PENDING')->count(),
+            'pending' => (clone $pendingFeedbackQuery)->count(),
         ];
 
         $recentAttempts = TestAttempt::query()
@@ -64,12 +68,11 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
-        $pendingFeedback = Feedback::query()
+        $pendingFeedback = $pendingFeedbackQuery
             ->with([
                 'question.section.skill',
                 'user:user_id,full_name,email',
             ])
-            ->where('status', 'PENDING')
             ->orderByDesc('created_at')
             ->orderByDesc('feedback_id')
             ->limit(5)
@@ -90,7 +93,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return array{labels: list<string>, listeningReading: list<int>, writingSpeaking: list<int>}
+     * @return array{labels: list<string>, listeningReading: list<int|null>, writingSpeaking: list<int|null>, todayIndex: int}
      */
     private function weeklySubmissionChart(CarbonInterface $weekStart, CarbonInterface $weekEnd): array
     {
@@ -108,10 +111,21 @@ class DashboardController extends Controller
         $labels = [];
         $listeningReading = [];
         $writingSpeaking = [];
+        $todayIndex = 0;
+        $endOfToday = now()->endOfDay();
 
-        for ($day = $weekStart->copy(); $day->lte($weekEnd); $day->addDay()) {
-            $counts = $dailyScores->get($day->toDateString());
+        for ($day = $weekStart->copy(), $idx = 0; $day->lte($weekEnd); $day->addDay(), $idx++) {
             $labels[] = $this->weekdayLabel($day);
+            if ($day->isToday()) {
+                $todayIndex = $idx;
+            }
+            if ($day->gt($endOfToday)) {
+                $listeningReading[] = null;
+                $writingSpeaking[] = null;
+
+                continue;
+            }
+            $counts = $dailyScores->get($day->toDateString());
             $listeningReading[] = (int) ($counts->listening_reading ?? 0);
             $writingSpeaking[] = (int) ($counts->writing_speaking ?? 0);
         }
@@ -120,6 +134,7 @@ class DashboardController extends Controller
             'labels' => $labels,
             'listeningReading' => $listeningReading,
             'writingSpeaking' => $writingSpeaking,
+            'todayIndex' => $todayIndex,
         ];
     }
 

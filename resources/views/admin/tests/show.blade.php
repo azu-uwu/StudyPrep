@@ -34,10 +34,14 @@
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                 <polyline points="22 4 12 14.01 9 11.01"></polyline>
             </svg>
-            <div>
-                <strong>Thành công!</strong>
-                <div>{{ session('success') }}</div>
-            </div>
+            @if (session('success') === 'Đã lưu đề thi thành công.')
+                <span>{{ session('success') }}</span>
+            @else
+                <div>
+                    <strong>Thành công!</strong>
+                    <div>{{ session('success') }}</div>
+                </div>
+            @endif
         </div>
     @endif
 
@@ -93,16 +97,16 @@
                         class="btn-admin-action"
                         style="{{ ($audioSummary['missing_audio_count'] ?? 0) > 0 ? 'color: #0369a1; border-color: #7dd3fc; background: #f0f9ff; font-weight: 700;' : 'color: #065f46; border-color: #a7f3d0; background: #ecfdf5; font-weight: 700;' }}"
                         onclick="openTestBatchTtsModal()"
-                        title="Sinh tự động file Audio MP3 (TTS) cho các câu Listening Part 1–4 còn thiếu trong đề này">
+                        title="Tạo âm thanh cho các câu Listening còn thiếu trong đề này">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                     </svg>
                     @if (($audioSummary['missing_audio_count'] ?? 0) > 0)
-                        <span>Sinh Audio TTS hàng loạt (Thiếu {{ $audioSummary['missing_audio_count'] }})</span>
+                        <span>Tạo âm thanh (Thiếu {{ $audioSummary['missing_audio_count'] }})</span>
                     @else
-                        <span>✓ Đủ 100% Audio Listening</span>
+                        <span>Đủ âm thanh</span>
                     @endif
                 </button>
             @endif
@@ -159,7 +163,7 @@
                     </button>
                 </form>
             @else
-                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;">
+                <form method="POST" action="{{ route('admin.tests.save', $test['id']) }}" style="display: inline; margin: 0;" onsubmit="return confirm('Bạn có chắc chắn muốn duyệt và xuất bản đề thi này?');">
                     @csrf
                     <input type="hidden" name="action_type" value="approve">
                     <button type="submit" class="btn-admin-primary" style="background: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }}; border-color: {{ !empty($test['is_ready_for_publish']) ? '#059669' : '#64748b' }};" title="{{ !empty($test['is_ready_for_publish']) ? 'Đề đã đạt chuẩn 100% — Nhấn để duyệt và hiển thị cho người dùng' : 'Chỉ có thể xuất bản khi đủ số câu chuẩn từng Part và không còn lỗi kiểm định' }}">
@@ -511,11 +515,11 @@
                                                         </span>
                                                         @if ($groupMissingStim)
                                                             <span style="font-size: 11.5px; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; padding: 2px 8px; border-radius: 999px;">
-                                                                ⚠ Thiếu đoạn văn đọc hiểu
+                                                                Thiếu đoạn văn
                                                             </span>
                                                         @elseif ($groupMissingAudio)
                                                             <span style="font-size: 11.5px; font-weight: 700; color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; padding: 2px 8px; border-radius: 999px;">
-                                                                ⚠ Thiếu transcript / audio
+                                                                Thiếu âm thanh hoặc lời thoại
                                                             </span>
                                                         @endif
                                                     </div>
@@ -536,12 +540,12 @@
                                                 <div style="padding: 12px 18px; background: #ffffff; border-bottom: 1px dashed #e2e8f0; font-size: 13px; color: #475569; line-height: 1.6;">
                                                     @if (!empty($item['audio_url']))
                                                         <div style="margin-bottom: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                                            <span style="font-size: 11.5px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 8px; border-radius: 999px;">Audio nhóm</span>
+                                                            <span style="font-size: 11.5px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 8px; border-radius: 999px;">Âm thanh nhóm</span>
                                                             <audio controls preload="none" src="{{ $item['audio_url'] }}" style="height: 32px; max-width: 300px;"></audio>
                                                         </div>
                                                     @elseif ($partMode === 'listening')
                                                         <div style="margin-bottom: 8px;">
-                                                            <span style="font-size: 11.5px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 999px;">Chưa có Audio MP3</span>
+                                                            <span style="font-size: 11.5px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 999px;">Chưa có âm thanh</span>
                                                         </div>
                                                     @endif
                                                     @if (!empty($item['image_url']))
@@ -588,7 +592,7 @@
                                                     @endif
                                                     @if (!empty($item['transcript']))
                                                         <div style="padding: 8px 12px; background: #f8fafc; border-radius: 6px; border-left: 3px solid #6366f1; font-size: 12.5px; color: #334155;">
-                                                            <strong>Transcript / Lời thoại:</strong> {{ \Illuminate\Support\Str::limit($item['transcript'], 180) }}
+                                                            <strong>Lời thoại:</strong> {{ \Illuminate\Support\Str::limit($item['transcript'], 180) }}
                                                         </div>
                                                     @endif
                                                 </div>
@@ -663,7 +667,7 @@
                                                             </div>
                                                         @elseif ($partMode === 'listening')
                                                             <div style="margin-top: 4px;">
-                                                                <span style="font-size: 11px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 1px 7px; border-radius: 999px;">Chưa có Audio MP3</span>
+                                                                <span style="font-size: 11px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 1px 7px; border-radius: 999px;">Chưa có âm thanh</span>
                                                             </div>
                                                         @endif
                                                         @if (!empty($item['options']))
@@ -894,17 +898,17 @@
 
                 <div style="margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                        <label style="font-weight: 700; font-size: 13px;">Văn bản chuyển giọng đọc Audio (Transcript cho Listening / Speaking)</label>
+                        <label style="font-weight: 700; font-size: 13px;">Lời thoại</label>
                         <button type="button" class="btn-admin-action" style="padding: 4px 10px; font-size: 12px; color: #0284c7; border-color: #bae6fd; background: #f0f9ff; display: inline-flex; align-items: center; gap: 5px;" onclick="generateTtsFromEditModal()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                             </svg>
-                            <span>Chuyển văn bản thành Ghi âm (TTS)</span>
+                            <span>Tạo âm thanh</span>
                         </button>
                     </div>
-                    <textarea name="transcript" id="editTestQTranscript" rows="2" class="form-control-admin" placeholder="Nhập lời thoại tiếng Anh để hệ thống chuyển thành file âm thanh cho học viên nghe..." style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px;"></textarea>
+                    <textarea name="transcript" id="editTestQTranscript" rows="2" class="form-control-admin" placeholder="Nhập lời thoại tiếng Anh..." style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px;"></textarea>
                     <div id="editTestQTtsStatus" style="font-size: 12px; color: #059669; margin-top: 4px; display: none;"></div>
                 </div>
 
@@ -1003,8 +1007,8 @@
                                 </svg>
                             </span>
                             <div>
-                                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">Giao diện Nghe của Học viên (Audio / TTS)</div>
-                                <div style="font-size: 12px; color: #64748b;">Học viên nghe file audio hoặc giọng đọc chuẩn TTS và chọn đáp án đúng</div>
+                                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">Âm thanh câu hỏi</div>
+                                <div style="font-size: 12px; color: #64748b;">Nghe âm thanh và chọn đáp án đúng</div>
                             </div>
                         </div>
                         <button type="button" class="btn-admin-action" style="font-size: 12px; padding: 6px 12px; color: #0284c7; border-color: #7dd3fc; background: #f0f9ff; display: inline-flex; align-items: center; gap: 5px;" onclick="playCurrentPreviewAudio()">
@@ -1018,7 +1022,7 @@
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
                         </button>
                         <div style="flex: 1;">
-                            <div style="font-size: 12px; color: #94a3b8; margin-bottom: 5px;" id="previewAudioStatusText">Nhấn nút Phát để nghe câu hỏi (MP3 / Text-to-Speech)...</div>
+                            <div style="font-size: 12px; color: #94a3b8; margin-bottom: 5px;" id="previewAudioStatusText">Nhấn nút Phát để nghe câu hỏi...</div>
                             <div style="height: 6px; background: #334155; border-radius: 999px; overflow: hidden;">
                                 <div id="previewAudioProgressBar" style="width: 0%; height: 100%; background: #38bdf8; transition: width 0.3s;"></div>
                             </div>
@@ -1155,7 +1159,7 @@
 <div id="modal-test-batch-tts" style="display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.55); align-items: center; justify-content: center; padding: 16px;">
     <div style="background: #ffffff; width: 100%; max-width: 520px; border-radius: 18px; padding: 24px; box-shadow: 0 25px 50px rgba(15, 23, 42, 0.25);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-            <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: #0f172a;">Sinh Audio TTS hàng loạt cho Đề thi</h3>
+            <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: #0f172a;">Tạo âm thanh hàng loạt</h3>
             <button type="button" id="btnCloseTestBatchTts" onclick="closeTestBatchTtsModal()" style="background: none; border: none; font-size: 20px; color: #64748b; cursor: pointer;">&times;</button>
         </div>
 
@@ -1166,13 +1170,13 @@
         </div>
 
         <div id="testBatchTtsStats" style="font-size: 12.5px; font-weight: 600; color: #334155; margin-bottom: 16px;">
-            Sẵn sàng xử lý từng lô 5 câu hỏi (an toàn chống lỗi HTTP 429).
+            Sẵn sàng xử lý từng lô 5 câu hỏi.
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 10px;">
             <button type="button" id="btnCancelTestBatchTts" class="btn-admin-action" onclick="closeTestBatchTtsModal()">Đóng</button>
             <button type="button" id="btnStartTestBatchTts" class="btn-admin-primary" style="background: #0284c7; border-color: #0284c7;" onclick="runTestBatchTts()">
-                Bắt đầu sinh Audio
+                Bắt đầu tạo âm thanh
             </button>
         </div>
     </div>
@@ -1526,14 +1530,14 @@
     function generateTtsFromEditModal() {
         var text = document.getElementById('editTestQTranscript').value || document.getElementById('editTestQContent').value;
         if (!text.trim()) {
-            alert('Vui lòng nhập nội dung văn bản hoặc transcript để chuyển thành ghi âm!');
+            alert('Vui lòng nhập lời thoại hoặc nội dung câu hỏi!');
             return;
         }
         speakQuestionTts(CURRENT_EDITING_QUESTION_ID, text);
         var statusEl = document.getElementById('editTestQTtsStatus');
         if (statusEl) {
             statusEl.style.display = 'block';
-            statusEl.textContent = '✓ Đã chuyển văn bản thành giọng đọc Audio và đang phát thử!';
+            statusEl.textContent = 'Đã tạo âm thanh.';
         }
     }
 
@@ -1729,8 +1733,10 @@
             } else {
                 var speechText = q.transcript || (Array.isArray(q.options) && q.options.length ? q.options.map(function(o){return '('+o.label+') '+o.content;}).join('. ') : q.content);
                 html += '<div style="margin-bottom:12px;padding:8px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;">';
-                html += '<span style="font-size:12px;color:#0369a1;font-weight:600;">Audio TTS trình duyệt sẵn sàng</span>';
-                html += '<button type="button" class="btn-admin-action" style="padding:4px 10px;font-size:12px;color:#0284c7;border-color:#7dd3fc;background:#ffffff;" onclick="ToeicAudioPlayer && ToeicAudioPlayer.playSpeech(this.getAttribute(\'data-tts\'))" data-tts="' + escapePreviewHtml(speechText || '') + '">🔊 Nghe thử</button>';
+                html += '<span style="font-size:12px;color:#0369a1;font-weight:600;">Chưa có âm thanh</span>';
+                if (speechText) {
+                    html += '<button type="button" class="btn-admin-action" style="padding:4px 10px;font-size:12px;color:#0284c7;border-color:#7dd3fc;background:#ffffff;" onclick="ToeicAudioPlayer && ToeicAudioPlayer.playSpeech(this.getAttribute(\'data-tts\'))" data-tts="' + escapePreviewHtml(speechText) + '">Nghe thử</button>';
+                }
                 html += '</div>';
             }
         }
@@ -1879,11 +1885,11 @@
             if (audioUrl) {
                 htmlAudio.src = audioUrl;
                 htmlAudio.style.display = 'block';
-                if (status) status.textContent = 'File MP3 sẵn sàng — Nhấn Phát hoặc dùng trình phát bên phải.';
+                if (status) status.textContent = 'Âm thanh đã sẵn sàng.';
             } else {
                 htmlAudio.removeAttribute('src');
                 htmlAudio.style.display = 'none';
-                if (status) status.textContent = 'Nhấn nút Phát để nghe câu hỏi (Text-to-Speech)...';
+                if (status) status.textContent = 'Chưa có âm thanh';
             }
         }
 
@@ -1956,14 +1962,14 @@
             htmlAudio.style.display = 'block';
             window.ToeicAudioPlayer.playMp3(htmlAudio, audioUrl, {
                 onPlay: function () {
-                    if (status) status.textContent = '🔊 Đang phát file MP3...';
+                    if (status) status.textContent = 'Đang phát âm thanh...';
                 },
                 onProgress: function (cur, dur) {
                     if (bar && dur > 0) bar.style.width = Math.min(100, Math.round((cur / dur) * 100)) + '%';
                 },
                 onEnded: function () {
                     if (bar) bar.style.width = '100%';
-                    if (status) status.textContent = '✓ Đã phát xong file âm thanh.';
+                    if (status) status.textContent = 'Đã phát xong âm thanh.';
                 }
             });
             return;
@@ -1979,7 +1985,7 @@
 
         window.ToeicAudioPlayer.playSpeech(textToSpeak, {
             onPlay: function () {
-                if (status) status.textContent = '🔊 Đang phát giọng đọc TTS trình duyệt...';
+                if (status) status.textContent = 'Đang phát âm thanh...';
                 if (bar) bar.style.width = '10%';
             },
             onProgress: function (cur, dur) {
@@ -1987,7 +1993,7 @@
             },
             onEnded: function () {
                 if (bar) bar.style.width = '100%';
-                if (status) status.textContent = '✓ Đã phát xong âm thanh câu hỏi.';
+                if (status) status.textContent = 'Đã phát xong âm thanh.';
             }
         });
     }
@@ -2062,16 +2068,16 @@
         bar.style.width = '0%';
 
         if (!Array.isArray(TEST_MISSING_AUDIO_IDS) || TEST_MISSING_AUDIO_IDS.length === 0) {
-            desc.textContent = 'Tất cả câu hỏi Listening (Part 1–4) trong đề thi này đã có file Audio MP3 hoàn chỉnh.';
-            stats.textContent = 'Không có câu hỏi nào thiếu Audio.';
+            desc.textContent = 'Tất cả câu hỏi Listening trong đề thi này đã có âm thanh.';
+            stats.textContent = 'Không có câu hỏi nào thiếu âm thanh.';
             if (startBtn) startBtn.style.display = 'none';
         } else {
-            desc.textContent = 'Hệ thống phát hiện ' + TEST_MISSING_AUDIO_IDS.length + ' câu Listening (Part 1–4) chưa có file Audio MP3. Tiến trình sẽ tự động chia từng lô 5 câu để sinh giọng đọc chuẩn TOEIC và lưu vào máy chủ.';
+            desc.textContent = 'Phát hiện ' + TEST_MISSING_AUDIO_IDS.length + ' câu Listening chưa có âm thanh.';
             stats.textContent = 'Đang chờ bắt đầu (0 / ' + TEST_MISSING_AUDIO_IDS.length + ' câu)...';
             if (startBtn) {
                 startBtn.style.display = 'inline-flex';
                 startBtn.disabled = false;
-                startBtn.textContent = 'Bắt đầu sinh Audio';
+                startBtn.textContent = 'Bắt đầu tạo âm thanh';
             }
         }
 
@@ -2098,7 +2104,7 @@
 
         if (startBtn) {
             startBtn.disabled = true;
-            startBtn.textContent = 'Đang sinh Audio...';
+            startBtn.textContent = 'Đang tạo âm thanh...';
         }
         if (cancelBtn) cancelBtn.disabled = true;
 

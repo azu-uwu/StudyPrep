@@ -10,13 +10,15 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-// Sinh audio tự động (TTS) từ văn bản/transcript cho TOEIC Listening
-Route::post('/admin/questions/generate-tts', [QuestionController::class, 'generateTts'])
-    ->name('api.admin.questions.generate-tts');
+Route::middleware(['web', 'auth', 'admin'])->group(function (): void {
+    // Sinh audio tự động (TTS) từ văn bản/transcript cho TOEIC Listening
+    Route::post('/admin/questions/generate-tts', [QuestionController::class, 'generateTts'])
+        ->name('api.admin.questions.generate-tts');
 
-// Sinh audio tự động (TTS) theo lô an toàn (tối đa 5 nhóm mỗi lần gọi)
-Route::post('/admin/questions/batch-generate-tts', [QuestionController::class, 'batchGenerateTts'])
-    ->name('api.admin.questions.batch-generate-tts');
+    // Sinh audio tự động (TTS) theo lô an toàn (tối đa 5 nhóm mỗi lần gọi)
+    Route::post('/admin/questions/batch-generate-tts', [QuestionController::class, 'batchGenerateTts'])
+        ->name('api.admin.questions.batch-generate-tts');
+});
 
 // Explanation trả về lời giải từ CSDL sau khi học viên nộp bài thi
 Route::post('/ai/explain-attempt', [AiToeicController::class, 'explainAttempt'])

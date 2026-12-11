@@ -250,16 +250,12 @@ class TestController extends Controller
                 ->with('success', $msg);
         }
 
-        $wasUnpublished = $this->testFormService->syncPublishState($testForm);
         session()->put('test_saved_at_'.$testForm->test_form_id, $savedTime);
 
         if ($partName) {
             $msg = "Đã lưu dữ liệu phần thi \"{$partName}\" của đề {$testForm->test_code} lúc {$savedTime}.";
         } else {
-            $msg = "Đã lưu trạng thái đề thi \"{$testForm->title}\" ({$testForm->test_code}) thành công lúc {$savedTime}.";
-        }
-        if ($wasUnpublished) {
-            $msg .= ' Đề thi đã được gỡ xuất bản tự động do chưa đạt chuẩn.';
+            $msg = 'Đã lưu đề thi thành công.';
         }
 
         return redirect()->route('admin.tests.show', $testForm->test_form_id)

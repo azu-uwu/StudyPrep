@@ -1,6 +1,6 @@
 @extends('layouts.admin', ['active' => 'ngan-hang-cau-hoi'])
 
-@section('title', 'Đối chiếu & Kiểm duyệt Đề thi | StudyPrep')
+@section('title', 'Kiểm tra và lưu câu hỏi | StudyPrep')
 
 @section('top_breadcrumb')
     <span>Hệ thống</span>
@@ -9,7 +9,7 @@
     <span class="crumb-arrow">></span>
     <a href="{{ route('admin.questions.bulk-import') }}" style="color: inherit; text-decoration: none;">Nhập hàng loạt</a>
     <span class="crumb-arrow">></span>
-    <span style="color: var(--admin-primary); font-weight: 600;">Đối chiếu &amp; Duyệt lưu</span>
+    <span style="color: var(--admin-primary); font-weight: 600;">Kiểm tra và lưu câu hỏi</span>
 @endsection
 
 @section('content')
@@ -55,6 +55,8 @@
     .srev-q-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-top: 10px; background: #fcfcfd; }
     .srev-q-box.has-error { border-color: #ef4444; background: #fffafa; }
     .srev-err-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    .srev-field-err { font-size: 11.5px; font-weight: 700; color: #b91c1c; margin-top: 4px; }
+    .srev-field-err.srev-is-hidden { display: none; }
     .srev-xml-pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; max-height: 420px; overflow-y: auto; }
     .srev-table-preview table { width: 100%; border-collapse: collapse; background: #fff; }
     .srev-table-preview th, .srev-table-preview td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
@@ -73,10 +75,10 @@
     .srev-question-nav-group { padding-top: 8px; margin-top: 8px; border-top: 1px solid #e2e8f0; }
     .srev-question-nav-title { margin-bottom: 6px; font-size: 10.5px; font-weight: 800; color: #475569; }
     .srev-question-nav-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
-    .srev-question-nav-cell { min-width: 0; aspect-ratio: 1; padding: 0; border: 1px solid #86efac; border-radius: 6px; background: #dcfce7; color: #166534; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .srev-question-nav-cell { min-width: 0; aspect-ratio: 1; padding: 0; border: 1px solid #86efac; border-radius: 6px; background: #dcfce7; color: #166534; font-size: 11px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .srev-question-nav-cell[data-nav-status="warning"] { border-color: #f59e0b; background: #fef3c7; color: #92400e; }
     .srev-question-nav-cell[data-nav-status="error"] { border-color: #ef4444; background: #fee2e2; color: #b91c1c; }
-    .srev-question-nav-cell.is-selected { border: 2px solid #0F62FE; background: #0F62FE; color: #fff; }
+    .srev-question-nav-cell.is-selected { box-shadow: 0 0 0 2.5px #0F62FE; font-weight: 900; }
     .srev-question-nav-legend { padding-top: 8px; margin-top: 8px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 10px; line-height: 1.5; }
     .srev-explanation-warning { display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid #f59e0b; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 10.5px; font-weight: 700; }
     .srev-q-box.is-nav-selected { outline: 3px solid #0F62FE; outline-offset: 2px; }
@@ -102,12 +104,12 @@
                     <span class="srev-stat-pill srev-stat-valid" id="srev-stat-valid">Hợp lệ: {{ $summary['valid_questions'] }}</span>
                     <span class="srev-stat-pill srev-stat-error" id="srev-stat-error">Lỗi: {{ $summary['error_questions'] }}</span>
                     <span class="srev-stat-pill" id="srev-stat-images" style="background: #f0f9ff; color: #0369a1; border-color: #bae6fd;">Có ảnh: {{ $initialImageCount }}</span>
-                    <span class="srev-stat-pill" id="srev-stat-transcripts" style="background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe;">Transcript TTS: {{ $summary['transcript_count'] }}</span>
+                    <span class="srev-stat-pill" id="srev-stat-transcripts" style="background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe;">Có lời thoại: {{ $summary['transcript_count'] }}</span>
                 </div>
 
                 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
                     <button type="button" class="srev-filter-btn active" onclick="filterStagingSets('all', this)">Tất cả</button>
-                    <button type="button" class="srev-filter-btn" onclick="filterStagingSets('error', this)">Chỉ câu lỗi</button>
+                    <button type="button" class="srev-filter-btn" onclick="filterStagingSets('error', this)">Câu bị lỗi</button>
                     <button type="button" class="srev-filter-btn" id="srev-toggle-all-btn" onclick="toggleAllValidSets(this)">Mở rộng tất cả</button>
                     <select id="partFilterSelect" class="srev-input" style="width: auto; padding: 5px 9px; font-size: 12px; font-weight: 700;" onchange="filterStagingByPart(this.value)">
                         <option value="ALL">Tất cả Part</option>
@@ -122,7 +124,7 @@
                         Tải gói dữ liệu
                     </a>
                     <button type="submit" class="btn-admin-primary" style="background: #0F62FE; border-color: #0F62FE; font-size: 13px; padding: 7px 14px;">
-                        Duyệt &amp; Lưu vào Ngân hàng đề
+                        Lưu câu hỏi
                     </button>
                 </div>
             </div>
@@ -138,12 +140,12 @@
 
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <select name="publish_status" class="srev-input" style="width: auto; padding: 4px 8px; font-size: 12px; font-weight: 700;">
-                        <option value="ACTIVE" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'ACTIVE' ? 'selected' : '' }}>Xuất bản (ACTIVE)</option>
-                        <option value="DRAFT" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'DRAFT' ? 'selected' : '' }}>Bản nháp (DRAFT)</option>
+                        <option value="ACTIVE" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'ACTIVE' ? 'selected' : '' }}>Công khai</option>
+                        <option value="DRAFT" {{ ($staging['publish_status'] ?? 'ACTIVE') === 'DRAFT' ? 'selected' : '' }}>Bản nháp</option>
                     </select>
 
                     <select name="target_test_id" id="srev-target-test-id" class="srev-input" style="width: auto; max-width: 240px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
-                        <option value="">-- Chỉ lưu Ngân hàng --</option>
+                        <option value="">-- Chỉ lưu vào ngân hàng câu hỏi --</option>
                         @foreach ($availableTests as $testOption)
                             <option value="{{ $testOption->test_form_id }}" {{ (int) ($staging['target_test_id'] ?? 0) === (int) $testOption->test_form_id ? 'selected' : '' }}>
                                 [{{ str_replace(['—', '–'], '-', $testOption->test_code) }}] {{ $testOption->title }}
@@ -172,9 +174,9 @@
                 })();
             </script>
 
-            {{-- Thanh đối soát nhanh chỉ tiêu từng Part chuẩn ETS --}}
+            {{-- Thanh số lượng theo Part --}}
             <div id="srev-part-quota-bar" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 11.5px;">
-                <span style="font-weight: 700; color: #475569;">Đối soát chuẩn ETS:</span>
+                <span style="font-weight: 700; color: #475569;">Số lượng theo Part:</span>
                 <span id="srev-part-quota-pills" style="display: inline-flex; flex-wrap: wrap; gap: 6px;"></span>
             </div>
         </div>
@@ -226,10 +228,10 @@
             @if ($showPartDirectionsBanner)
                 <div style="background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
-                        <strong style="font-size: 13px; color: #0369a1;">Directions đầu {{ $partCode }} (Lời dẫn mở đầu Part — không tính vào số câu hỏi)</strong>
+                        <strong style="font-size: 13px; color: #0369a1;">Hướng dẫn {{ str_replace('PART', 'Part ', $partCode) }}</strong>
                         @if (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true))
                             <button type="button" class="btn-admin-action" style="padding: 3px 10px; font-size: 11.5px; color: #0369a1; border-color: #7dd3fc; background: #fff; font-weight: 700;" onclick="previewPartDirectionsTts('{{ $partCode }}')">
-                                 Nghe thử Directions TTS
+                                Nghe hướng dẫn
                             </button>
                         @endif
                     </div>
@@ -245,12 +247,8 @@
                         <span class="q-part-pill">{{ $partCode }}</span>
                         <strong style="font-size: 13.5px; color: #0f172a;">Cụm #{{ $sIdx + 1 }}: {{ $set['title'] ?? $partCode }}</strong>
                         <span class="srev-set-q-count" style="font-size: 12px; color: #64748b;">({{ count($set['questions'] ?? []) }} câu)</span>
-                        @if (! $setHasError)
-                            <span class="srev-valid-badge" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;">✓ Hợp lệ</span>
-                        @endif
-                        @foreach ($set['errors'] ?? [] as $errText)
-                            <span class="srev-err-badge">⚠ {{ $errText }}</span>
-                        @endforeach
+                        <span class="srev-valid-badge {{ $setHasError ? 'srev-is-hidden' : '' }}" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;">Hợp lệ</span>
+                        <span class="srev-err-badge srev-set-group-err srev-is-hidden"></span>
                     </div>
 
                     <div style="display: inline-flex; gap: 4px; align-items: center;">
@@ -264,8 +262,8 @@
                             </svg>
                             <span>Xem trước</span>
                         </button>
-                        <button type="button" class="srev-filter-btn active" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'form', this)">Form</button>
-                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'xml', this)">Xem cấu trúc</button>
+                        <button type="button" class="srev-filter-btn active" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'form', this)">Chỉnh sửa</button>
+                        <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px;" data-sidx="{{ $sIdx }}" onclick="toggleSetViewMode(Number(this.dataset.sidx), 'xml', this)">Xem dữ liệu</button>
                         <button type="button" class="srev-filter-btn" style="padding: 3px 9px; font-size: 11.5px; color: #b91c1c; border-color: #fecaca; background: #fef2f2; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" onclick="removeStagingSet(Number(this.dataset.sidx))" title="Xóa toàn bộ cụm câu hỏi này">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"></polyline>
@@ -280,13 +278,13 @@
                 </div>
 
                 <div class="srev-split-grid {{ $isCollapsedByDefault ? 'is-collapsed' : '' }}" id="srev-split-grid-{{ $sIdx }}">
-                    {{-- CỘT TRÁI (40%): BẢN GỐC TỪ FILE WORD --}}
+                    {{-- CỘT TRÁI (40%): NỘI DUNG GỐC --}}
                     <div class="srev-col-left">
-                        <div class="srev-field-label" style="margin-bottom: 6px;">Nội dung gốc trong File Word</div>
+                        <div class="srev-field-label" style="margin-bottom: 6px;">Nội dung gốc</div>
                         @if (! empty($set['raw_images']))
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
                                 @foreach ($set['raw_images'] as $rawImg)
-                                    <img src="{{ asset(ltrim($rawImg, '/')) }}" loading="lazy" alt="Ảnh gốc Word" style="max-height: 130px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; object-fit: contain;">
+                                    <img src="{{ asset(ltrim($rawImg, '/')) }}" loading="lazy" alt="Ảnh gốc" style="max-width: 100%; width: auto; height: auto; max-height: 180px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; object-fit: contain;">
                                 @endforeach
                             </div>
                         @endif
@@ -298,7 +296,6 @@
                         <div id="srev-form-pane-{{ $sIdx }}">
                             @if (! empty($set['audit_warnings']))
                                 <div class="srev-audit-warnings" style="background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 12px;">
-                                    <div style="font-weight: 700; margin-bottom: 4px;">Kiểm toán {{ $partCode }}:</div>
                                     <ul style="margin: 0 0 0 16px; padding: 0;">
                                         @foreach ($set['audit_warnings'] as $auditWarn)
                                             <li>{{ $auditWarn }}</li>
@@ -389,14 +386,14 @@
 
                                         <div id="set-image-empty-{{ $sIdx }}" class="{{ $hasSetMedia ? 'srev-is-hidden' : '' }}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 6px; text-align: center; gap: 6px;">
                                             <span class="srev-part-empty-label {{ $partCode === 'PART1' ? 'is-part1' : '' }}">
-                                                {{ $partCode === 'PART1' ? 'Chưa có ảnh (Bắt buộc cho Part 1)' : 'Chưa có ảnh (kéo thả hoặc chọn file)' }}
+                                                {{ $partCode === 'PART1' ? 'Chưa có ảnh' : 'Chưa có ảnh (tùy chọn)' }}
                                             </span>
                                             <button type="button"
                                                     class="btn-admin-action"
                                                     style="padding: 5px 11px; font-size: 11.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;"
                                                     data-sidx="{{ $sIdx }}"
                                                     onclick="document.getElementById('set-image-file-' + this.dataset.sidx).click()">
-                                                Tải ảnh lên / Thay ảnh
+                                                Tải ảnh lên
                                             </button>
                                             <span style="font-size: 11px; color: #64748b;">Hoặc bấm vào khung này &amp; nhấn <strong>Ctrl + V</strong> để dán ảnh (Win + Shift + S)</span>
                                         </div>
@@ -430,8 +427,9 @@
                                     }
                                 @endphp
                                 <div style="margin-bottom: 10px;">
-                                    <label class="srev-field-label">Đoạn văn / Ngữ cảnh (Stimulus)</label>
-                                    <textarea name="sets[{{ $sIdx }}][stimulus]" rows="3" class="srev-input">{{ $rawStimulusVal }}</textarea>
+                                    <label class="srev-field-label">Đoạn văn / Ngữ cảnh</label>
+                                    <textarea name="sets[{{ $sIdx }}][stimulus]" id="set-stimulus-{{ $sIdx }}" rows="3" class="srev-input">{{ $rawStimulusVal }}</textarea>
+                                    <div class="srev-field-err srev-is-hidden" id="set-stimulus-err-{{ $sIdx }}"></div>
                                     @if ($hasStimulusVisual && $safeStimulusTableHtml !== '')
                                         <div class="srev-table-preview" style="margin-top: 8px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; overflow-x: auto; font-size: 12.5px;">
                                             {!! $safeStimulusTableHtml !!}
@@ -444,12 +442,13 @@
                             @if ($showTranscript)
                                 <div style="margin-bottom: 10px;">
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                                        <label class="srev-field-label" style="margin: 0;">Transcript (TTS)</label>
+                                        <label class="srev-field-label" style="margin: 0;">Lời thoại</label>
                                         <button type="button" class="btn-admin-action" style="padding: 2px 9px; font-size: 11.5px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;" data-sidx="{{ $sIdx }}" data-part="{{ $partCode }}" onclick="previewStagingTts(Number(this.dataset.sidx), this.dataset.part)">
-                                            🔊 Nghe thử TTS
+                                            Nghe thử
                                         </button>
                                     </div>
-                                    <textarea name="sets[{{ $sIdx }}][transcript]" id="set-transcript-{{ $sIdx }}" rows="2" class="srev-input {{ (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true) && empty($set['transcript'])) ? 'is-invalid' : '' }}">{{ $set['transcript'] ?? '' }}</textarea>
+                                    <textarea name="sets[{{ $sIdx }}][transcript]" id="set-transcript-{{ $sIdx }}" rows="2" class="srev-input {{ (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true) && empty($set['audio_url']) && empty($set['transcript'])) ? 'is-invalid' : '' }}">{{ $set['transcript'] ?? '' }}</textarea>
+                                    <div class="srev-field-err {{ (in_array($partCode, ['PART1', 'PART2', 'PART3', 'PART4'], true) && empty($set['audio_url']) && empty($set['transcript'])) ? '' : 'srev-is-hidden' }}" id="set-transcript-err-{{ $sIdx }}">Chưa có âm thanh hoặc lời thoại.</div>
                                     <div id="tts-preview-wrap-{{ $sIdx }}" style="margin-top: 6px; display: none;">
                                         <audio id="tts-preview-audio-{{ $sIdx }}" controls style="height: 30px; width: 100%;"></audio>
                                     </div>
@@ -463,13 +462,43 @@
                                     $isProductive = in_array($partCode, ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5', 'WRITING_T1', 'WRITING_T2', 'WRITING_T3'], true);
                                 @endphp
                                 <div class="srev-q-box {{ ! empty($qErrors) ? 'has-error' : '' }}" id="srev-question-{{ $sIdx }}-{{ $qIdx }}" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" data-seq="{{ $q['seq'] ?? ($qIdx + 1) }}">
+                                    @php
+                                        $qSeqVal = (int) ($q['seq'] ?? ($qIdx + 1));
+                                        $qSourceSeq = array_key_exists('source_seq', $q) ? $q['source_seq'] : $qSeqVal;
+                                        $qSuggestedSeq = isset($q['suggested_seq']) && (int) $q['suggested_seq'] > 0 ? (int) $q['suggested_seq'] : null;
+                                    @endphp
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
                                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                            <strong style="font-size: 13px; color: #4338ca;">Câu #{{ $q['seq'] ?? ($qIdx + 1) }}</strong>
-                                            <span class="srev-explanation-warning {{ ! empty($q['correct']) && trim((string) ($q['explanation'] ?? '')) === '' ? '' : 'srev-is-hidden' }}">⚠ Có đáp án đúng nhưng thiếu giải thích.</span>
-                                            @foreach ($qErrors as $qErr)
-                                                <span class="srev-err-badge">⚠ {{ $qErr }}</span>
-                                            @endforeach
+                                            <label style="font-size: 13px; font-weight: 800; color: #4338ca; display: inline-flex; align-items: center; gap: 4px; margin: 0;">
+                                                <span>Câu #</span>
+                                                <input type="number"
+                                                       min="1"
+                                                       max="250"
+                                                       name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][seq]"
+                                                       value="{{ $qSeqVal }}"
+                                                       class="srev-input srev-seq-input"
+                                                       aria-label="Số thứ tự câu hỏi"
+                                                       style="width: 64px; padding: 2px 6px; font-size: 12.5px; font-weight: 800; color: #4338ca;"
+                                                       oninput="recalculateReviewStats()"
+                                                       onchange="recalculateReviewStats()">
+                                            </label>
+                                            @if ($qSourceSeq === null)
+                                                <span style="font-size: 11px; color: #64748b; background: #f1f5f9; padding: 1px 6px; border-radius: 6px;">Gốc: Không đánh số</span>
+                                            @elseif ((int) $qSourceSeq !== $qSeqVal)
+                                                <span style="font-size: 11px; color: #64748b; background: #f1f5f9; padding: 1px 6px; border-radius: 6px;">Gốc: #{{ (int) $qSourceSeq }}</span>
+                                            @endif
+                                            @if ($qSuggestedSeq !== null && $qSuggestedSeq !== $qSeqVal)
+                                                <button type="button"
+                                                        class="btn-admin-action srev-suggest-seq-btn"
+                                                        data-suggested="{{ $qSuggestedSeq }}"
+                                                        onclick="applySuggestedSeq(this)"
+                                                        style="padding: 2px 7px; font-size: 11px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff; font-weight: 700;"
+                                                        title="Áp dụng số thứ tự đề xuất theo ngữ cảnh">
+                                                    Đề xuất: #{{ $qSuggestedSeq }}
+                                                </button>
+                                            @endif
+                                            <span class="srev-explanation-warning srev-seq-dup-warn srev-is-hidden">Trùng số thứ tự</span>
+                                            <span class="srev-explanation-warning srev-exp-warn {{ ! empty($q['correct']) && trim((string) ($q['explanation'] ?? '')) === '' ? '' : 'srev-is-hidden' }}">Chưa có giải thích.</span>
                                         </div>
                                         <div style="display: inline-flex; align-items: center; gap: 4px;">
                                             <button type="button" class="btn-admin-action" style="padding: 3px 8px; font-size: 11.5px; color: #0f766e; border-color: #99f6e4; background: #f0fdfa; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" onclick="previewStagingQuestion(Number(this.dataset.sidx), Number(this.dataset.qidx))" title="Xem trước câu hỏi này theo giao diện phòng thi">
@@ -491,13 +520,15 @@
                                         </div>
                                     </div>
 
-                                    <input type="hidden" name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][seq]" value="{{ $q['seq'] ?? ($qIdx + 1) }}">
+                                    <input type="hidden" name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][internal_id]" value="{{ $q['internal_id'] ?? ('q_'.$sIdx.'_'.$qIdx) }}">
+                                    <input type="hidden" name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][source_seq]" value="{{ $q['source_seq'] ?? '' }}">
                                     <input type="hidden" name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][difficulty]" value="{{ $q['difficulty'] ?? 'UNSET' }}">
                                     <input type="hidden" name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][media_url]" value="{{ $q['media_url'] ?? '' }}">
 
                                     <div style="margin-bottom: 8px;">
                                         <label class="srev-field-label">Nội dung câu hỏi</label>
-                                        <textarea name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][content]" rows="2" class="srev-input {{ (empty(trim((string) ($q['content'] ?? ''))) && ! ($partCode === 'PART6' && ! empty(trim((string) ($set['stimulus'] ?? ''))))) ? 'is-invalid' : '' }}">{{ $q['content'] ?? '' }}</textarea>
+                                        <textarea name="sets[{{ $sIdx }}][questions][{{ $qIdx }}][content]" rows="2" class="srev-input {{ (empty(trim((string) ($q['content'] ?? ''))) && ! ($partCode === 'PART6' && ! empty(trim((string) ($set['stimulus'] ?? '')))) && ! in_array($partCode, ['PART1', 'PART2'], true)) ? 'is-invalid' : '' }}">{{ $q['content'] ?? '' }}</textarea>
+                                        <div class="srev-field-err srev-q-content-err srev-is-hidden"></div>
                                     </div>
 
                                     @if (! $isProductive)
@@ -529,6 +560,7 @@
                                                 </div>
                                             @endforeach
                                         </div>
+                                        <div class="srev-field-err srev-q-options-err srev-is-hidden" style="margin-bottom: 6px;"></div>
                                         @if (count($letters) < 4)
                                             <div style="margin-bottom: 8px;">
                                                 <button type="button" class="btn-admin-action" style="padding: 2px 8px; font-size: 11px; color: #4338ca; border-color: #c7d2fe; background: #eef2ff;" data-sidx="{{ $sIdx }}" data-qidx="{{ $qIdx }}" onclick="addStagingOption(this, Number(this.dataset.sidx), Number(this.dataset.qidx))">+ Thêm đáp án</button>
@@ -555,64 +587,107 @@
         @endforeach
         </main>
 
-        <aside class="srev-question-nav" id="srev-question-nav" aria-label="Bảng điều hướng câu hỏi">
+        <aside class="srev-question-nav" id="srev-question-nav" aria-label="Danh sách câu hỏi">
             <div class="srev-question-nav-head">
                 <div style="flex: 1; min-width: 0;">
-                    <strong style="display: block; margin-bottom: 7px; color: #0f172a; font-size: 13px;">Điều hướng câu hỏi</strong>
-                    <input type="search" class="srev-question-nav-search" id="srev-question-nav-search" inputmode="numeric" placeholder="Nhập số câu rồi Enter" aria-label="Nhập số câu để điều hướng">
+                    <strong style="display: block; margin-bottom: 7px; color: #0f172a; font-size: 13px;">Danh sách câu hỏi</strong>
+                    <input type="search" class="srev-question-nav-search" id="srev-question-nav-search" inputmode="numeric" placeholder="Tìm theo số câu" aria-label="Tìm theo số câu">
                 </div>
-                <button type="button" class="srev-filter-btn" style="padding: 2px 7px;" onclick="toggleQuestionNavigator(false)" aria-label="Ẩn bảng điều hướng">×</button>
+                <button type="button" class="srev-filter-btn" style="padding: 2px 7px;" onclick="toggleQuestionNavigator(false)" aria-label="Ẩn danh sách câu hỏi">×</button>
             </div>
-            @php $navIndex = 0; @endphp
-            @foreach ($sets as $navSetIdx => $navSet)
-                @php
+            @php
+                $navIndex = 0;
+                $navStandaloneTitles = [
+                    'PART1' => 'Part 1',
+                    'PART2' => 'Part 2',
+                    'PART5' => 'Part 5',
+                    'SPK_T1' => 'Speaking Task 1',
+                    'SPK_T2' => 'Speaking Task 2',
+                    'SPK_T5' => 'Speaking Task 5',
+                    'WRITING_T1' => 'Writing Task 1',
+                    'WRITING_T2' => 'Writing Task 2',
+                    'WRITING_T3' => 'Writing Task 3',
+                ];
+                $navGroups = [];
+                foreach ($sets as $navSetIdx => $navSet) {
                     $navPart = strtoupper((string) ($navSet['part'] ?? 'PART5'));
                     $navQuestions = $navSet['questions'] ?? [];
+                    if (count($navQuestions) === 0) {
+                        continue;
+                    }
                     $navGroupCount = count($navQuestions);
                     $navGroupWarning = ($navPart === 'PART6' && $navGroupCount !== 4)
                         || ($navPart === 'PART7' && ($navGroupCount < 2 || $navGroupCount > 5));
                     $navProductive = in_array($navPart, ['SPK_T1', 'SPK_T2', 'SPK_T3', 'SPK_T4', 'SPK_T5', 'WRITING_T1', 'WRITING_T2', 'WRITING_T3'], true);
-                @endphp
-                @if (count($navQuestions) > 0)
-                    <div class="srev-question-nav-group">
-                        <div class="srev-question-nav-title">{{ $navPart }} · {{ $navSet['title'] ?? ('Cụm #'.($navSetIdx + 1)) }}</div>
-                        <div class="srev-question-nav-grid">
-                            @foreach ($navQuestions as $navQIdx => $navQuestion)
-                                @php
-                                    $navOptions = is_array($navQuestion['options'] ?? null) ? $navQuestion['options'] : [];
-                                    $navMissingContent = trim((string) ($navQuestion['content'] ?? '')) === ''
-                                        && ! ($navPart === 'PART6' && trim((string) ($navSet['stimulus'] ?? '')) !== '')
-                                        && $navPart !== 'PART1';
-                                    $navMissingOptions = ! $navProductive && array_filter(['A', 'B', 'C', 'D'], static fn (string $letter): bool => trim((string) ($navOptions[$letter] ?? '')) === []) !== [];
-                                    $navMissingCorrect = ! $navProductive && trim((string) ($navQuestion['correct'] ?? '')) === '';
-                                    $navMissingExplanation = trim((string) ($navQuestion['explanation'] ?? '')) === '';
-                                    $navStatus = ($navMissingContent || $navMissingOptions || $navMissingCorrect)
-                                        ? 'error'
-                                        : (($navMissingExplanation || $navGroupWarning) ? 'warning' : 'complete');
-                                    $navSeq = (int) ($navQuestion['seq'] ?? ($navQIdx + 1));
-                                @endphp
-                                <button type="button"
-                                        class="srev-question-nav-cell"
-                                        id="srev-nav-q-{{ $navSetIdx }}-{{ $navQIdx }}"
-                                        data-nav-index="{{ $navIndex }}"
-                                        data-nav-seq="{{ $navSeq }}"
-                                        data-nav-sidx="{{ $navSetIdx }}"
-                                        data-nav-qidx="{{ $navQIdx }}"
-                                        data-nav-status="{{ $navStatus }}"
-                                        aria-label="Đi tới câu {{ $navSeq }} ({{ $navStatus }})"
-                                        onclick="navigateToStagingQuestion(Number(this.dataset.navSidx), Number(this.dataset.navQidx), Number(this.dataset.navIndex))">
-                                    {{ $navSeq }}
-                                </button>
-                                @php $navIndex++; @endphp
-                            @endforeach
-                        </div>
+                    $navHasSetMedia = trim((string) ($navSet['media_url'] ?? '')) !== '';
+                    $navHasSetAudioOrTrans = trim((string) ($navSet['audio_url'] ?? '')) !== '' || trim((string) ($navSet['transcript'] ?? '')) !== '';
+                    $navHasStimulus = trim((string) ($navSet['stimulus'] ?? '')) !== '' || $navHasSetMedia;
+                    $navExpectedLetters = $navPart === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+                    $navMissingPart1Img = $navPart === 'PART1' && ! $navHasSetMedia;
+                    $navMissingAudio = in_array($navPart, ['PART1', 'PART2', 'PART3', 'PART4'], true) && ! $navHasSetAudioOrTrans;
+                    $navMissingStimulus = in_array($navPart, ['PART6', 'PART7'], true) && ! $navHasStimulus;
+
+                    $isStandalone = isset($navStandaloneTitles[$navPart]);
+                    $groupKey = $isStandalone ? ('part:' . $navPart) : ('set:' . $navSetIdx);
+                    if (! isset($navGroups[$groupKey])) {
+                        $navGroups[$groupKey] = [
+                            'title' => $isStandalone ? $navStandaloneTitles[$navPart] : ($navPart . ' · ' . ($navSet['title'] ?? ('Cụm #' . ($navSetIdx + 1)))),
+                            'items' => [],
+                        ];
+                    }
+
+                    foreach ($navQuestions as $navQIdx => $navQuestion) {
+                        $navOptions = is_array($navQuestion['options'] ?? null) ? $navQuestion['options'] : [];
+                        $navMissingContent = trim((string) ($navQuestion['content'] ?? '')) === ''
+                            && ! ($navPart === 'PART6' && $navHasStimulus)
+                            && $navPart !== 'PART1'
+                            && $navPart !== 'PART2';
+                        $navMissingOptions = ! $navProductive && array_filter($navExpectedLetters, static fn (string $letter): bool => trim((string) ($navOptions[$letter] ?? '')) === '') !== [];
+                        $navMissingCorrect = ! $navProductive && trim((string) ($navQuestion['correct'] ?? '')) === '';
+                        $navMissingExplanation = trim((string) ($navQuestion['explanation'] ?? '')) === '';
+                        $navHasErr = $navMissingPart1Img
+                            || $navMissingAudio
+                            || $navMissingStimulus
+                            || $navMissingContent
+                            || $navMissingOptions
+                            || $navMissingCorrect;
+                        $navStatus = $navHasErr
+                            ? 'error'
+                            : (($navMissingExplanation || $navGroupWarning) ? 'warning' : 'complete');
+                        $navSeq = (int) ($navQuestion['seq'] ?? ($navQIdx + 1));
+
+                        $navGroups[$groupKey]['items'][] = [
+                            'index' => $navIndex++,
+                            'seq' => $navSeq,
+                            'sIdx' => $navSetIdx,
+                            'qIdx' => $navQIdx,
+                            'status' => $navStatus,
+                        ];
+                    }
+                }
+            @endphp
+            @foreach ($navGroups as $navGroup)
+                <div class="srev-question-nav-group">
+                    <div class="srev-question-nav-title">{{ $navGroup['title'] }}</div>
+                    <div class="srev-question-nav-grid">
+                        @foreach ($navGroup['items'] as $navItem)
+                            <button type="button"
+                                    class="srev-question-nav-cell"
+                                    id="srev-nav-q-{{ $navItem['sIdx'] }}-{{ $navItem['qIdx'] }}"
+                                    data-nav-index="{{ $navItem['index'] }}"
+                                    data-nav-seq="{{ $navItem['seq'] }}"
+                                    data-nav-sidx="{{ $navItem['sIdx'] }}"
+                                    data-nav-qidx="{{ $navItem['qIdx'] }}"
+                                    data-nav-status="{{ $navItem['status'] }}"
+                                    aria-label="Đi tới câu {{ $navItem['seq'] }} ({{ $navItem['status'] }})"
+                                    onclick="navigateToStagingQuestion(Number(this.dataset.navSidx), Number(this.dataset.navQidx), Number(this.dataset.navIndex))">{{ $navItem['seq'] }}</button>
+                        @endforeach
                     </div>
-                @endif
+                </div>
             @endforeach
             <div class="srev-question-nav-legend">
-                <div>🟩 Đủ dữ liệu · 🟨 Thiếu giải thích / cụm cần rà soát · 🟥 Thiếu nội dung hoặc đáp án</div>
-                <div>G: mở lưới · Alt+←/→: câu trước/sau</div>
-                <div>[ / ]: câu trước/sau · Alt+E: mục cần sửa</div>
+                <div>Xanh: Đủ dữ liệu · Vàng: Cảnh báo · Đỏ: Thiếu bắt buộc</div>
+                <div>Alt+←/→: câu trước/sau · Alt+E: câu cần sửa</div>
             </div>
         </aside>
         </div>
@@ -724,57 +799,7 @@
     }
 
     function refreshQuestionNavigator() {
-        document.querySelectorAll('.srev-question-nav-cell').forEach(function (cell, index) {
-            cell.dataset.navIndex = String(index);
-            var sIdx = cell.dataset.navSidx;
-            var qIdx = cell.dataset.navQidx;
-            var question = document.getElementById('srev-question-' + sIdx + '-' + qIdx);
-            var card = document.getElementById('srev-set-' + sIdx);
-            if (!question || !card) {
-                cell.remove();
-                return;
-            }
-
-            var partCode = String(card.getAttribute('data-part') || 'PART5').toUpperCase();
-            var productive = PRODUCTIVE_PARTS_JS.indexOf(partCode) !== -1;
-            var content = question.querySelector('textarea[name$="[content]"]');
-            var stimElNav = card.querySelector('textarea[name$="[stimulus]"]');
-            var mediaElNav = card.querySelector('input[name$="[media_url]"]');
-            var hasPart6ContextNav = partCode === 'PART6'
-                && ((stimElNav && stimElNav.value.trim() !== '') || (mediaElNav && mediaElNav.value.trim() !== ''));
-            var missingContent = content && content.value.trim() === ''
-                && !hasPart6ContextNav
-                && partCode !== 'PART1'
-                && partCode !== 'PART2';
-            var missingOption = false;
-            var missingCorrect = false;
-            if (!productive) {
-                var expectedLetters = partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
-                expectedLetters.forEach(function (letter) {
-                    var option = question.querySelector('input[name$="[options][' + letter + ']"]');
-                    if (!option || option.value.trim() === '') missingOption = true;
-                });
-                missingCorrect = !question.querySelector('input[name$="[correct]"]:checked');
-            }
-            var explanation = question.querySelector('textarea[name$="[explanation]"]');
-            var missingExplanation = !explanation || explanation.value.trim() === '';
-            var groupCount = card.querySelectorAll('.srev-q-box').length;
-            var unusualGroup = (partCode === 'PART6' && groupCount !== 4)
-                || (partCode === 'PART7' && (groupCount < 2 || groupCount > 5));
-            var stimElNav = card.querySelector('textarea[name$="[stimulus]"]');
-            var mediaElNav = card.querySelector('input[name$="[media_url]"]');
-            var missingReadingStimulus = ['PART6', 'PART7'].indexOf(partCode) !== -1
-                && (!stimElNav || stimElNav.value.trim() === '')
-                && (!mediaElNav || mediaElNav.value.trim() === '');
-            var status = missingContent || missingOption || missingCorrect || missingReadingStimulus
-                ? 'error'
-                : ((missingExplanation || unusualGroup) ? 'warning' : 'complete');
-
-            cell.dataset.navStatus = status;
-            cell.setAttribute('aria-label', 'Đi tới câu ' + cell.dataset.navSeq + ' (' + status + ')');
-            var warning = question.querySelector('.srev-explanation-warning');
-            if (warning) warning.classList.toggle('srev-is-hidden', productive || !question.querySelector('input[name$="[correct]"]:checked') || !missingExplanation);
-        });
+        recalculateReviewStats();
     }
 
     function toggleSetCollapse(sIdx, btn) {
@@ -1015,7 +1040,7 @@
         var wrapEl = document.getElementById('part-directions-audio-wrap-' + partCode);
         var audioEl = document.getElementById('part-directions-audio-' + partCode);
         if (!textEl || !textEl.value.trim()) {
-            alert('Vui lòng nhập nội dung Directions trước khi nghe thử TTS.');
+            alert('Vui lòng nhập hướng dẫn trước khi nghe thử.');
             return;
         }
         var partNum = parseInt(String(partCode).replace(/[^0-9]/g, ''), 10) || 1;
@@ -1034,10 +1059,10 @@
                 audioEl.src = data.audio_url;
                 audioEl.play();
             } else {
-                alert((data && data.message) ? data.message : 'Không thể sinh thử audio TTS.');
+                alert((data && data.message) ? data.message : 'Không thể phát âm thanh.');
             }
         } catch (err) {
-            alert('Lỗi kết nối khi gọi dịch vụ TTS.');
+            alert('Không thể phát âm thanh.');
         }
     }
 
@@ -1046,7 +1071,7 @@
         var wrapEl = document.getElementById('tts-preview-wrap-' + sIdx);
         var audioEl = document.getElementById('tts-preview-audio-' + sIdx);
         if (!textEl || !textEl.value.trim()) {
-            alert('Vui lòng nhập Transcript trước khi nghe thử TTS.');
+            alert('Vui lòng nhập lời thoại trước khi nghe thử.');
             return;
         }
 
@@ -1075,10 +1100,10 @@
                 audioEl.src = data.audio_url;
                 audioEl.play();
             } else {
-                alert((data && data.message) ? data.message : 'Không thể sinh thử audio TTS.');
+                alert((data && data.message) ? data.message : 'Không thể phát âm thanh.');
             }
         } catch (err) {
-            alert('Lỗi kết nối khi gọi dịch vụ TTS.');
+            alert('Không thể phát âm thanh.');
         }
     }
 
@@ -1115,6 +1140,18 @@
         recalculateReviewStats();
     }
 
+    function applySuggestedSeq(btn) {
+        var box = btn ? btn.closest('.srev-q-box') : null;
+        var suggested = btn ? Number(btn.getAttribute('data-suggested') || 0) : 0;
+        if (!box || !suggested) return;
+        var seqInput = box.querySelector('input[name$="[seq]"]');
+        if (seqInput) {
+            seqInput.value = String(suggested);
+        }
+        btn.remove();
+        recalculateReviewStats();
+    }
+
     function recalculateReviewStats() {
         var commitForm = document.getElementById('stagingCommitForm');
         if (!commitForm) return;
@@ -1126,6 +1163,11 @@
         var transcriptCount = 0;
 
         var seenFingerprints = {};
+        var seqFrequency = {};
+        commitForm.querySelectorAll('.srev-q-box input[name$="[seq]"]').forEach(function (el) {
+            var v = parseInt(el.value, 10);
+            if (v > 0) seqFrequency[v] = (seqFrequency[v] || 0) + 1;
+        });
         var partCounts = {};
         var ETS_TARGETS = { PART1: 6, PART2: 25, PART3: 39, PART4: 30, PART5: 30, PART6: 16, PART7: 54 };
 
@@ -1149,20 +1191,42 @@
             if (setMedia !== '') uniqueMediaUrls[setMedia] = true;
             if (setTrans !== '') transcriptCount++;
 
+            var setCardIdx = card.id.replace('srev-set-', '');
             var setHasError = false;
-            var dynamicSetErrs = [];
-            if (partCode === 'PART1' && setMedia === '') {
+            var groupCountErr = '';
+            var missingPart1Media = partCode === 'PART1' && setMedia === '';
+            if (missingPart1Media) {
                 setHasError = true;
-                dynamicSetErrs.push('Part 1 thiếu hình ảnh minh họa.');
             }
-            if (['PART1', 'PART2', 'PART3', 'PART4'].indexOf(partCode) !== -1 && setTrans === '') {
+            var missingListeningAudio = ['PART1', 'PART2', 'PART3', 'PART4'].indexOf(partCode) !== -1 && setAudio === '' && setTrans === '';
+            if (missingListeningAudio) {
                 setHasError = true;
-                dynamicSetErrs.push(partCode + ' chưa có Transcript để sinh Audio TTS.');
             }
             var missingReadingStimulus = ['PART6', 'PART7'].indexOf(partCode) !== -1 && setStim === '' && setMedia === '';
             if (missingReadingStimulus) {
                 setHasError = true;
-                dynamicSetErrs.push(partCode + ' đang thiếu đoạn văn đọc hiểu (stimulus_text). Vui lòng nhập đoạn văn hoặc dán/tải ảnh bài đọc trước khi lưu.');
+            }
+
+            if (transEl) {
+                transEl.classList.toggle('is-invalid', missingListeningAudio);
+            }
+            var transErrEl = document.getElementById('set-transcript-err-' + setCardIdx);
+            if (transErrEl) {
+                transErrEl.textContent = 'Chưa có âm thanh hoặc lời thoại.';
+                transErrEl.classList.toggle('srev-is-hidden', !missingListeningAudio);
+            }
+            if (stimEl) {
+                stimEl.classList.toggle('is-invalid', missingReadingStimulus);
+            }
+            var stimErrEl = document.getElementById('set-stimulus-err-' + setCardIdx);
+            if (stimErrEl) {
+                stimErrEl.textContent = 'Chưa có đoạn văn.';
+                stimErrEl.classList.toggle('srev-is-hidden', !missingReadingStimulus);
+            }
+            var emptyImgLabel = card.querySelector('.srev-part-empty-label');
+            if (emptyImgLabel) {
+                emptyImgLabel.classList.toggle('is-part1', partCode === 'PART1');
+                emptyImgLabel.textContent = partCode === 'PART1' ? 'Chưa có ảnh' : 'Chưa có ảnh (tùy chọn)';
             }
 
             var qBoxesInCard = card.querySelectorAll('.srev-q-box');
@@ -1174,19 +1238,28 @@
                     var expectedInGroup = Math.max(1, rEnd - rStart + 1);
                     if (qBoxesInCard.length !== expectedInGroup) {
                         setHasError = true;
-                        dynamicSetErrs.push('Cụm Questions ' + rStart + '–' + rEnd + ' yêu cầu ' + expectedInGroup + ' câu nhưng đang nhận diện ' + qBoxesInCard.length + ' câu.');
+                        groupCountErr = 'Cụm Questions ' + rStart + '–' + rEnd + ' yêu cầu ' + expectedInGroup + ' câu nhưng đang có ' + qBoxesInCard.length + ' câu.';
                     }
                 }
             }
 
             var isProductive = PRODUCTIVE_PARTS_JS.indexOf(partCode) !== -1;
             var expectedLetters = partCode === 'PART2' ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+            var unusualGroup = (partCode === 'PART6' && qBoxesInCard.length !== 4)
+                || (partCode === 'PART7' && (qBoxesInCard.length < 2 || qBoxesInCard.length > 5));
 
             qBoxesInCard.forEach(function (box) {
                 totalQuestions++;
                 partCounts[partCode] = (partCounts[partCode] || 0) + 1;
                 var seqEl = box.querySelector('input[name$="[seq]"]');
-                var qSeq = seqEl ? seqEl.value : totalQuestions;
+                var qSeqNum = seqEl ? parseInt(seqEl.value, 10) : 0;
+                var qSeq = (qSeqNum > 0) ? qSeqNum : totalQuestions;
+                box.setAttribute('data-seq', String(qSeq));
+                var isDuplicateSeq = qSeqNum > 0 && (seqFrequency[qSeqNum] || 0) > 1;
+                var dupSeqWarnEl = box.querySelector('.srev-seq-dup-warn');
+                if (dupSeqWarnEl) {
+                    dupSeqWarnEl.classList.toggle('srev-is-hidden', !isDuplicateSeq);
+                }
                 var qMediaEl = box.querySelector('input[name$="[media_url]"]');
                 var qMedia = qMediaEl ? qMediaEl.value.trim() : '';
                 if (qMedia !== '') uniqueMediaUrls[qMedia] = true;
@@ -1194,14 +1267,26 @@
                 var contentEl = box.querySelector('textarea[name$="[content]"]');
                 var qContent = contentEl ? contentEl.value.trim() : '';
                 var qHasError = false;
-                var qDynamicErrs = [];
+                var qContentErrMsg = '';
+                var qOptionsErrMsgs = [];
 
-                if (qContent === '' && !(partCode === 'PART6' && (setStim !== '' || setMedia !== '')) && partCode !== 'PART1' && partCode !== 'PART2') {
+                if (missingPart1Media) {
                     qHasError = true;
-                    qDynamicErrs.push('Thiếu nội dung câu hỏi.');
+                }
+                if (missingListeningAudio) {
+                    qHasError = true;
                 }
                 if (missingReadingStimulus) {
                     qHasError = true;
+                }
+
+                var isContentMissing = qContent === '' && !(partCode === 'PART6' && (setStim !== '' || setMedia !== '')) && partCode !== 'PART1' && partCode !== 'PART2';
+                if (isContentMissing) {
+                    qHasError = true;
+                    qContentErrMsg = 'Chưa có nội dung câu hỏi.';
+                }
+                if (contentEl) {
+                    contentEl.classList.toggle('is-invalid', isContentMissing);
                 }
 
                 var optValues = [];
@@ -1215,20 +1300,26 @@
                     });
                     if (filled < expectedLetters.length) {
                         qHasError = true;
-                        qDynamicErrs.push('Thiếu phương án trả lời.');
+                        qOptionsErrMsgs.push('Chưa đủ phương án trả lời.');
                     }
 
                     var checkedOpt = box.querySelector('input[name$="[correct]"]:checked');
                     var correctVal = checkedOpt ? String(checkedOpt.value).toUpperCase() : '';
                     if (!correctVal || expectedLetters.indexOf(correctVal) === -1) {
                         qHasError = true;
-                        qDynamicErrs.push('Chưa xác định đáp án đúng.');
+                        qOptionsErrMsgs.push('Chưa chọn đáp án đúng.');
                     }
                 } else {
                     if ((partCode === 'SPK_T2' || partCode === 'WRITING_T1') && qMedia === '' && setMedia === '') {
                         qHasError = true;
-                        qDynamicErrs.push(partCode + ' thiếu hình ảnh mô tả.');
                     }
+                }
+
+                var expEl = box.querySelector('textarea[name$="[explanation]"]');
+                var missingExplanation = !expEl || expEl.value.trim() === '';
+                var expWarnEl = box.querySelector('.srev-exp-warn');
+                if (expWarnEl) {
+                    expWarnEl.classList.toggle('srev-is-hidden', isProductive || !box.querySelector('input[name$="[correct]"]:checked') || !missingExplanation);
                 }
 
                 var contentNorm = qContent.toLowerCase().replace(/\s+/g, ' ');
@@ -1245,27 +1336,22 @@
                     ].join('||');
                     if (seenFingerprints[fp]) {
                         qHasError = true;
-                        qDynamicErrs.push('Câu hỏi bị trùng lặp nội dung & ngữ liệu với câu #' + seenFingerprints[fp] + '.');
+                        qOptionsErrMsgs.push('Câu hỏi bị trùng lặp với câu #' + seenFingerprints[fp] + '.');
                     } else {
                         seenFingerprints[fp] = qSeq;
                     }
                 }
 
-                var qDynBadge = box.querySelector('.srev-q-dyn-err');
-                if (!qDynBadge) {
-                    qDynBadge = document.createElement('div');
-                    qDynBadge.className = 'srev-q-dyn-err';
-                    qDynBadge.style.cssText = 'margin:4px 0 6px;display:flex;flex-wrap:wrap;gap:4px;';
-                    var qHeadRow = box.firstElementChild;
-                    if (qHeadRow && qHeadRow.parentNode === box) {
-                        qHeadRow.insertAdjacentElement('afterend', qDynBadge);
-                    } else {
-                        box.appendChild(qDynBadge);
-                    }
+                var contentErrEl = box.querySelector('.srev-q-content-err');
+                if (contentErrEl) {
+                    contentErrEl.textContent = qContentErrMsg;
+                    contentErrEl.classList.toggle('srev-is-hidden', qContentErrMsg === '');
                 }
-                qDynBadge.innerHTML = qDynamicErrs.map(function (msg) {
-                    return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
-                }).join('');
+                var optionsErrEl = box.querySelector('.srev-q-options-err');
+                if (optionsErrEl) {
+                    optionsErrEl.textContent = qOptionsErrMsgs.join(' ');
+                    optionsErrEl.classList.toggle('srev-is-hidden', qOptionsErrMsgs.length === 0);
+                }
 
                 if (qHasError) {
                     errorQuestions++;
@@ -1275,20 +1361,27 @@
                     validQuestions++;
                     box.classList.remove('has-error');
                 }
+
+                var navSIdx = box.getAttribute('data-sidx');
+                var navQIdx = box.getAttribute('data-qidx');
+                var navCell = document.getElementById('srev-nav-q-' + navSIdx + '-' + navQIdx);
+                if (navCell) {
+                    navCell.dataset.navSeq = String(qSeq);
+                    var navStatus = qHasError ? 'error' : ((missingExplanation || unusualGroup || isDuplicateSeq) ? 'warning' : 'complete');
+                    navCell.dataset.navStatus = navStatus;
+                    navCell.setAttribute('aria-label', 'Đi tới câu ' + qSeq + ' (' + navStatus + ')');
+                    navCell.textContent = String(qSeq);
+                }
             });
 
-            var setHead = card.querySelector('.srev-set-head');
-            var setDynWrap = card.querySelector('.srev-set-dyn-err');
-            if (!setDynWrap && setHead) {
-                setDynWrap = document.createElement('div');
-                setDynWrap.className = 'srev-set-dyn-err';
-                setDynWrap.style.cssText = 'width:100%;display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;';
-                setHead.appendChild(setDynWrap);
+            var validBadge = card.querySelector('.srev-valid-badge');
+            if (validBadge) {
+                validBadge.classList.toggle('srev-is-hidden', setHasError);
             }
-            if (setDynWrap) {
-                setDynWrap.innerHTML = dynamicSetErrs.map(function (msg) {
-                    return '<span class="srev-err-badge">⚠ ' + msg + '</span>';
-                }).join('');
+            var groupErrEl = card.querySelector('.srev-set-group-err');
+            if (groupErrEl) {
+                groupErrEl.textContent = groupCountErr;
+                groupErrEl.classList.toggle('srev-is-hidden', groupCountErr === '');
             }
 
             card.setAttribute('data-has-error', setHasError ? '1' : '0');
@@ -1299,6 +1392,7 @@
             }
         });
 
+        var quotaBarEl = document.getElementById('srev-part-quota-bar');
         var quotaPillsEl = document.getElementById('srev-part-quota-pills');
         if (quotaPillsEl) {
             var quotaHtml = '';
@@ -1312,8 +1406,21 @@
                 var bd = isMatch ? '#a7f3d0' : '#fcd34d';
                 quotaHtml += '<span style="padding:2px 8px;border-radius:999px;font-weight:700;background:' + bg + ';color:' + fg + ';border:1px solid ' + bd + ';">' + p + ': ' + cnt + '/' + target + '</span>';
             });
-            quotaPillsEl.innerHTML = quotaHtml || '<span style="color:#64748b;">Chưa có dữ liệu Part</span>';
+            quotaPillsEl.innerHTML = quotaHtml;
+            if (quotaBarEl) {
+                quotaBarEl.style.display = quotaHtml !== '' ? 'flex' : 'none';
+            }
         }
+
+        document.querySelectorAll('.srev-question-nav-cell').forEach(function (cell, index) {
+            var sIdx = cell.dataset.navSidx;
+            var qIdx = cell.dataset.navQidx;
+            if (!document.getElementById('srev-question-' + sIdx + '-' + qIdx)) {
+                cell.remove();
+            } else {
+                cell.dataset.navIndex = String(index);
+            }
+        });
 
         var elTotal = document.getElementById('srev-stat-total');
         var elValid = document.getElementById('srev-stat-valid');
@@ -1325,7 +1432,7 @@
         if (elValid) elValid.textContent = 'Hợp lệ: ' + validQuestions;
         if (elError) elError.textContent = 'Lỗi: ' + errorQuestions;
         if (elImg) elImg.textContent = 'Có ảnh: ' + imageCount;
-        if (elTrs) elTrs.textContent = 'Transcript TTS: ' + transcriptCount;
+        if (elTrs) elTrs.textContent = 'Có lời thoại: ' + transcriptCount;
     }
 
     function handleStagingImageSelected(sIdx, input) {
@@ -1359,6 +1466,7 @@
             emptyWrap.classList.add('srev-is-hidden');
             emptyWrap.style.display = 'none';
         }
+        recalculateReviewStats();
         if (mediaHidden) mediaHidden.value = '__PENDING_UPLOAD__:' + file.name;
 
         var setCard = document.getElementById('srev-set-' + sIdx);
@@ -1442,6 +1550,7 @@
             emptyWrap.classList.add('srev-is-hidden');
             emptyWrap.style.display = 'none';
         }
+        recalculateReviewStats();
 
         if (uploadUrl && csrfToken && window.fetch) {
             var fd = new FormData();
@@ -1600,16 +1709,16 @@
             var blockingCards = commitForm.querySelectorAll('.review-set-card[data-has-error="1"]');
             var criticalBadges = [];
             blockingCards.forEach(function (c) {
-                c.querySelectorAll('.srev-set-dyn-err .srev-err-badge, .srev-q-dyn-err .srev-err-badge').forEach(function (b) {
+                c.querySelectorAll('.srev-field-err:not(.srev-is-hidden), .srev-set-group-err:not(.srev-is-hidden)').forEach(function (b) {
                     var txt = b.textContent.trim();
-                    if (txt.indexOf('Cụm Questions') !== -1 || txt.indexOf('trùng lặp') !== -1 || txt.indexOf('đáp án đúng') !== -1 || txt.indexOf('Thiếu phương án') !== -1) {
+                    if (txt.indexOf('Cụm Questions') !== -1 || txt.indexOf('trùng lặp') !== -1 || txt.indexOf('Chưa chọn đáp án đúng') !== -1 || txt.indexOf('Chưa đủ phương án') !== -1) {
                         criticalBadges.push(txt);
                     }
                 });
             });
             if (criticalBadges.length > 0) {
                 e.preventDefault();
-                alert('Không thể lưu vào Ngân hàng đề vì còn lỗi kiểm định:\n\n- ' + criticalBadges.slice(0, 5).join('\n- '));
+                alert('Vui lòng kiểm tra các câu bị lỗi trước khi lưu:\n\n- ' + criticalBadges.slice(0, 5).join('\n- '));
                 if (blockingCards[0]) {
                     blockingCards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
@@ -1643,6 +1752,8 @@
                 var qBoxes = formPane.querySelectorAll('.srev-q-box');
                 qBoxes.forEach(function (box, idx) {
                     var seqEl = box.querySelector('input[name$="[seq]"]');
+                    var internalIdEl = box.querySelector('input[name$="[internal_id]"]');
+                    var sourceSeqEl = box.querySelector('input[name$="[source_seq]"]');
                     var diffEl = box.querySelector('input[name$="[difficulty]"]');
                     var qMediaEl = box.querySelector('input[name$="[media_url]"]');
                     var contentEl = box.querySelector('textarea[name$="[content]"]');
@@ -1658,6 +1769,8 @@
                     });
 
                     questionsPayload.push({
+                        internal_id: internalIdEl ? internalIdEl.value : ('q_' + idx),
+                        source_seq: (sourceSeqEl && sourceSeqEl.value !== '') ? Number(sourceSeqEl.value) : null,
                         seq: seqEl ? seqEl.value : (idx + 1),
                         difficulty: diffEl ? diffEl.value : 'UNSET',
                         media_url: qMediaEl ? qMediaEl.value : '',

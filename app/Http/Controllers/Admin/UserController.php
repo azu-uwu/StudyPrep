@@ -29,7 +29,7 @@ class UserController extends Controller
             $perPage = 20;
         }
 
-        $query = User::query()->withCount('attempts');
+        $query = User::query()->withCount(['attempts', 'userVocabularies']);
 
         // 1. Search by Full Name, Email, Username, or numeric ID
         if ($search !== '') {
