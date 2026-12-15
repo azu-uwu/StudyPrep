@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Feedback;
 use App\Models\Question;
 use App\Models\ScoreResult;
 use App\Models\TestAttempt;
@@ -49,44 +48,12 @@ class DashboardController extends Controller
             'week' => (clone $submittedAttempts)->whereBetween('submitted_at', [$weekStart, $weekEnd])->count(),
         ];
 
-        $pendingFeedbackQuery = Feedback::query()
-            ->where('status', 'PENDING')
-            ->whereHas('question');
-
-        $feedbackStats = [
-            'pending' => (clone $pendingFeedbackQuery)->count(),
-        ];
-
-        $recentAttempts = TestAttempt::query()
-            ->with([
-                'user:user_id,full_name,email,avatar_url',
-                'testForm:test_form_id,title',
-                'scoreResult:result_id,attempt_id,listening_score,reading_score,total_score,graded_at',
-            ])
-            ->orderByDesc('submitted_at')
-            ->orderByDesc('attempt_id')
-            ->limit(5)
-            ->get();
-
-        $pendingFeedback = $pendingFeedbackQuery
-            ->with([
-                'question.section.skill',
-                'user:user_id,full_name,email',
-            ])
-            ->orderByDesc('created_at')
-            ->orderByDesc('feedback_id')
-            ->limit(5)
-            ->get();
-
         return view('admin.dashboard', [
             'userStats' => $userStats,
             'testStats' => $testStats,
             'questionStats' => $questionStats,
             'attemptStats' => $attemptStats,
-            'feedbackStats' => $feedbackStats,
             'vocabularyTotal' => Vocabulary::query()->count(),
-            'recentAttempts' => $recentAttempts,
-            'pendingFeedback' => $pendingFeedback,
             'weeklyChart' => $this->weeklySubmissionChart($weekStart, $weekEnd),
             'greeting' => $this->greetingFor(now()),
         ]);

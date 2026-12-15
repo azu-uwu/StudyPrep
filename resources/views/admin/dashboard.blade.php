@@ -91,68 +91,6 @@
             <canvas id="admin-trend-chart" aria-label="Biểu đồ lượt nộp bài trong tuần"></canvas>
         </div>
     </section>
-
-    {{-- 4. Phản ánh câu hỏi & Lượt thi gần đây --}}
-    <section class="admin-queue-card">
-        <div class="admin-queue-header">
-            <div>
-                <h2 class="admin-queue-title">Phản ánh câu hỏi & Lượt thi gần đây</h2>
-                <p class="admin-queue-subtitle">Phản ánh câu hỏi cần kiểm tra và danh sách lượt thi thử mới nhất</p>
-            </div>
-            <a href="#xem-tat-ca" class="admin-queue-link">
-                Xem tất cả ({{ $feedbackStats['pending'] }})
-            </a>
-        </div>
-
-        <div class="admin-queue-list">
-            @forelse ($pendingFeedback as $feedback)
-                    <div class="admin-queue-item">
-                        <div class="admin-queue-item-left">
-                            <div class="admin-queue-icon-badge">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
-                                    <line x1="4" y1="22" x2="4" y2="15"></line>
-                                </svg>
-                            </div>
-                            <div class="admin-queue-info">
-                                <div class="admin-queue-item-title-row">
-                                    <span class="admin-queue-item-title">
-                                        Phản ánh câu hỏi #Q-{{ $feedback->question?->question_id }} ({{ $feedback->question?->section?->name ?? 'Chưa phân loại' }})
-                                    </span>
-                                    <span class="admin-status-pill">Cần duyệt</span>
-                                </div>
-                                <div class="admin-queue-item-desc">
-                                    {{ $feedback->user?->full_name ?? $feedback->user?->email }}:
-                                    {{ \Illuminate\Support\Str::limit($feedback->content, 95) }}
-                                </div>
-                                <div class="admin-queue-item-time">
-                                    Gửi cách đây {{ $feedback->created_at?->diffForHumans(null, true) ?? '—' }}
-                                </div>
-                            </div>
-                        </div>
-                        <div>
-                            <a href="{{ route('admin.questions.index', ['search' => $feedback->question?->question_id]) }}" class="admin-queue-action-btn">
-                                Xem câu hỏi
-                            </a>
-                        </div>
-                    </div>
-            @empty
-                <p class="admin-queue-item">Không có phản ánh câu hỏi cần duyệt.</p>
-            @endforelse
-        </div>
-
-        {{-- Phục vụ dữ liệu ngữ cảnh & kiểm thử --}}
-        @if (isset($recentAttempts) && $recentAttempts->isEmpty())
-            <span class="sr-only">Chưa có lượt thi thử nào trong hệ thống.</span>
-        @elseif (isset($recentAttempts))
-            <div class="sr-only">
-                @foreach ($recentAttempts as $attempt)
-                    <span>{{ $attempt->user->full_name ?? '' }}</span>
-                    <span>{{ $attempt->testForm->title ?? '' }}</span>
-                @endforeach
-            </div>
-        @endif
-    </section>
 @endsection
 
 @push('scripts')
