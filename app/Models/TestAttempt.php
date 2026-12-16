@@ -25,11 +25,17 @@ class TestAttempt extends Model
 
     public const SESSION_TYPE_FULL_TEST = 'FULL_TEST';
 
+    public const SESSION_TYPE_MINI_TEST = 'MINI_TEST';
+
+    public const SESSION_TYPE_PLACEMENT_TEST = 'PLACEMENT_TEST';
+
     public const SESSION_TYPE_EXAM = 'EXAM';
 
     public const STATUS_IN_PROGRESS = 'IN_PROGRESS';
 
     public const STATUS_COMPLETED = 'COMPLETED';
+
+    public const STATUS_ABANDONED = 'ABANDONED';
 
     public $timestamps = false;
 

@@ -177,7 +177,8 @@
     .toeic-page .exam-subitem > *:last-child { flex: 0 0 auto; }
 
     /* Nút bắt đầu bài thi */
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"] {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"],
+    .toeic-page .exam-quick-start-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -190,42 +191,56 @@
         background: linear-gradient(135deg, #625cff 0%, #4941ed 100%);
         color: #fff;
         box-shadow: 0 4px 10px #514bff2b, inset 0 1px 0 #ffffff30;
+        font-family: inherit;
         font-size: 12px;
         font-weight: 800;
         line-height: 1;
         text-decoration: none;
         white-space: nowrap;
+        cursor: pointer;
         transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
     }
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]::after {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]::after,
+    .toeic-page .exam-quick-start-btn::after {
         content: "→";
         font-size: 16px;
         line-height: 1;
         transition: transform .18s ease;
     }
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:hover {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:hover,
+    .toeic-page .exam-quick-start-btn:hover {
         transform: translateY(-2px);
         background: linear-gradient(135deg, #716bff 0%, #5148f5 100%);
         box-shadow: 0 7px 16px #514bff3b;
     }
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:hover::after {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:hover::after,
+    .toeic-page .exam-quick-start-btn:hover::after {
         transform: translateX(3px);
     }
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:focus-visible {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:focus-visible,
+    .toeic-page .exam-quick-start-btn:focus-visible {
         outline: 3px solid #514bff40;
         outline-offset: 3px;
     }
-    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:active {
+    .toeic-page .exam-subitem > a[href*="thi-thu/gioi-thieu-de"]:active,
+    .toeic-page .exam-quick-start-btn:active {
         transform: translateY(0);
         box-shadow: 0 2px 5px #514bff25;
     }
+    .toeic-page .exam-icon--emerald { background: #ecfdf5; color: #059669; }
+    .toeic-page .exam-tag--emerald { background: #ecfdf5; color: #047857; }
     @media (max-width: 850px) {
         .toeic-page .toeic-hero { padding: 24px; }
         .toeic-page .info-grid { grid-template-columns: minmax(0, 1fr) minmax(220px, .75fr); }
         .toeic-page .exam-row { align-items: flex-start; }
     }
     @media (max-width: 640px) {
-        .toeic-page { padding-top: 0; }
+        .toeic-page { padding-top: 0; overflow-x: hidden; }
+        .toeic-page .create-modal { width: 100%; padding: 18px 16px; }
+        .toeic-page .create-modal-actions { flex-direction: column-reverse; }
+        .toeic-page .create-modal-actions button { width: 100%; }
+        .toeic-page .list-heading-row { flex-direction: column; align-items: stretch; }
+        .toeic-page .create-exam-btn { width: 100%; }
         .toeic-page .toeic-hero { align-items: stretch; flex-direction: column; gap: 18px; padding: 22px 18px; border-radius: 17px; }
         .toeic-page .hero-stat { flex-basis: auto; width: 100%; }
         .toeic-page .info-grid { grid-template-columns: 1fr; gap: 12px; margin-bottom: 25px; }
@@ -352,7 +367,7 @@
                         </span>
                     </span>
                     <span class="exam-category-end">
-                        <span class="exam-count">{{ count($placementTests ?? []) }} bài thi</span>
+                        <span class="exam-count">{{ count($placementTests ?? []) + 1 }} bài thi</span>
                         <span class="exam-chevron" aria-hidden="true">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="6 9 12 15 18 9"></polyline>
@@ -361,7 +376,7 @@
                     </span>
                 </button>
                 <div class="exam-sublist" id="placement-tests">
-                    @forelse($placementTests ?? [] as $exam)
+                    @foreach($placementTests ?? [] as $exam)
                     <div class="exam-subitem">
                         <div class="exam-subitem-copy">
                             <span class="exam-subitem-title">{{ $exam['title'] }}</span>
@@ -369,11 +384,69 @@
                         </div>
                         <a href="{{ route('thi-thu.gioi-thieu-de', $exam['id']) }}" data-require-auth>Bắt đầu</a>
                     </div>
-                    @empty
-                    <div class="exam-subitem" style="color: #8b94a9; font-size: 12px; padding: 12px 0;">
-                        Chưa có bài kiểm tra đầu vào nào. Bạn có thể chọn các đề TOEIC bên dưới.
+                    @endforeach
+                    <div class="exam-subitem">
+                        <div class="exam-subitem-copy">
+                            <span class="exam-subitem-title">Đề kiểm tra đầu vào tự động (Placement Test)</span>
+                            <span class="exam-subitem-details">Tự động tổng hợp đủ 7 Part từ ngân hàng câu hỏi · 45 phút · Đánh giá trình độ nhanh</span>
+                        </div>
+                        <form method="POST" action="{{ route('thi-thu.tao-de-moi') }}" style="margin: 0;">
+                            @csrf
+                            <input type="hidden" name="type" value="Kiểm tra đầu vào">
+                            <input type="hidden" name="name" value="Kiểm tra đầu vào TOEIC (Placement Test)">
+                            <button type="submit" class="exam-quick-start-btn" data-require-auth>Bắt đầu</button>
+                        </form>
                     </div>
-                    @endforelse
+                </div>
+            </article>
+
+            {{-- Loại đề: TOEIC Mini Test --}}
+            <article class="exam-category">
+                <button class="exam-category-toggle" type="button" aria-expanded="true" aria-controls="mini-tests">
+                    <span class="exam-main">
+                        <span class="exam-icon exam-icon--emerald" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <polyline points="12 6 12 12 16 14"></polyline>
+                            </svg>
+                        </span>
+                        <span class="exam-category-copy">
+                            <span class="exam-meta"><span class="exam-tag exam-tag--emerald">MINI TEST</span><span class="exam-note">Đề rút gọn 60 phút</span></span>
+                            <span class="exam-name">TOEIC Mini Test</span>
+                            <span class="exam-details">Phiên bản rút gọn đủ 7 Part Listening &amp; Reading · 60 phút</span>
+                        </span>
+                    </span>
+                    <span class="exam-category-end">
+                        <span class="exam-count">{{ count($miniTests ?? []) + 1 }} bài thi</span>
+                        <span class="exam-chevron" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </span>
+                    </span>
+                </button>
+                <div class="exam-sublist" id="mini-tests">
+                    @foreach($miniTests ?? [] as $exam)
+                    <div class="exam-subitem">
+                        <div class="exam-subitem-copy">
+                            <span class="exam-subitem-title">{{ $exam['title'] }}</span>
+                            <span class="exam-subitem-details">{{ $exam['questions_count'] }} câu hỏi · {{ $exam['duration'] }} phút · {{ $exam['parts_summary'] }}</span>
+                        </div>
+                        <a href="{{ route('thi-thu.gioi-thieu-de', $exam['id']) }}" data-require-auth>Bắt đầu</a>
+                    </div>
+                    @endforeach
+                    <div class="exam-subitem">
+                        <div class="exam-subitem-copy">
+                            <span class="exam-subitem-title">TOEIC Mini Test ngẫu nhiên (Đề rút gọn 60 phút)</span>
+                            <span class="exam-subitem-details">Tự động sinh đề rút gọn chuẩn ETS giữ nguyên cụm câu hỏi Part 3, 4, 6, 7 · 60 phút</span>
+                        </div>
+                        <form method="POST" action="{{ route('thi-thu.tao-de-moi') }}" style="margin: 0;">
+                            @csrf
+                            <input type="hidden" name="type" value="TOEIC Mini Test">
+                            <input type="hidden" name="name" value="TOEIC Mini Test ngẫu nhiên">
+                            <button type="submit" class="exam-quick-start-btn" data-require-auth>Bắt đầu</button>
+                        </form>
+                    </div>
                 </div>
             </article>
 
@@ -473,7 +546,7 @@
                 <line x1="12" y1="9" x2="12" y2="13"></line>
                 <line x1="12" y1="17" x2="12.01" y2="17"></line>
             </svg>
-            <span><strong>Lưu ý trước khi thi:</strong> Hãy chuẩn bị đủ thời gian và kết nối Internet ổn định. Việc trừ lượt, ghi nhận vi phạm và chấm điểm thực tế cần được kết nối với backend để phản ánh chính xác trạng thái tài khoản.</span>
+            <span><strong>Lưu ý trước khi thi:</strong> Hãy chuẩn bị đủ thời gian, thiết bị âm thanh và kết nối Internet ổn định trước khi bắt đầu. Hệ thống sẽ tự động lưu tiến trình và chấm điểm ngay sau khi bạn nộp bài.</span>
         </div>
     </section>
 </div>
@@ -487,9 +560,14 @@
                 @csrf
                 <label for="newExamType">Loại bài thi</label>
                 <select id="newExamType" name="type" required>
-                    <option value="TOEIC Listening & Reading">TOEIC Listening &amp; Reading</option>
-                    <option value="Kiểm tra đầu vào">Kiểm tra đầu vào</option>
-                    <option value="TOEIC Speaking & Writing">TOEIC Speaking &amp; Writing</option>
+                    <option value="TOEIC Listening & Reading">TOEIC Listening &amp; Reading (Full Test · 120 phút)</option>
+                    <option value="TOEIC Mini Test">TOEIC Mini Test (Rút gọn · 60 phút)</option>
+                    <option value="Kiểm tra đầu vào">Kiểm tra đầu vào (Placement Test · 45 phút)</option>
+                    <option value="TOEIC Listening">TOEIC Listening (Đơn kỹ năng · 45 phút)</option>
+                    <option value="TOEIC Reading">TOEIC Reading (Đơn kỹ năng · 75 phút)</option>
+                    <option value="TOEIC Speaking">TOEIC Speaking (Đơn kỹ năng · 20 phút)</option>
+                    <option value="TOEIC Writing">TOEIC Writing (Đơn kỹ năng · 60 phút)</option>
+                    <option value="TOEIC Speaking & Writing">TOEIC Speaking &amp; Writing (Full S&amp;W · 80 phút)</option>
                 </select>
                 <div style="height:14px"></div>
                 <label for="newExamName">Tên đề thi</label>
@@ -502,24 +580,6 @@
         </section>
     </div>
 </div>
-
-<!-- <x-modal id="confirm-test-modal" title="Xác nhận bắt đầu bài thi thử" maxWidth="520px">
-    <p style="margin: 0 0 12px; font-size: 14px; color: #334155; line-height: 1.7;">
-        Bạn chuẩn bị bắt đầu bài thi thử. Khi chọn <strong>“Vào thi &amp; Toàn màn hình”</strong>, hệ thống sẽ chuyển sang giao diện làm bài.
-    </p>
-    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 14px; margin-bottom: 16px; font-size: 13px; color: #92400e; line-height: 1.7;">
-        ⚠️ Một lượt thi sẽ được sử dụng.<br>
-        ⚠️ Trình duyệt sẽ yêu cầu chế độ toàn màn hình.<br>
-        ⚠️ Hệ thống có thể ghi nhận khi bạn rời khỏi cửa sổ thi.
-    </div>
-    <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.6;">
-        Đảm bảo bạn đã sẵn sàng trước khi bắt đầu. Hiện tại thao tác khởi tạo lượt thi cần được tích hợp với backend.
-    </p>
-    <x-slot:actions>
-        <x-button variant="neutral" data-sp-modal-close>Huỷ bỏ</x-button>
-        <x-button variant="success" onclick="startFullscreenExam()">Vào thi &amp; Toàn màn hình</x-button>
-    </x-slot:actions>
-</x-modal> -->
 
 <script>
     // Script đặt trực tiếp trong view để không phụ thuộc @stack('scripts') của layout.

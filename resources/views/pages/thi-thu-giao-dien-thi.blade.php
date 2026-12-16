@@ -217,6 +217,80 @@
     .directions-btn-start:hover {
         background: #0369a1;
     }
+    .directions-audio-bar {
+        margin-top: 20px;
+        padding: 12px 14px;
+        border: 1px solid #bae6fd;
+        border-radius: 10px;
+        background: #f0f9ff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .directions-audio-btn {
+        border: none;
+        border-radius: 8px;
+        background: #0284c7;
+        color: #ffffff;
+        font-size: 12.5px;
+        font-weight: 750;
+        padding: 8px 14px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background 0.15s;
+    }
+    .directions-audio-btn:hover {
+        background: #0369a1;
+    }
+    .directions-audio-status {
+        font-size: 12px;
+        font-weight: 650;
+        color: #0369a1;
+        flex: 1;
+        min-width: 160px;
+    }
+    .network-status-banner {
+        position: fixed;
+        top: 56px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 12000;
+        max-width: min(92vw, 680px);
+        padding: 11px 16px;
+        border-radius: 10px;
+        border: 1px solid #fca5a5;
+        background: #fef2f2;
+        color: #991b1b;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+        font-size: 12.5px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .network-status-banner.is-online {
+        border-color: #86efac;
+        background: #f0fdf4;
+        color: #166534;
+    }
+    .network-status-banner[hidden] {
+        display: none !important;
+    }
+    .network-status-close {
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-size: 16px;
+        font-weight: 800;
+        cursor: pointer;
+        padding: 2px 6px;
+        line-height: 1;
+    }
 
     /* MAIN EXAM WORKSPACE */
     .exam-workspace {
@@ -761,6 +835,140 @@
         color: #64748b;
         margin-top: 6px;
     }
+    .writing-task-hint {
+        font-size: 11.5px;
+        color: #4338ca;
+        background: #eef2ff;
+        border: 1px solid #c7d2fe;
+        border-radius: 8px;
+        padding: 7px 10px;
+        margin-bottom: 10px;
+        line-height: 1.5;
+        font-weight: 600;
+    }
+    .writing-keywords-card {
+        margin-top: 12px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        border: 1.5px solid #c7d2fe;
+        background: linear-gradient(180deg, #f5f7ff 0%, #ffffff 100%);
+    }
+    .writing-card-eyebrow {
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #4338ca;
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .writing-keyword-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+    .writing-keyword-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 5px 14px;
+        border-radius: 999px;
+        background: #4f46e5;
+        color: #ffffff;
+        font-size: 13.5px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        box-shadow: 0 2px 6px rgba(79, 70, 229, 0.22);
+    }
+    .writing-keyword-note {
+        margin: 0;
+        font-size: 12px;
+        color: #475569;
+        line-height: 1.55;
+    }
+    .writing-email-card {
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #ffffff;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        margin-bottom: 12px;
+    }
+    .writing-email-topbar {
+        background: #f1f5f9;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 9px 14px;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #334155;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .writing-email-headers {
+        padding: 12px 16px;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        display: grid;
+        gap: 6px;
+    }
+    .writing-email-header-row {
+        display: grid;
+        grid-template-columns: 74px 1fr;
+        gap: 8px;
+        font-size: 13px;
+        line-height: 1.5;
+        align-items: baseline;
+    }
+    .writing-email-header-label {
+        font-weight: 800;
+        color: #475569;
+    }
+    .writing-email-header-value {
+        color: #0f172a;
+        font-weight: 600;
+        word-break: break-word;
+    }
+    .writing-email-body {
+        padding: 14px 16px;
+        font-size: 13.5px;
+        color: #1e293b;
+        line-height: 1.75;
+        white-space: pre-line;
+    }
+    .writing-directions-card {
+        padding: 13px 16px;
+        border-radius: 12px;
+        border: 1px solid #bae6fd;
+        border-left: 4px solid #0284c7;
+        background: #f0f9ff;
+        color: #0c4a6e;
+        font-size: 13.5px;
+        line-height: 1.65;
+    }
+    .writing-directions-label {
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #0369a1;
+        margin-bottom: 5px;
+    }
+    .writing-essay-card {
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid #cbd5e1;
+        border-left: 4px solid #4f46e5;
+        background: #f8fafc;
+        color: #0f172a;
+        font-size: 14px;
+        line-height: 1.75;
+        white-space: pre-line;
+    }
 
     /* MODAL */
     .exam-modal-backdrop {
@@ -991,6 +1199,75 @@
         background: #f1f5f9;
         color: #0f172a;
     }
+
+    /* RESPONSIVE MOBILE 375x812 (US07_68) */
+    html, body {
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+    @media (max-width: 768px) {
+        .exam-topbar {
+            height: auto;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 8px 10px;
+        }
+        .topbar-left, .topbar-center, .topbar-right {
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .topbar-logo {
+            font-size: 15px;
+        }
+        .topbar-nav-btn, .topbar-explain-btn, .topbar-action-icon {
+            font-size: 11px;
+            padding: 6px 8px;
+        }
+        .exam-workspace, .exam-workspace.with-explanation {
+            grid-template-columns: 1fr;
+            padding: 10px;
+            gap: 10px;
+            min-height: auto;
+        }
+        .exam-panel, .explain-panel {
+            padding: 12px;
+            min-width: 0;
+            max-width: 100%;
+        }
+        .palette-popover {
+            position: fixed;
+            top: 96px;
+            left: 10px;
+            right: 10px;
+            width: auto;
+            max-width: calc(100vw - 20px);
+        }
+        .directions-container {
+            margin: 16px auto;
+            padding: 0 10px;
+        }
+        .directions-card {
+            padding: 20px 14px;
+            min-height: auto;
+        }
+        .exam-audio-bar {
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 8px 10px;
+        }
+        .choice-row {
+            width: 100%;
+            word-break: break-word;
+        }
+        .exam-modal-actions {
+            flex-direction: column-reverse;
+            align-items: stretch;
+        }
+        .exam-modal-actions button {
+            width: 100%;
+            justify-content: center;
+        }
+    }
 </style>
 </head>
 <body class="exam-fullscreen-body">
@@ -999,6 +1276,12 @@
 <div class="anticheat-mouse-banner" id="antiCheatMouseBanner" hidden>
     <span>⚠️</span>
     <span id="antiCheatMouseText">Cảnh báo chống gian lận: Không được di chuột ra khỏi màn hình làm bài hoặc mở tab khác!</span>
+</div>
+
+<!-- THÔNG BÁO MẤT MẠNG / LƯU NHÁP AN TOÀN -->
+<div class="network-status-banner" id="networkStatusBanner" role="alert" hidden>
+    <span id="networkStatusText">Mất kết nối mạng! Đáp án đã được lưu nháp an toàn trên trình duyệt.</span>
+    <button type="button" class="network-status-close" id="btnCloseNetworkBanner" aria-label="Đóng thông báo">×</button>
 </div>
 
 <!-- MÀN HÌNH KHÓA TOÀN MÀN HÌNH CHỐNG GIAN LẬN -->
@@ -1142,6 +1425,11 @@
         <div class="directions-card-body" id="dirPartBody">
             Directions: For each question, you will listen to four short statements about a picture in your test book...
         </div>
+        <div class="directions-audio-bar" id="dirAudioBar" style="display: none;">
+            <button type="button" class="directions-audio-btn" id="btnDirAudioPlay">▶ Nghe hướng dẫn ETS</button>
+            <span class="directions-audio-status" id="dirAudioStatus">Nhấn để nghe audio hướng dẫn chuẩn TOEIC ETS</span>
+            <audio id="dirAudioElement" preload="none"></audio>
+        </div>
         <button type="button" class="directions-btn-start" id="btnStartPart">BẮT ĐẦU</button>
     </div>
 </div>
@@ -1176,6 +1464,9 @@
         <!-- Hình ảnh câu hỏi (Part 1, v.v.) -->
         <div class="image-preview-container" id="imageBox" style="display: none;">
             <img id="imageElement" src="" alt="Hình ảnh câu hỏi">
+            <div id="imageFallbackNotice" style="display: none; padding: 14px 16px; border-radius: 10px; border: 1px dashed #cbd5e1; background: #f8fafc; color: #475569; font-size: 12px; text-align: center;">
+                Không tải được tệp hình ảnh minh họa từ máy chủ. Bạn vẫn có thể nghe audio và chọn đáp án bình thường.
+            </div>
         </div>
 
         <!-- Stimulus Reading Comprehension (Part 6, Part 7) -->
@@ -1190,6 +1481,9 @@
         <div class="prompt-text-box" id="promptBox" style="display: none;">
             <p id="promptTextContent" style="margin: 0; font-size: 13.5px;"></p>
         </div>
+
+        <!-- Khung đề bài chuyên biệt cho TOEIC Writing (Part 1: Từ gợi ý, Part 2: Email + Yêu cầu, Part 3: Bài luận) -->
+        <div id="writingPromptContainer" style="display: none;"></div>
     </section>
 
     <!-- CỘT 2: GIẢI THÍCH (Ở GIỮA - TOGGLEABLE) -->
@@ -1215,7 +1509,7 @@
     <!-- CỘT 3: CHỌN ĐÁP ÁN (BÊN PHẢI) -->
     <section class="exam-panel right-panel">
         <div class="right-panel-header">
-            <h2 class="right-panel-title">Chọn đáp án</h2>
+            <h2 class="right-panel-title" id="rightPanelTitle">Chọn đáp án</h2>
             <button type="button" id="btnDirectionsReview" style="border:none; background:transparent; color:#0284c7; font-size:11px; font-weight:700; cursor:pointer;">Hướng dẫn Part</button>
         </div>
 
@@ -1240,7 +1534,8 @@
 
         <!-- Chế độ Viết Writing -->
         <div class="writing-box hidden" id="writingModeBox">
-            <h3 style="margin: 0 0 10px; font-size: 13px;">Bài viết của bạn:</h3>
+            <h3 style="margin: 0 0 8px; font-size: 13px;" id="writingBoxHeading">Bài viết của bạn:</h3>
+            <div class="writing-task-hint" id="writingTaskHint" style="display: none;"></div>
             <textarea class="writing-textarea" id="writingInputArea" placeholder="Nhập bài viết của bạn tại đây..."></textarea>
             <div class="writing-stats">
                 <span id="writingWordCount">0 từ</span>
@@ -1321,6 +1616,9 @@
     const flatQuestions = @json($flatQuestions);
     const partDirections = @json($partDirections);
     const totalQuestions = {{ (int) $totalQuestions }};
+    const examListUrl = @json(route('thi-thu'));
+    const currentAttemptId = {{ (int) ($attempt->attempt_id ?? 0) }};
+    const draftStorageKey = currentAttemptId > 0 ? ('studyprep_exam_draft_' + currentAttemptId) : null;
     let remainingSeconds = Math.max(0, Math.floor(Number({{ max(0, (int) floor((float) $remainingSeconds)) }}) || 0));
 
     let currentClusterIdx = 0;
@@ -1331,7 +1629,7 @@
     const bookmarkedQuestions = {};
     const seenDirections = {};
 
-    // Khởi tạo câu trả lời đã lưu
+    // Khởi tạo câu trả lời đã lưu từ server
     flatQuestions.forEach(function (fq) {
         if (fq.saved_answer) {
             userAnswers[fq.question_id] = fq.saved_answer;
@@ -1342,6 +1640,58 @@
             speakingMetaByQuestion[fq.question_id] = fq.saved_speaking_meta;
         }
     });
+
+    function saveDraftToLocalStorage() {
+        if (!draftStorageKey) return;
+        try {
+            window.localStorage.setItem(draftStorageKey, JSON.stringify({
+                answers: userAnswers,
+                speakingMeta: speakingMetaByQuestion,
+                updatedAt: Date.now()
+            }));
+        } catch (e) {}
+    }
+
+    function clearDraftFromLocalStorage() {
+        if (!draftStorageKey) return;
+        try {
+            window.localStorage.removeItem(draftStorageKey);
+            if (currentAttemptId > 0) {
+                window.localStorage.removeItem('studyprep_exam_violations_' + currentAttemptId);
+            }
+        } catch (e) {}
+    }
+
+    function restoreDraftFromLocalStorage() {
+        if (!draftStorageKey) return false;
+        try {
+            const raw = window.localStorage.getItem(draftStorageKey);
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            let restored = false;
+            if (parsed && parsed.answers && typeof parsed.answers === 'object') {
+                Object.keys(parsed.answers).forEach(function (qId) {
+                    const val = parsed.answers[qId];
+                    if (val !== null && val !== undefined && String(val).trim() !== '' && !userAnswers[qId]) {
+                        userAnswers[qId] = val;
+                        restored = true;
+                    }
+                });
+            }
+            if (parsed && parsed.speakingMeta && typeof parsed.speakingMeta === 'object') {
+                Object.keys(parsed.speakingMeta).forEach(function (qId) {
+                    if (!speakingMetaByQuestion[qId]) {
+                        speakingMetaByQuestion[qId] = parsed.speakingMeta[qId];
+                    }
+                });
+            }
+            return restored;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    const restoredLocalDraft = restoreDraftFromLocalStorage();
 
     // Các phần tử DOM
     const topbarQuestionBadge = document.getElementById('topbarQuestionBadge');
@@ -1359,8 +1709,47 @@
     const directionsView = document.getElementById('directionsView');
     const dirPartTitle = document.getElementById('dirPartTitle');
     const dirPartBody = document.getElementById('dirPartBody');
+    const dirAudioBar = document.getElementById('dirAudioBar');
+    const btnDirAudioPlay = document.getElementById('btnDirAudioPlay');
+    const dirAudioStatus = document.getElementById('dirAudioStatus');
+    const dirAudioElement = document.getElementById('dirAudioElement');
     const btnStartPart = document.getElementById('btnStartPart');
     const btnDirectionsReview = document.getElementById('btnDirectionsReview');
+    const networkStatusBanner = document.getElementById('networkStatusBanner');
+    const networkStatusText = document.getElementById('networkStatusText');
+    const btnCloseNetworkBanner = document.getElementById('btnCloseNetworkBanner');
+
+    function showNetworkBanner(message, isOnlineStyle) {
+        if (!networkStatusBanner || !networkStatusText) return;
+        networkStatusText.textContent = message;
+        networkStatusBanner.classList.toggle('is-online', Boolean(isOnlineStyle));
+        networkStatusBanner.hidden = false;
+    }
+
+    function hideNetworkBanner() {
+        if (networkStatusBanner) {
+            networkStatusBanner.hidden = true;
+        }
+    }
+
+    if (btnCloseNetworkBanner) {
+        btnCloseNetworkBanner.addEventListener('click', hideNetworkBanner);
+    }
+
+    window.addEventListener('offline', function () {
+        saveDraftToLocalStorage();
+        showNetworkBanner('Mất kết nối Internet! Đáp án của bạn đang được tự động lưu nháp trên máy. Giữ nguyên trang và bấm Nộp bài / Lưu & Thoát lại khi có mạng.', false);
+    });
+
+    window.addEventListener('online', function () {
+        showNetworkBanner('Đã khôi phục kết nối Internet! Bạn có thể tiếp tục làm bài hoặc bấm Nộp bài / Lưu & Thoát ngay bây giờ.', true);
+        setTimeout(hideNetworkBanner, 5000);
+    });
+
+    if (restoredLocalDraft) {
+        showNetworkBanner('Đã khôi phục các đáp án lưu nháp gần nhất từ trình duyệt của bạn.', true);
+        setTimeout(hideNetworkBanner, 5000);
+    }
 
     const examWorkspace = document.getElementById('examWorkspace');
     const explainPanel = document.getElementById('explainPanel');
@@ -1382,15 +1771,20 @@
 
     const imageBox = document.getElementById('imageBox');
     const imageElement = document.getElementById('imageElement');
+    const imageFallbackNotice = document.getElementById('imageFallbackNotice');
     const stimulusBox = document.getElementById('stimulusBox');
     const stimulusTitle = document.getElementById('stimulusTitle');
     const stimulusText = document.getElementById('stimulusText');
     const promptBox = document.getElementById('promptBox');
     const promptTextContent = document.getElementById('promptTextContent');
+    const writingPromptContainer = document.getElementById('writingPromptContainer');
+    const rightPanelTitle = document.getElementById('rightPanelTitle');
 
     const clusterQuestionsList = document.getElementById('clusterQuestionsList');
     const speakingModeBox = document.getElementById('speakingModeBox');
     const writingModeBox = document.getElementById('writingModeBox');
+    const writingBoxHeading = document.getElementById('writingBoxHeading');
+    const writingTaskHint = document.getElementById('writingTaskHint');
     const writingInputArea = document.getElementById('writingInputArea');
     const writingWordCount = document.getElementById('writingWordCount');
     const writingCharCount = document.getElementById('writingCharCount');
@@ -1820,59 +2214,299 @@
         // Audio
         setupAudio(c.audio_url, c);
 
-        // Hình ảnh (Part 1, v.v.)
+        // Hình ảnh (Part 1, v.v.) — fallback thân thiện nếu tệp ảnh bị thiếu trên ổ đĩa (US07_64)
         if (c.media_url) {
             imageBox.style.display = 'block';
+            imageElement.style.display = 'block';
+            if (imageFallbackNotice) {
+                imageFallbackNotice.style.display = 'none';
+            }
+            imageElement.onload = function () {
+                imageElement.style.display = 'block';
+                if (imageFallbackNotice) imageFallbackNotice.style.display = 'none';
+            };
+            imageElement.onerror = function () {
+                imageElement.style.display = 'none';
+                if (imageFallbackNotice) imageFallbackNotice.style.display = 'block';
+            };
             imageElement.src = c.media_url;
         } else {
+            imageElement.onload = null;
+            imageElement.onerror = null;
             imageBox.style.display = 'none';
         }
 
-        // Stimulus (Part 6, Part 7; ẩn tiêu đề nội bộ question_set.title ở Part 1/Part 2 nếu không có nội dung stimulus)
-        const hasStimulusText = Boolean(c.stimulus_text && String(c.stimulus_text).trim() !== '');
-        const shouldShowStimulus = hasStimulusText || (!['PART1', 'PART2'].includes(c.section_code) && Boolean(c.title));
-        if (shouldShowStimulus) {
-            stimulusBox.style.display = 'block';
-            stimulusTitle.textContent = ['PART1', 'PART2'].includes(c.section_code) ? '' : (c.title || '');
-            var stimulusHtml = String(c.stimulus_text || '');
-            if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
-                var tmpStimulus = document.createElement('div');
-                tmpStimulus.innerHTML = stimulusHtml
-                    .replace(/<script[\s\S]*?<\/script>/gi, '')
-                    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-                Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
-                    if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
-                        el.replaceWith(document.createTextNode(el.textContent || ''));
-                    } else if (el.tagName === 'IMG') {
-                        el.style.maxWidth = '100%';
-                        el.style.height = 'auto';
-                        el.style.display = 'block';
+        // Ẩn tiêu đề kỹ thuật nội bộ của Admin (VD: "Cụm WRITING_T1 #30", "Cụm SPK_T2 #5")
+        function isInternalClusterTitle(titleStr) {
+            const t = String(titleStr || '').trim();
+            if (!t) return true;
+            return /^Cụm\s+(?:PART\d+|WRITING_T\d+|SPK_T\d+)\s*#\d+$/i.test(t);
+        }
+
+        // Tách cấu trúc Email TOEIC Writing Part 2 từ stimulus_text (kể cả trường hợp dính 1 dòng hoặc nằm trong content)
+        function parseWritingEmailData(rawStimulus, rawContent) {
+            const stim = String(rawStimulus || '').trim();
+            const cont = String(rawContent || '').trim();
+
+            function extractHeadersAndBody(text) {
+                if (!text) return { headers: [], body: '', prefix: '' };
+                // Chuẩn hóa trường hợp From:/To:/Subject:/Sent:/Date: bị nối liền không có dấu xuống dòng
+                const normalized = text
+                    .replace(/\r\n/g, '\n')
+                    .replace(/([^\n])((?:From|To|Subject|Sent|Date)\s*:)/gi, '$1\n$2');
+                const lines = normalized.split('\n');
+                const headers = [];
+                const bodyLines = [];
+                const prefixLines = [];
+                let seenHeader = false;
+                let endedHeaders = false;
+
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    const m = !endedHeaders ? line.match(/^(From|To|Subject|Sent|Date)\s*:\s*(.*)$/i) : null;
+                    if (m) {
+                        seenHeader = true;
+                        const label = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+                        headers.push({ label, value: (m[2] || '').trim() });
+                    } else if (!seenHeader) {
+                        if (line !== '') prefixLines.push(line);
+                    } else {
+                        endedHeaders = true;
+                        bodyLines.push(lines[i]);
                     }
-                });
-                stimulusText.innerHTML = tmpStimulus.innerHTML;
-            } else {
-                stimulusText.textContent = stimulusHtml;
+                }
+                return {
+                    headers,
+                    body: bodyLines.join('\n').trim(),
+                    prefix: prefixLines.join('\n').trim(),
+                };
             }
-        } else {
-            stimulusBox.style.display = 'none';
+
+            if (stim) {
+                const parsed = extractHeadersAndBody(stim);
+                return {
+                    headers: parsed.headers,
+                    body: parsed.body || (parsed.headers.length === 0 ? stim : ''),
+                    directions: cont,
+                };
+            }
+
+            // Fallback khi Admin lưu cả Directions + From/To/Subject/Sent chung trong questions.content
+            const parsedCont = extractHeadersAndBody(cont);
+            if (parsedCont.headers.length > 0) {
+                return {
+                    headers: parsedCont.headers,
+                    body: parsedCont.body,
+                    directions: parsedCont.prefix,
+                };
+            }
+
+            return { headers: [], body: '', directions: cont };
         }
 
-        // Prompt text cho Part 2 / Part 5 nếu không có stimulus
-        if (!c.stimulus_text && !c.media_url && !c.is_group && c.questions[0]?.content) {
-            promptBox.style.display = 'block';
-            promptTextContent.textContent = c.questions[0].content;
-        } else if (c.section_code === 'PART2') {
-            promptBox.style.display = 'block';
-            promptTextContent.textContent = 'Listen and choose correct answer';
-        } else {
+        function renderWritingLeftPanel(cluster) {
+            if (!writingPromptContainer) return;
+            writingPromptContainer.innerHTML = '';
+            const q = cluster.questions[0] || {};
+            const qContent = String(q.content || '').trim();
+            const qStimulus = String(cluster.stimulus_text || '').trim();
+            const sec = String(cluster.section_code || '').toUpperCase();
+
+            if (sec === 'WRITING_T1') {
+                const card = document.createElement('div');
+                card.className = 'writing-keywords-card';
+
+                const eyebrow = document.createElement('div');
+                eyebrow.className = 'writing-card-eyebrow';
+                eyebrow.textContent = 'TỪ GỢI Ý BẮT BUỘC (PROMPT WORDS)';
+                card.appendChild(eyebrow);
+
+                // Tách danh sách từ gợi ý (VD: "students, homework" hoặc "word1 / word2")
+                const rawWords = qContent || qStimulus;
+                const looksLikeKeywordList = rawWords.length > 0 && rawWords.length <= 90 && !/[.?!]/.test(rawWords);
+                const tokens = looksLikeKeywordList
+                    ? rawWords.split(/[,/;|]+/).map(function (s) { return s.trim(); }).filter(Boolean)
+                    : [];
+
+                if (tokens.length >= 2) {
+                    const pillsWrap = document.createElement('div');
+                    pillsWrap.className = 'writing-keyword-pills';
+                    tokens.forEach(function (kw) {
+                        const pill = document.createElement('span');
+                        pill.className = 'writing-keyword-pill';
+                        pill.textContent = kw;
+                        pillsWrap.appendChild(pill);
+                    });
+                    card.appendChild(pillsWrap);
+                } else if (rawWords) {
+                    const p = document.createElement('p');
+                    p.style.cssText = 'margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #1e1b4b; line-height: 1.6;';
+                    p.textContent = rawWords;
+                    card.appendChild(p);
+                }
+
+                const note = document.createElement('p');
+                note.className = 'writing-keyword-note';
+                note.textContent = 'Viết 1 câu hoàn chỉnh dựa vào bức tranh trên và sử dụng đầy đủ các từ gợi ý này (có thể chia thì/dạng từ phù hợp).';
+                card.appendChild(note);
+
+                writingPromptContainer.appendChild(card);
+                writingPromptContainer.style.display = 'block';
+                return;
+            }
+
+            if (sec === 'WRITING_T2') {
+                const emailData = parseWritingEmailData(qStimulus, qContent);
+
+                if (emailData.headers.length > 0 || emailData.body) {
+                    const emailCard = document.createElement('div');
+                    emailCard.className = 'writing-email-card';
+
+                    const topbar = document.createElement('div');
+                    topbar.className = 'writing-email-topbar';
+                    topbar.textContent = '✉ EMAIL ĐỀ BÀI (WRITTEN REQUEST)';
+                    emailCard.appendChild(topbar);
+
+                    if (emailData.headers.length > 0) {
+                        const headersBox = document.createElement('div');
+                        headersBox.className = 'writing-email-headers';
+                        emailData.headers.forEach(function (h) {
+                            const row = document.createElement('div');
+                            row.className = 'writing-email-header-row';
+                            const lbl = document.createElement('span');
+                            lbl.className = 'writing-email-header-label';
+                            lbl.textContent = h.label + ':';
+                            const val = document.createElement('span');
+                            val.className = 'writing-email-header-value';
+                            val.textContent = h.value;
+                            row.appendChild(lbl);
+                            row.appendChild(val);
+                            headersBox.appendChild(row);
+                        });
+                        emailCard.appendChild(headersBox);
+                    }
+
+                    if (emailData.body) {
+                        const bodyDiv = document.createElement('div');
+                        bodyDiv.className = 'writing-email-body';
+                        bodyDiv.textContent = emailData.body;
+                        emailCard.appendChild(bodyDiv);
+                    }
+
+                    writingPromptContainer.appendChild(emailCard);
+                }
+
+                if (emailData.directions) {
+                    const dirCard = document.createElement('div');
+                    dirCard.className = 'writing-directions-card';
+                    const dirLbl = document.createElement('div');
+                    dirLbl.className = 'writing-directions-label';
+                    dirLbl.textContent = 'Yêu cầu trả lời (Directions)';
+                    const dirText = document.createElement('div');
+                    dirText.style.whiteSpace = 'pre-line';
+                    dirText.textContent = emailData.directions;
+                    dirCard.appendChild(dirLbl);
+                    dirCard.appendChild(dirText);
+                    writingPromptContainer.appendChild(dirCard);
+                }
+
+                writingPromptContainer.style.display = 'block';
+                return;
+            }
+
+            // WRITING_T3 (Opinion Essay) hoặc các part Writing khác
+            const essayCard = document.createElement('div');
+            essayCard.className = 'writing-essay-card';
+            const essayEyebrow = document.createElement('div');
+            essayEyebrow.className = 'writing-card-eyebrow';
+            essayEyebrow.textContent = 'ĐỀ BÀI VIẾT LUẬN (OPINION ESSAY)';
+            essayCard.appendChild(essayEyebrow);
+
+            const essayBody = document.createElement('div');
+            essayBody.textContent = qContent || qStimulus;
+            essayCard.appendChild(essayBody);
+
+            writingPromptContainer.appendChild(essayCard);
+            writingPromptContainer.style.display = 'block';
+        }
+
+        // Stimulus (Part 6, Part 7; ẩn tiêu đề nội bộ question_set.title ở Part 1/Part 2 & Writing)
+        const hasStimulusText = Boolean(c.stimulus_text && String(c.stimulus_text).trim() !== '');
+        const hasCleanTitle = !isInternalClusterTitle(c.title);
+
+        if (c.is_writing) {
+            // Với Writing: dùng bộ hiển thị chuyên biệt cho từng Part (T1: Ảnh + Từ gợi ý, T2: Khung Email + Yêu cầu, T3: Đề luận)
+            if (c.section_code === 'WRITING_T3' && hasStimulusText) {
+                stimulusBox.style.display = 'block';
+                stimulusTitle.textContent = hasCleanTitle ? c.title : '';
+                stimulusText.textContent = String(c.stimulus_text || '');
+            } else {
+                stimulusBox.style.display = 'none';
+            }
             promptBox.style.display = 'none';
+            renderWritingLeftPanel(c);
+        } else {
+            if (writingPromptContainer) {
+                writingPromptContainer.style.display = 'none';
+                writingPromptContainer.innerHTML = '';
+            }
+            const shouldShowStimulus = hasStimulusText || (!['PART1', 'PART2'].includes(c.section_code) && hasCleanTitle);
+            if (shouldShowStimulus) {
+                stimulusBox.style.display = 'block';
+                stimulusTitle.textContent = (['PART1', 'PART2'].includes(c.section_code) || !hasCleanTitle) ? '' : (c.title || '');
+                var stimulusHtml = String(c.stimulus_text || '');
+                if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
+                    var tmpStimulus = document.createElement('div');
+                    tmpStimulus.innerHTML = stimulusHtml
+                        .replace(/<script[\s\S]*?<\/script>/gi, '')
+                        .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                    Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                        if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                            el.replaceWith(document.createTextNode(el.textContent || ''));
+                        } else if (el.tagName === 'IMG') {
+                            el.style.maxWidth = '100%';
+                            el.style.height = 'auto';
+                            el.style.display = 'block';
+                        }
+                    });
+                    stimulusText.innerHTML = tmpStimulus.innerHTML;
+                } else {
+                    stimulusText.textContent = stimulusHtml;
+                }
+            } else {
+                stimulusBox.style.display = 'none';
+            }
+
+            // Prompt text cho Part 2 / Part 5 / Speaking (kể cả SPK_T2 có ảnh + đề bài)
+            if (c.is_speaking && c.questions[0]?.content) {
+                promptBox.style.display = 'block';
+                promptTextContent.textContent = c.questions[0].content;
+            } else if (!c.stimulus_text && !c.media_url && !c.is_group && c.questions[0]?.content) {
+                promptBox.style.display = 'block';
+                promptTextContent.textContent = c.questions[0].content;
+            } else if (c.section_code === 'PART2') {
+                promptBox.style.display = 'block';
+                promptTextContent.textContent = 'Listen and choose correct answer';
+            } else {
+                promptBox.style.display = 'none';
+            }
         }
 
-        // Render Cột Phải: Các câu hỏi trắc nghiệm
+        // Render Cột Phải: Các câu hỏi trắc nghiệm / Speaking / Writing
         stopActiveSpeakingRecording(true);
         clusterQuestionsList.innerHTML = '';
         speakingModeBox.classList.add('hidden');
         writingModeBox.classList.add('hidden');
+
+        if (rightPanelTitle) {
+            if (c.is_writing) {
+                rightPanelTitle.textContent = 'Bài viết của bạn';
+            } else if (c.is_speaking) {
+                rightPanelTitle.textContent = 'Ghi âm trả lời';
+            } else {
+                rightPanelTitle.textContent = 'Chọn đáp án';
+            }
+        }
 
         if (c.is_speaking) {
             speakingModeBox.classList.remove('hidden');
@@ -1880,6 +2514,24 @@
         } else if (c.is_writing) {
             writingModeBox.classList.remove('hidden');
             const q = c.questions[0];
+            if (writingBoxHeading && writingTaskHint) {
+                if (c.section_code === 'WRITING_T1') {
+                    writingBoxHeading.textContent = 'Câu trả lời (Part 1 – Viết câu theo tranh):';
+                    writingTaskHint.textContent = 'Mục tiêu: Viết 1 câu tiếng Anh hoàn chỉnh mô tả bức tranh và dùng đủ các từ gợi ý.';
+                    writingTaskHint.style.display = 'block';
+                    writingInputArea.placeholder = 'Nhập 1 câu hoàn chỉnh dựa trên bức tranh và từ gợi ý...';
+                } else if (c.section_code === 'WRITING_T2') {
+                    writingBoxHeading.textContent = 'Email phản hồi (Part 2 – Respond to a Written Request):';
+                    writingTaskHint.textContent = 'Mục tiêu: Viết email phản hồi đúng ngữ cảnh, đầy đủ các yêu cầu trong phần Directions (gợi ý ~80–150 từ).';
+                    writingTaskHint.style.display = 'block';
+                    writingInputArea.placeholder = 'Dear ...,\n\nNhập nội dung email phản hồi của bạn tại đây...\n\nBest regards,';
+                } else {
+                    writingBoxHeading.textContent = 'Bài luận (Part 3 – Opinion Essay):';
+                    writingTaskHint.textContent = 'Mục tiêu: Trình bày rõ quan điểm, lập luận và ví dụ hỗ trợ (tối thiểu 300 từ).';
+                    writingTaskHint.style.display = 'block';
+                    writingInputArea.placeholder = 'Nhập bài luận tiếng Anh của bạn tại đây (tối thiểu 300 từ)...';
+                }
+            }
             writingInputArea.value = userAnswers[q.question_id] || '';
             updateWordCount();
         } else {
@@ -1924,6 +2576,7 @@
 
                     btn.addEventListener('click', function () {
                         userAnswers[q.question_id] = opt.label;
+                        saveDraftToLocalStorage();
                         choiceList.querySelectorAll('.choice-row').forEach(el => el.classList.remove('selected'));
                         btn.classList.add('selected');
                         updateAnsweredBadge();
@@ -1944,19 +2597,113 @@
         renderPopoverPalette();
     }
 
-    // 4. Hướng dẫn Part
+    // 4. Hướng dẫn Part + Audio Directions chuẩn ETS
+    let isDirectionsAudioPlaying = false;
+    let currentDirectionsSpec = null;
+
+    function stopDirectionsAudio() {
+        isDirectionsAudioPlaying = false;
+        if (dirAudioElement) {
+            dirAudioElement.onended = null;
+            dirAudioElement.onerror = null;
+            try {
+                dirAudioElement.pause();
+                dirAudioElement.currentTime = 0;
+            } catch (e) {}
+        }
+        if (window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.stop === 'function') {
+            window.ToeicAudioPlayer.stop();
+        } else if ('speechSynthesis' in window) {
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+        if (btnDirAudioPlay) {
+            btnDirAudioPlay.textContent = '▶ Nghe hướng dẫn ETS';
+        }
+    }
+
+    function playDirectionsAudio(dir) {
+        if (!dir) return;
+        stopSimulatedAudio();
+        stopDirectionsAudio();
+
+        const hasMp3 = hasValidMp3Url(dir.audio_url);
+        const dirText = String(dir.text || '').trim();
+        if (!hasMp3 && !dirText) {
+            return;
+        }
+
+        const callbacks = {
+            fallbackText: dirText,
+            onPlay: function () {
+                isDirectionsAudioPlaying = true;
+                if (btnDirAudioPlay) btnDirAudioPlay.textContent = '⏹ Dừng audio hướng dẫn';
+                if (dirAudioStatus) {
+                    dirAudioStatus.textContent = hasMp3
+                        ? '🔊 Đang phát audio hướng dẫn chuẩn TOEIC ETS...'
+                        : '🔊 Đang đọc hướng dẫn Part bằng giọng chuẩn...';
+                }
+            },
+            onEnded: function () {
+                isDirectionsAudioPlaying = false;
+                if (btnDirAudioPlay) btnDirAudioPlay.textContent = '▶ Nghe lại hướng dẫn';
+                if (dirAudioStatus) dirAudioStatus.textContent = 'Đã phát xong hướng dẫn. Nhấn BẮT ĐẦU để vào làm bài.';
+            },
+            onError: function () {
+                isDirectionsAudioPlaying = false;
+                if (btnDirAudioPlay) btnDirAudioPlay.textContent = '▶ Nghe hướng dẫn ETS';
+                if (dirAudioStatus) dirAudioStatus.textContent = 'Nhấn nút để phát audio hướng dẫn Part.';
+            }
+        };
+
+        if (hasMp3 && dirAudioElement && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playMp3 === 'function') {
+            window.ToeicAudioPlayer.playMp3(dirAudioElement, dir.audio_url, callbacks);
+            return;
+        }
+        if (dirText && window.ToeicAudioPlayer && typeof window.ToeicAudioPlayer.playSpeech === 'function') {
+            window.ToeicAudioPlayer.playSpeech(dirText, callbacks);
+        }
+    }
+
+    if (btnDirAudioPlay) {
+        btnDirAudioPlay.addEventListener('click', function () {
+            if (isDirectionsAudioPlaying) {
+                stopDirectionsAudio();
+                if (dirAudioStatus) dirAudioStatus.textContent = 'Đã dừng audio hướng dẫn.';
+                return;
+            }
+            if (currentDirectionsSpec) {
+                playDirectionsAudio(currentDirectionsSpec);
+            }
+        });
+    }
+
     function showPartDirections(partCode) {
+        stopSimulatedAudio();
+        stopDirectionsAudio();
         const dir = partDirections[partCode] || {
             title: partCode,
-            text: 'Directions: Answer the questions according to the instructions.'
+            text: 'Directions: Answer the questions according to the instructions.',
+            audio_url: null
         };
+        currentDirectionsSpec = dir;
         dirPartTitle.textContent = dir.title;
         dirPartBody.textContent = dir.text;
         examWorkspace.style.display = 'none';
         directionsView.style.display = 'block';
+
+        if (dirAudioBar) {
+            const hasAnyAudio = hasValidMp3Url(dir.audio_url) || Boolean(String(dir.text || '').trim());
+            dirAudioBar.style.display = hasAnyAudio ? 'flex' : 'none';
+            if (dirAudioStatus) {
+                dirAudioStatus.textContent = hasValidMp3Url(dir.audio_url)
+                    ? 'Có sẵn audio hướng dẫn chuẩn TOEIC ETS — nhấn để nghe.'
+                    : 'Nhấn để nghe đọc hướng dẫn Part (giọng chuẩn ETS).';
+            }
+        }
     }
 
     btnStartPart.addEventListener('click', function () {
+        stopDirectionsAudio();
         const c = clusters[currentClusterIdx];
         seenDirections[c.section_code] = true;
         renderCurrentCluster();
@@ -2030,16 +2777,13 @@
 
         if (currentExplainTab === 'transcript') {
             hintEl.textContent = transcriptParts.english
-                ? 'Lời thoại (Transcript) chuẩn của bài nghe'
-                : 'Dạng bài: ' + (q && q.explanation ? 'Có giải thích chi tiết' : 'Luyện tập tiêu chuẩn TOEIC');
+                ? 'Lời thoại (Transcript) của bài nghe'
+                : 'Chế độ thi nghiêm túc';
             contentEl.textContent = transcriptParts.english
-                || (q && q.explanation)
-                || 'Nội dung transcript chi tiết sẽ được hiển thị khi câu hỏi có dữ liệu lời thoại.';
+                || 'Đáp án và lời giải chi tiết được ẩn trong suốt thời gian làm bài và sẽ hiển thị đầy đủ sau khi bạn nộp bài.';
         } else {
-            hintEl.textContent = (q && q.explanation) ? 'Giải thích & dịch nghĩa chi tiết' : 'Bản dịch tham khảo';
-            contentEl.textContent = (q && q.explanation)
-                || transcriptParts.vietnamese
-                || 'Nội dung dịch nghĩa và giải thích chi tiết sẽ được hiển thị đầy đủ sau khi nộp bài.';
+            hintEl.textContent = 'Đáp án & lời giải bị khóa khi đang thi';
+            contentEl.textContent = 'Đáp án đúng, dịch nghĩa và giải thích chi tiết sẽ được mở khóa đầy đủ ngay sau khi bạn nộp bài thi.';
         }
     }
 
@@ -2132,6 +2876,7 @@
         const c = clusters[currentClusterIdx];
         if (c.questions[0]) {
             userAnswers[c.questions[0].question_id] = writingInputArea.value;
+            saveDraftToLocalStorage();
             updateAnsweredBadge();
         }
     });
@@ -2144,7 +2889,52 @@
     const speakingVoiceNotice = document.getElementById('speakingVoiceNotice');
     const audioSpeakingPlayback = document.getElementById('audioSpeakingPlayback');
     const speakingUploadUrl = @json(route('thi-thu.ghi-am-noi', $attempt->attempt_id ?? 0));
-    const examCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const refreshCsrfUrl = @json(route('thi-thu.refresh-csrf'));
+    let examCsrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+
+    function syncCsrfTokenAcrossForms(newToken) {
+        if (!newToken) return;
+        examCsrfToken = newToken;
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) {
+            meta.setAttribute('content', newToken);
+        }
+        document.querySelectorAll('#realSubmitForm input[name="_token"], #saveAndExitForm input[name="_token"], #discardForm input[name="_token"]').forEach(function (inp) {
+            inp.value = newToken;
+        });
+    }
+
+    async function refreshExamCsrfToken() {
+        if (navigator.onLine === false) {
+            return null;
+        }
+        try {
+            const resp = await fetch(refreshCsrfUrl, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+            if (!resp.ok) {
+                return null;
+            }
+            const data = await resp.json().catch(function () { return {}; });
+            if (data && data.csrf_token) {
+                syncCsrfTokenAcrossForms(data.csrf_token);
+                return data.csrf_token;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    // Gia hạn phiên làm việc & làm mới CSRF token định kỳ mỗi 10 phút trong bài thi 120 phút (US07_65)
+    setInterval(function () {
+        if (navigator.onLine !== false) {
+            refreshExamCsrfToken();
+        }
+    }, 10 * 60 * 1000);
 
     const speakingPartTimings = {
         SPK_T1: { prep: 45, resp: 45, label: 'Part 1: Chuẩn bị 45s • Đọc to 45s (Thang ETS 0–3)' },
@@ -2316,6 +3106,7 @@
             const data = await resp.json().catch(function () { return {}; });
             if (resp.ok && data.success && data.audio_url) {
                 userAnswers[questionId] = data.audio_url;
+                saveDraftToLocalStorage();
                 updateAnsweredBadge();
                 renderPopoverPalette();
                 renderSpeakingQuestionPanel(clusters[currentClusterIdx]);
@@ -2666,8 +3457,40 @@
     let isIntentionalNavigation = false;
     let suppressAntiCheat = false;
     let examAntiCheatActive = false;
-    let violationCount = 0;
     const MAX_VIOLATIONS = 3;
+    const serverInitialViolationCount = Math.max(0, Math.min(MAX_VIOLATIONS, Number(@json($initialViolationCount ?? 0)) || 0));
+    const violationStorageKey = currentAttemptId > 0 ? ('studyprep_exam_violations_' + currentAttemptId) : null;
+    const recordViolationUrl = @json(($attempt->attempt_id ?? 0) > 0 ? route('thi-thu.vi-pham', $attempt->attempt_id) : '');
+
+    function readLocalViolationCount() {
+        if (!violationStorageKey) return 0;
+        try {
+            return Math.max(0, Math.min(MAX_VIOLATIONS, Number(window.localStorage.getItem(violationStorageKey)) || 0));
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    function persistViolationCount(count) {
+        if (violationStorageKey) {
+            try { window.localStorage.setItem(violationStorageKey, String(count)); } catch (e) {}
+        }
+        if (recordViolationUrl && navigator.onLine !== false) {
+            fetch(recordViolationUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': examCsrfToken
+                },
+                body: JSON.stringify({ count: count })
+            }).catch(function () {});
+        }
+    }
+
+    let violationCount = Math.min(MAX_VIOLATIONS, Math.max(serverInitialViolationCount, readLocalViolationCount()));
     let lastViolationAt = 0;
     let mouseBannerHideTimer = null;
 
@@ -2680,9 +3503,16 @@
     const btnEnterExamFullscreen = document.getElementById('btnEnterExamFullscreen');
     const btnGateExitExam = document.getElementById('btnGateExitExam');
 
+    // Khôi phục hiển thị số lần vi phạm sau khi thí sinh F5 tải lại trang (US07_74)
+    if (violationCount > 0 && antiCheatViolationPill) {
+        antiCheatViolationPill.hidden = false;
+        antiCheatViolationPill.textContent = 'Cảnh báo vi phạm: ' + violationCount + '/' + MAX_VIOLATIONS + ' lần';
+    }
+
     function allowExamNavigation() {
         isIntentionalNavigation = true;
         suppressAntiCheat = true;
+        stopDirectionsAudio();
         stopSimulatedAudio();
         stopActiveSpeakingRecording(true);
         try {
@@ -2749,7 +3579,8 @@
             return;
         }
         lastViolationAt = now;
-        violationCount += 1;
+        violationCount = Math.min(MAX_VIOLATIONS, violationCount + 1);
+        persistViolationCount(violationCount);
 
         if (antiCheatViolationPill) {
             antiCheatViolationPill.hidden = false;
@@ -2793,10 +3624,8 @@
         });
     }
 
-    const examListUrl = @json(route('thi-thu'));
-    const currentAttemptId = {{ (int) ($attempt->attempt_id ?? 0) }};
-
     function exitExamDiscardImmediately() {
+        clearDraftFromLocalStorage();
         allowExamNavigation();
         const discardForm = document.getElementById('discardForm');
         if (currentAttemptId > 0 && discardForm) {
@@ -2915,8 +3744,111 @@
         }
     });
 
+    let isSubmittingExamRequest = false;
+
+    async function postExamFormSafely(formEl, triggerBtn, actionLabel) {
+        if (!formEl || isSubmittingExamRequest) return;
+
+        // Luôn lưu nháp xuống localStorage trước khi gửi để bảo toàn 100% đáp án khi rớt mạng hoặc hết phiên
+        saveDraftToLocalStorage();
+
+        if (navigator.onLine === false) {
+            submitConfirmModal.hidden = true;
+            exitConfirmModal.hidden = true;
+            showNetworkBanner(
+                'Không thể ' + actionLabel + ' vì đang mất kết nối mạng (Offline). Toàn bộ đáp án đã được lưu nháp an toàn trên trình duyệt — hãy giữ nguyên trang và thử lại khi có mạng.',
+                false
+            );
+            return;
+        }
+
+        isSubmittingExamRequest = true;
+        const oldBtnText = triggerBtn ? triggerBtn.textContent : '';
+        if (triggerBtn) {
+            triggerBtn.disabled = true;
+            triggerBtn.textContent = '⏳ Đang gửi...';
+        }
+
+        const sendPost = async function () {
+            const formData = new FormData(formEl);
+            formData.set('_token', examCsrfToken);
+            return fetch(formEl.action, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': examCsrfToken
+                },
+                body: formData
+            });
+        };
+
+        try {
+            let res = await sendPost();
+
+            // Tự động làm mới CSRF token và gửi lại 1 lần nếu gặp HTTP 419 Page Expired (US07_65)
+            if (res.status === 419) {
+                const freshToken = await refreshExamCsrfToken();
+                if (freshToken) {
+                    res = await sendPost();
+                }
+            }
+
+            const data = await res.json().catch(function () { return {}; });
+
+            if (res.status === 419 || res.status === 401) {
+                isSubmittingExamRequest = false;
+                if (triggerBtn) {
+                    triggerBtn.disabled = false;
+                    triggerBtn.textContent = oldBtnText;
+                }
+                submitConfirmModal.hidden = true;
+                exitConfirmModal.hidden = true;
+                showNetworkBanner(
+                    'Phiên làm việc (CSRF/Session) đã hết hạn nhưng toàn bộ đáp án đã được lưu nháp an toàn trong localStorage. Hãy tải lại trang hoặc đăng nhập lại ở tab khác rồi bấm ' + actionLabel + ' lại mà không lo mất bài!',
+                    false
+                );
+                return;
+            }
+
+            if (res.status === 422 && data && data.code === 'EXAM_TIME_EXPIRED') {
+                clearDraftFromLocalStorage();
+                isSubmittingExamRequest = false;
+                if (triggerBtn) {
+                    triggerBtn.disabled = false;
+                    triggerBtn.textContent = oldBtnText;
+                }
+                submitConfirmModal.hidden = true;
+                exitConfirmModal.hidden = true;
+                showNetworkBanner(data.message || 'Bài thi đã vượt quá thời gian cho phép (vi phạm quá giờ).', false);
+                return;
+            }
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            clearDraftFromLocalStorage();
+            allowExamNavigation();
+            window.location.href = data.redirect || examListUrl;
+        } catch (err) {
+            isSubmittingExamRequest = false;
+            if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.textContent = oldBtnText;
+            }
+            submitConfirmModal.hidden = true;
+            exitConfirmModal.hidden = true;
+            showNetworkBanner(
+                'Lỗi kết nối mạng khi ' + actionLabel + '. Đáp án của bạn vẫn được giữ nguyên trên màn hình và lưu nháp localStorage — vui lòng kiểm tra mạng và bấm lại!',
+                false
+            );
+            console.error('Exam form network submit failed:', err);
+        }
+    }
+
     function submitForm() {
-        allowExamNavigation();
         const form = document.getElementById('realSubmitForm');
         const container = document.getElementById('formHiddenInputs');
         container.innerHTML = '';
@@ -2937,7 +3869,7 @@
             container.appendChild(metaInput);
         });
 
-        form.submit();
+        postExamFormSafely(form, btnConfirmSubmit, 'nộp bài');
     }
 
     // 12. Thoát bài thi
@@ -2966,8 +3898,8 @@
     const btnSaveExit = document.getElementById('btnSaveExit');
     if (btnSaveExit) {
         btnSaveExit.addEventListener('click', function () {
-            allowExamNavigation();
             if (currentAttemptId <= 0) {
+                allowExamNavigation();
                 window.location.href = examListUrl;
                 return;
             }
@@ -2983,7 +3915,7 @@
                 container.appendChild(input);
             });
 
-            form.submit();
+            postExamFormSafely(form, btnSaveExit, 'lưu và thoát');
         });
     }
 

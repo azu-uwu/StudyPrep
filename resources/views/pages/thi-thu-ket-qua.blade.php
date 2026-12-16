@@ -12,7 +12,7 @@
 *{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:var(--sp-font-family,'Nunito','Instrument Sans',ui-sans-serif,system-ui,'Segoe UI',sans-serif);font-size:12px}
 button,input,textarea,select{font-family:inherit}
 button{font:inherit;cursor:pointer}.close{position:fixed;top:15px;left:22px;border:0;background:transparent;color:#77819b;font-size:16px;font-weight:300;padding:3px 5px}
-main{width:min(100% - 28px,{{ (!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions)) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
+main{width:min(100% - 28px,{{ (!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions) || !empty($questionResults)) ? '780px' : '340px' }});margin:30px auto 48px;text-align:center}
 .eyebrow{font-size:9px;color:#7e879c;letter-spacing:.5px;margin-bottom:7px;font-weight:700}
 h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:-.2px;color:#1e293b}
 .subtitle{font-size:11px;color:#64748b;margin-bottom:12px}
@@ -62,6 +62,47 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 .btn-primary{border:0;color:#fff;background:var(--purple);box-shadow:0 2px 0 var(--purple-dark)}
 .btn-secondary{border:1px solid #e0e4ee;background:#fff;color:#222b48;box-shadow:0 2px 0 #d8ddea}
 .continue{display:inline-block;border:0;background:transparent;color:var(--blue);font-size:11px;margin-top:14px;padding:4px 12px;text-decoration:none;font-weight:600}
+.review-section{margin-top:18px;text-align:left;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 8px #1e293b05;padding:16px}
+.review-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.review-heading{margin:0;font-size:13px;font-weight:850;color:#0f172a;text-transform:uppercase;letter-spacing:.25px}
+.review-visible-count{font-size:11px;font-weight:700;color:#64748b}
+.review-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;margin-bottom:12px}
+.review-status-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.review-filter-btn{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 12px;font-size:11.5px;font-weight:750;transition:all .15s}
+.review-filter-btn:hover{border-color:#94a3b8;color:#0f172a}
+.review-filter-btn.active{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.review-part-select{min-height:32px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#1e293b;font-size:11.5px;font-weight:700}
+.review-list{display:grid;gap:10px}
+.review-item{border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;background:#fff}
+.review-item[hidden]{display:none !important}
+.review-item--correct{border-left:3px solid var(--green)}
+.review-item--incorrect{border-left:3px solid var(--red)}
+.review-item--unanswered{border-left:3px solid #94a3b8}
+.review-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.review-q-label{font-size:12px;font-weight:800;color:#0f172a}
+.review-pill{font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px}
+.review-pill--correct{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.review-pill--incorrect{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+.review-pill--unanswered{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}
+.review-q-content{margin:0 0 8px;font-size:12px;line-height:1.55;color:#334155}
+.review-answers-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#475569}
+.review-explain{margin-top:8px;font-size:11.5px;color:#475569}
+.review-explain summary{cursor:pointer;font-weight:750;color:#4f46e5}
+.review-explain-body{margin-top:6px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;line-height:1.55;white-space:pre-wrap}
+.review-empty{padding:20px 12px;text-align:center;color:#64748b;font-size:12px;background:#f8fafc;border-radius:10px;border:1px dashed #cbd5e1}
+html,body{max-width:100%;overflow-x:hidden}
+@media (max-width:520px){
+main{width:calc(100% - 20px);margin:18px auto 32px}
+.stats-row{grid-template-columns:1fr;padding:4px 0}
+.stat{padding:8px 6px}
+.stat+.stat{border-left:0;border-top:1px solid #f0f1f5}
+.part-row{grid-template-columns:64px minmax(0,1fr) 86px;gap:6px}
+.review-section{padding:12px}
+.review-filter-bar{flex-direction:column;align-items:stretch}
+.review-status-tabs{justify-content:flex-start}
+.review-part-select{width:100%}
+.actions{grid-template-columns:1fr}
+}
 </style>
 @endpush
 
@@ -70,7 +111,15 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
 <main>
   <div class="eyebrow">KẾT QUẢ BÀI THI THỬ</div>
   <h1>{{ $test?->title ?? 'Bài thi thử ngẫu nhiên' }}</h1>
-  <div class="subtitle">{{ $totalQuestions }} câu · {{ $durationFormatted ?? sprintf('%02d:%02d', 0, $durationMinutes ?? 0) }} · {{ $attempt->session_type === 'FULL_TEST' ? 'Full Test' : 'Luyện từng phần' }}</div>
+  @php
+    $sessionTypeLabel = match ($attempt->session_type) {
+      'FULL_TEST' => 'Full Test',
+      'MINI_TEST' => 'Mini Test',
+      'PLACEMENT_TEST' => 'Kiểm tra đầu vào',
+      default => 'Luyện từng phần',
+    };
+  @endphp
+  <div class="subtitle">{{ $totalQuestions }} câu · {{ $durationFormatted ?? sprintf('%02d:%02d', 0, $durationMinutes ?? 0) }} · {{ $sessionTypeLabel }}</div>
 
   <div class="score-wrap" aria-label="Độ chính xác {{ $accuracy }}%">
     <div class="score-ring">
@@ -321,11 +370,15 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
         @endif
 
         @if(!empty($wr['stimulus_text']))
-          <div class="wr-box"><strong>Ngữ cảnh / Từ khóa:</strong> {{ $wr['stimulus_text'] }}</div>
+          @php
+            $formattedWrStimulus = preg_replace('/([^\n])((?:From|To|Subject|Sent|Date)\s*:)/iu', "$1\n$2", (string) $wr['stimulus_text']) ?? (string) $wr['stimulus_text'];
+          @endphp
+          <div class="wr-box" style="white-space: pre-line;"><strong>{{ ($wr['part_code'] ?? '') === 'WRITING_T2' ? 'Email đề bài:' : 'Ngữ cảnh / Từ khóa:' }}</strong>
+{{ trim($formattedWrStimulus) }}</div>
         @endif
 
         @if(!empty($wr['prompt']))
-          <div class="wr-box"><strong>Đề bài:</strong> {{ $wr['prompt'] }}</div>
+          <div class="wr-box" style="white-space: pre-line;"><strong>{{ ($wr['part_code'] ?? '') === 'WRITING_T1' ? 'Từ gợi ý:' : (($wr['part_code'] ?? '') === 'WRITING_T2' ? 'Yêu cầu trả lời (Directions):' : 'Đề bài:') }}</strong> {{ $wr['prompt'] }}</div>
         @endif
 
         <div class="wr-box" style="background:#f5f7ff; border-color:#dbeafe;">
@@ -373,12 +426,144 @@ h1{font-size:15px;line-height:1.4;font-weight:800;margin:0 0 4px;letter-spacing:
   </section>
   @endif
 
+  @if(!empty($questionResults))
+  <section class="review-section" id="questionReviewSection" aria-label="Chi tiết câu hỏi và bộ lọc kết quả">
+    <div class="review-head">
+      <h2 class="review-heading">Chi tiết câu hỏi &amp; Lọc kết quả</h2>
+      <span class="review-visible-count" id="resultVisibleCount">Hiển thị {{ count($questionResults) }}/{{ count($questionResults) }} câu</span>
+    </div>
+
+    <div class="review-filter-bar" id="resultFilterBar">
+      <div class="review-status-tabs" role="group" aria-label="Lọc theo trạng thái câu trả lời">
+        <button type="button" class="review-filter-btn active" data-status-filter="all">Tất cả ({{ count($questionResults) }})</button>
+        <button type="button" class="review-filter-btn" data-status-filter="correct">Đúng ({{ $correctCount }})</button>
+        <button type="button" class="review-filter-btn" data-status-filter="incorrect">Sai ({{ $incorrectCount }})</button>
+        <button type="button" class="review-filter-btn" data-status-filter="unanswered">Chưa trả lời ({{ $unansweredCount }})</button>
+      </div>
+
+      <select id="resultPartFilter" class="review-part-select" aria-label="Lọc theo Part">
+        <option value="all">Tất cả Part</option>
+        @foreach($resultParts ?? [] as $partCode)
+          <option value="{{ $partCode }}">{{ $partCode }}</option>
+        @endforeach
+      </select>
+    </div>
+
+    <div class="review-list" id="resultQuestionsList">
+      @foreach($questionResults as $qr)
+        <article class="review-item review-item--{{ $qr['status'] }}" data-status="{{ $qr['status'] }}" data-part="{{ $qr['part_code'] }}">
+          <div class="review-item-head">
+            <span class="review-q-label">Câu {{ $qr['sequence_no'] }} · {{ $qr['part_code'] }}</span>
+            @if($qr['status'] === 'correct')
+              <span class="review-pill review-pill--correct">Đúng</span>
+            @elseif($qr['status'] === 'incorrect')
+              <span class="review-pill review-pill--incorrect">Sai</span>
+            @else
+              <span class="review-pill review-pill--unanswered">Chưa trả lời</span>
+            @endif
+          </div>
+
+          @if(!empty($qr['content']))
+            <p class="review-q-content">{{ $qr['content'] }}</p>
+          @endif
+
+          <div class="review-answers-row">
+            <span>
+              Bạn chọn:
+              <strong style="color:{{ $qr['status'] === 'correct' ? 'var(--green)' : ($qr['status'] === 'incorrect' ? 'var(--red)' : '#64748b') }}">
+                {{ $qr['user_answer'] ?? 'Chưa chọn' }}
+              </strong>
+            </span>
+            @if(!empty($qr['correct_answer']))
+              <span>Đáp án đúng: <strong style="color:var(--green)">{{ $qr['correct_answer'] }}</strong></span>
+            @endif
+          </div>
+
+          @if(!empty($qr['options']) || !empty($qr['explanation']))
+            <details class="review-explain">
+              <summary>Xem đáp án chi tiết &amp; giải thích</summary>
+              <div class="review-explain-body">
+                @foreach($qr['options'] as $opt)
+                  <div style="margin-bottom:3px; {{ $opt['is_correct'] ? 'color:#047857; font-weight:750;' : '' }}">
+                    {{ $opt['label'] }}. {{ $opt['content'] }}{{ $opt['is_correct'] ? ' ✓' : '' }}
+                  </div>
+                @endforeach
+                @if(!empty($qr['explanation']))
+                  <div style="margin-top:6px; padding-top:6px; border-top:1px solid #e2e8f0;">
+                    <strong>Giải thích:</strong> {{ $qr['explanation'] }}
+                  </div>
+                @endif
+              </div>
+            </details>
+          @endif
+        </article>
+      @endforeach
+    </div>
+
+    <div class="review-empty" id="resultFilterEmpty" hidden>
+      Không có câu hỏi nào khớp với bộ lọc hiện tại.
+    </div>
+  </section>
+  @endif
+
   <div class="actions">
     <a href="{{ $test ? route('thi-thu.gioi-thieu-de', $test->test_form_id) : route('thi-thu') }}" class="btn btn-primary">Làm lại đề này</a>
     <a href="{{ route('thi-thu') }}" class="btn btn-secondary">Danh sách đề</a>
   </div>
   <a href="{{ url('/luyen-tap') }}" class="continue">Về trang Luyện tập →</a>
 </main>
+
+@if(!empty($questionResults))
+@push('scripts')
+<script>
+(function () {
+    const filterButtons = document.querySelectorAll('#resultFilterBar [data-status-filter]');
+    const partSelect = document.getElementById('resultPartFilter');
+    const items = document.querySelectorAll('#resultQuestionsList .review-item');
+    const visibleCountEl = document.getElementById('resultVisibleCount');
+    const emptyEl = document.getElementById('resultFilterEmpty');
+
+    if (!items.length) return;
+
+    let activeStatus = 'all';
+    let activePart = 'all';
+
+    function applyResultFilter() {
+        let visible = 0;
+        items.forEach(function (item) {
+            const matchStatus = activeStatus === 'all' || item.dataset.status === activeStatus;
+            const matchPart = activePart === 'all' || item.dataset.part === activePart;
+            const show = matchStatus && matchPart;
+            item.hidden = !show;
+            if (show) visible++;
+        });
+        if (visibleCountEl) {
+            visibleCountEl.textContent = 'Hiển thị ' + visible + '/' + items.length + ' câu';
+        }
+        if (emptyEl) {
+            emptyEl.hidden = visible > 0;
+        }
+    }
+
+    filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            activeStatus = btn.dataset.statusFilter || 'all';
+            filterButtons.forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            applyResultFilter();
+        });
+    });
+
+    if (partSelect) {
+        partSelect.addEventListener('change', function () {
+            activePart = partSelect.value || 'all';
+            applyResultFilter();
+        });
+    }
+})();
+</script>
+@endpush
+@endif
 
 @if(!empty($hasWritingQuestions) || !empty($hasSpeakingQuestions))
 @push('scripts')

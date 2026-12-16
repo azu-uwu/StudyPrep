@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\VerifyMockTestCsrfToken;
 use App\Models\ExamSection;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -9,7 +10,9 @@ use App\Models\TestAttempt;
 use App\Models\TestForm;
 use App\Models\User;
 use App\Services\TestFormService;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -225,10 +228,13 @@ class MockTestFlowTest extends TestCase
             $this->markTestSkipped('Database tables not migrated.');
         }
 
-        $userId = User::query()->value('user_id') ?? 1;
+        $user = User::query()->first();
+        if (! $user) {
+            $this->markTestSkipped('No user found.');
+        }
 
         $attempt = TestAttempt::query()->create([
-            'user_id' => $userId,
+            'user_id' => $user->user_id,
             'test_form_id' => null,
             'session_type' => 'FULL_TEST',
             'started_at' => now(),
@@ -237,7 +243,7 @@ class MockTestFlowTest extends TestCase
 
         $attemptId = $attempt->attempt_id;
 
-        $response = $this->post(route('thi-thu.thoat-khong-luu', $attemptId));
+        $response = $this->actingAs($user)->post(route('thi-thu.thoat-khong-luu', $attemptId));
         $response->assertRedirect(route('thi-thu'));
 
         $this->assertDatabaseMissing('attempts', [
@@ -254,10 +260,13 @@ class MockTestFlowTest extends TestCase
             $this->markTestSkipped('Database tables not migrated.');
         }
 
-        $userId = User::query()->value('user_id') ?? 1;
+        $user = User::query()->first();
+        if (! $user) {
+            $this->markTestSkipped('No user found.');
+        }
 
         $attempt = TestAttempt::query()->create([
-            'user_id' => $userId,
+            'user_id' => $user->user_id,
             'test_form_id' => null,
             'session_type' => 'FULL_TEST',
             'started_at' => now(),
@@ -274,7 +283,7 @@ class MockTestFlowTest extends TestCase
         $q1 = $realQuestions[0]->question_id;
         $q2 = $realQuestions[1]->question_id;
 
-        $response = $this->post(route('thi-thu.luu-va-thoat', $attemptId), [
+        $response = $this->actingAs($user)->post(route('thi-thu.luu-va-thoat', $attemptId), [
             'answers' => [
                 $q1 => 'A',
                 $q2 => 'B',
@@ -586,7 +595,8 @@ class MockTestFlowTest extends TestCase
             ]);
 
             // Nộp bài: qT1 bỏ trống, qT2 có bài viết email, qT3 có bài luận
-            $this->post(route('thi-thu.nop-bai', $attempt->attempt_id), [
+            $owner = User::query()->findOrFail($userId);
+            $this->actingAs($owner)->post(route('thi-thu.nop-bai', $attempt->attempt_id), [
                 'answers' => [
                     $qT1 => '',
                     $qT2 => 'Dear Client, Thank you for your message. I confirm that Conference Room B has been reserved for Tuesday at 10 AM.',
@@ -774,6 +784,9 @@ class MockTestFlowTest extends TestCase
         ]);
 
         try {
+            $owner = User::query()->findOrFail($attempt->user_id);
+            $this->actingAs($owner);
+
             session([
                 "attempt_{$attempt->attempt_id}_question_ids" => [$q1->question_id, $q5->question_id],
                 "attempt_{$attempt->attempt_id}_duration" => 20,
@@ -882,6 +895,951 @@ class MockTestFlowTest extends TestCase
             $attempt->delete();
             $q1->delete();
             $q5->delete();
+        }
+    }
+
+    /**
+     * BUG-US07-03: Tạo đề ngẫu nhiên phải kiểm tra và trừ 1 users.energy; chặn khi energy <= 0.
+     */
+    public function test_create_dynamic_test_deducts_user_energy_and_blocks_when_zero(): void
+    {
+        if (! Schema::hasTable('users') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+        $createdAttemptIds = [];
+
+        try {
+            // 1. Khi energy = 0 phải bị chặn và không tạo attempt mới
+            $user->update(['energy' => 0]);
+
+            $blockedResp = $this->actingAs($user)->post(route('thi-thu.tao-de-moi'), [
+                'name' => 'Đề L&R Energy 0',
+                'type' => 'TOEIC Listening & Reading',
+            ]);
+            $blockedResp->assertRedirect(route('thi-thu'));
+            $blockedResp->assertSessionHas('error');
+            $this->assertSame(0, (int) $user->fresh()->energy);
+
+            // 2. Khi energy = 5 phải trừ còn 4, tạo attempt test_form_id = null và thời lượng 120 phút
+            $user->update(['energy' => 5]);
+            $beforeMaxId = (int) (TestAttempt::query()->max('attempt_id') ?? 0);
+
+            $okResp = $this->actingAs($user)->post(route('thi-thu.tao-de-moi'), [
+                'name' => 'Đề L&R 01',
+                'type' => 'TOEIC Listening & Reading',
+            ]);
+
+            $newAttempt = TestAttempt::query()
+                ->where('user_id', $user->user_id)
+                ->where('attempt_id', '>', $beforeMaxId)
+                ->latest('attempt_id')
+                ->first();
+
+            $this->assertNotNull($newAttempt, 'Dynamic L&R attempt should be created.');
+            $createdAttemptIds[] = $newAttempt->attempt_id;
+            $okResp->assertRedirect(route('thi-thu.giao-dien-thi', $newAttempt->attempt_id));
+            $this->assertNull($newAttempt->test_form_id);
+            $this->assertSame(TestAttempt::SESSION_TYPE_FULL_TEST, $newAttempt->session_type);
+            $this->assertSame(4, (int) $user->fresh()->energy);
+            $this->assertSame(120, (int) session("attempt_{$newAttempt->attempt_id}_duration"));
+        } finally {
+            if (! empty($createdAttemptIds)) {
+                DB::table('attempt_response')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('score_result')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('attempts')->whereIn('attempt_id', $createdAttemptIds)->delete();
+            }
+            $user->update(['energy' => $originalEnergy]);
+        }
+    }
+
+    /**
+     * BUG-US07-06 & BUG-US07-09: Hỗ trợ đầy đủ Mini Test, Placement Test và 4 đơn kỹ năng trên /thi-thu & POST /thi-thu/tao-de-moi.
+     */
+    public function test_create_dynamic_test_supports_single_skills_mini_test_and_placement_test(): void
+    {
+        if (! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+        $createdAttemptIds = [];
+
+        try {
+            // Trang /thi-thu phải hiển thị đủ tùy chọn 4 kỹ năng đơn lẻ, Mini Test và Placement Test
+            $indexResp = $this->actingAs($user)->get(route('thi-thu'));
+            $indexResp->assertStatus(200);
+            $indexResp->assertSee('TOEIC Mini Test');
+            $indexResp->assertSee('Đề kiểm tra đầu vào tự động (Placement Test)');
+            $indexResp->assertSee('TOEIC Listening');
+            $indexResp->assertSee('TOEIC Reading');
+            $indexResp->assertSee('TOEIC Speaking');
+            $indexResp->assertSee('TOEIC Writing');
+
+            $user->update(['energy' => 10]);
+
+            $cases = [
+                ['type' => 'TOEIC Mini Test', 'session_type' => TestAttempt::SESSION_TYPE_MINI_TEST, 'duration' => 60],
+                ['type' => 'Kiểm tra đầu vào', 'session_type' => TestAttempt::SESSION_TYPE_PLACEMENT_TEST, 'duration' => 45],
+                ['type' => 'TOEIC Listening', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 45],
+                ['type' => 'TOEIC Reading', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 75],
+            ];
+
+            foreach ($cases as $case) {
+                $beforeMaxId = (int) (TestAttempt::query()->max('attempt_id') ?? 0);
+                $resp = $this->actingAs($user)->post(route('thi-thu.tao-de-moi'), [
+                    'name' => 'Auto '.$case['type'],
+                    'type' => $case['type'],
+                ]);
+
+                $attempt = TestAttempt::query()
+                    ->where('user_id', $user->user_id)
+                    ->where('attempt_id', '>', $beforeMaxId)
+                    ->latest('attempt_id')
+                    ->first();
+
+                $this->assertNotNull($attempt, 'Expected attempt created for '.$case['type']);
+                $createdAttemptIds[] = $attempt->attempt_id;
+                $resp->assertRedirect(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+                $this->assertSame($case['session_type'], $attempt->session_type);
+                $this->assertSame($case['duration'], (int) session("attempt_{$attempt->attempt_id}_duration"));
+            }
+
+            // Đảm bảo lượt tự sinh cũ trước đó chuyển sang ABANDONED chứ KHÔNG phải COMPLETED
+            $previousAttempt = TestAttempt::query()->find($createdAttemptIds[0]);
+            $this->assertSame(TestAttempt::STATUS_ABANDONED, $previousAttempt?->status);
+        } finally {
+            if (! empty($createdAttemptIds)) {
+                DB::table('attempt_response')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('score_result')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('attempts')->whereIn('attempt_id', $createdAttemptIds)->delete();
+            }
+            $user->update(['energy' => $originalEnergy]);
+        }
+    }
+
+    /**
+     * BUG-US07-04: Bắt đầu lượt thi mới trên cùng đề phải đánh dấu lượt IN_PROGRESS cũ là ABANDONED (không ghi nhầm COMPLETED).
+     */
+    public function test_starting_new_attempt_marks_previous_in_progress_as_abandoned_not_completed(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasTable('attempts') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+        $fixture = $this->createStandardWritingTest(published: true);
+
+        try {
+            $user->update(['energy' => 5]);
+            $testForm = $fixture['test_form'];
+
+            $oldAttempt = TestAttempt::query()->create([
+                'user_id' => $user->user_id,
+                'test_form_id' => $testForm->test_form_id,
+                'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+                'started_at' => now()->subMinutes(10),
+                'status' => TestAttempt::STATUS_IN_PROGRESS,
+            ]);
+
+            $startResp = $this->actingAs($user)->post(route('thi-thu.bat-dau', $testForm->test_form_id), [
+                'exam_mode' => 'fulltest',
+            ]);
+            $startResp->assertRedirect();
+
+            $oldAttempt->refresh();
+            $this->assertSame(TestAttempt::STATUS_ABANDONED, $oldAttempt->status);
+            $this->assertNull($oldAttempt->submitted_at);
+            $this->assertNotNull($oldAttempt->ended_at);
+        } finally {
+            $this->cleanupStandardWritingTest($fixture);
+            $user->update(['energy' => $originalEnergy]);
+        }
+    }
+
+    /**
+     * BUG-US07-10 & Directions Audio: Màn hình thi hỗ trợ lưu nháp localStorage, nộp bài JSON an toàn khi mất mạng và phát audio Directions chuẩn ETS.
+     */
+    public function test_exam_view_has_offline_protection_directions_audio_and_json_submit(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $part1Section = ExamSection::query()->where('code', 'PART1')->first();
+        $part1Question = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART1'))
+            ->first();
+
+        if (! $part1Section || ! $part1Question) {
+            $this->markTestSkipped('No active PART1 question available.');
+        }
+
+        $originalDirectionsAudio = $part1Section->directions_audio_url;
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $part1Section->update(['directions_audio_url' => 'audio/directions_part1_test.mp3']);
+
+            $examResp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$part1Question->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 10,
+                ])
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $examResp->assertStatus(200);
+            $examResp->assertSee('networkStatusBanner');
+            $examResp->assertSee('studyprep_exam_draft_');
+            $examResp->assertSee('dirAudioBar');
+            $examResp->assertSee('btnDirAudioPlay');
+            $examResp->assertSee('directions_part1_test.mp3');
+
+            // Nộp bài qua AJAX/JSON (luồng offline-safe fetch) phải trả về JSON chứa redirect tới trang kết quả
+            $submitResp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$part1Question->question_id],
+                ])
+                ->postJson(route('thi-thu.nop-bai', $attempt->attempt_id), [
+                    'answers' => [$part1Question->question_id => 'A'],
+                ]);
+
+            $submitResp->assertStatus(200);
+            $submitResp->assertJson([
+                'success' => true,
+                'redirect' => route('thi-thu.ket-qua', $attempt->attempt_id),
+            ]);
+        } finally {
+            $part1Section->update(['directions_audio_url' => $originalDirectionsAudio]);
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * Trang Kết quả (/thi-thu/ket-qua/{attemptId}) hiển thị bộ lọc theo trạng thái (Tất cả / Đúng / Sai / Chưa trả lời) và theo Part.
+     */
+    public function test_result_page_renders_question_review_filter_by_status_and_part(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $qPart1 = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART1'))
+            ->with('options')
+            ->first();
+        $qPart5 = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART5'))
+            ->with('options')
+            ->first();
+
+        if (! $qPart1 || ! $qPart5) {
+            $this->markTestSkipped('Need active PART1 and PART5 questions.');
+        }
+
+        $correctP1 = strtoupper((string) ($qPart1->options->firstWhere('is_correct', true)?->label ?? 'A'));
+        $correctP5 = strtoupper((string) ($qPart5->options->firstWhere('is_correct', true)?->label ?? 'A'));
+        $wrongP5 = $correctP5 === 'A' ? 'B' : 'A';
+
+        $qPart5Unanswered = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->where('question_id', '!=', $qPart5->question_id)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART5'))
+            ->first();
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now()->subMinutes(15),
+            'ended_at' => now(),
+            'submitted_at' => now(),
+            'status' => TestAttempt::STATUS_COMPLETED,
+        ]);
+
+        try {
+            $rows = [
+                [
+                    'attempt_id' => $attempt->attempt_id,
+                    'question_id' => $qPart1->question_id,
+                    'sequence_no' => 1,
+                    'text_response' => $correctP1,
+                    'score' => 1.0,
+                    'submitted_at' => now(),
+                ],
+                [
+                    'attempt_id' => $attempt->attempt_id,
+                    'question_id' => $qPart5->question_id,
+                    'sequence_no' => 2,
+                    'text_response' => $wrongP5,
+                    'score' => 0.0,
+                    'submitted_at' => now(),
+                ],
+            ];
+            if ($qPart5Unanswered) {
+                $rows[] = [
+                    'attempt_id' => $attempt->attempt_id,
+                    'question_id' => $qPart5Unanswered->question_id,
+                    'sequence_no' => 3,
+                    'text_response' => null,
+                    'score' => 0.0,
+                    'submitted_at' => now(),
+                ];
+            }
+            DB::table('attempt_response')->insert($rows);
+
+            $resp = $this->actingAs($this->user)->get(route('thi-thu.ket-qua', $attempt->attempt_id));
+            $resp->assertStatus(200);
+            $resp->assertSee('resultFilterBar');
+            $resp->assertSee('resultPartFilter');
+            $resp->assertSee('data-status-filter="all"', false);
+            $resp->assertSee('data-status-filter="correct"', false);
+            $resp->assertSee('data-status-filter="incorrect"', false);
+            $resp->assertSee('data-status-filter="unanswered"', false);
+            $resp->assertSee('Đúng (1)');
+            $resp->assertSee('Sai (1)');
+            $resp->assertSee('<option value="PART1">PART1</option>', false);
+            $resp->assertSee('<option value="PART5">PART5</option>', false);
+            if ($qPart5Unanswered) {
+                $resp->assertSee('Chưa trả lời (1)');
+            }
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_23: Thoát không lưu xóa sạch attempts/attempt_response, flash thông báo "Đã hủy bài thi." và KHÔNG hoàn users.energy.
+     */
+    public function test_discard_attempt_flashes_cancel_message_and_does_not_refund_energy(): void
+    {
+        if (! Schema::hasTable('attempts') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+
+        try {
+            $user->update(['energy' => 4]);
+
+            $attempt = TestAttempt::query()->create([
+                'user_id' => $user->user_id,
+                'test_form_id' => null,
+                'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+                'started_at' => now(),
+                'status' => TestAttempt::STATUS_IN_PROGRESS,
+            ]);
+
+            $resp = $this->actingAs($user)->post(route('thi-thu.thoat-khong-luu', $attempt->attempt_id));
+            $resp->assertRedirect(route('thi-thu'));
+            $resp->assertSessionHas('success', 'Đã hủy bài thi.');
+
+            $this->assertDatabaseMissing('attempts', ['attempt_id' => $attempt->attempt_id]);
+            $this->assertSame(4, (int) $user->fresh()->energy);
+        } finally {
+            $user->update(['energy' => $originalEnergy]);
+        }
+    }
+
+    /**
+     * US07_29: Nộp bài Partial (< 100 câu, VD: Part 5 làm đúng 50%) quy đổi theo số câu thực tế và làm tròn bội số của 5 (50% -> 250 điểm).
+     */
+    public function test_partial_test_scales_score_by_actual_question_count_and_rounds_to_multiple_of_five(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $part5Questions = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART5'))
+            ->whereHas('options', fn ($q) => $q->where('is_correct', true))
+            ->with('options')
+            ->take(30)
+            ->get();
+
+        if ($part5Questions->count() < 2) {
+            $this->markTestSkipped('Need at least 2 active PART5 questions.');
+        }
+
+        // Lấy số lượng câu chẵn (ưu tiên 30 câu) để kiểm thử chính xác tỷ lệ 50% -> 250 điểm
+        $count = $part5Questions->count() - ($part5Questions->count() % 2);
+        $selected = $part5Questions->take($count)->values();
+        $half = (int) ($count / 2);
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now()->subMinutes(5),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $answers = [];
+            foreach ($selected as $idx => $q) {
+                $correctLabel = strtoupper((string) ($q->options->firstWhere('is_correct', true)?->label ?? 'A'));
+                $wrongLabel = $correctLabel === 'A' ? 'B' : 'A';
+                $answers[$q->question_id] = $idx < $half ? $correctLabel : $wrongLabel;
+            }
+
+            $resp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => $selected->pluck('question_id')->all(),
+                    "attempt_{$attempt->attempt_id}_duration" => 20,
+                ])
+                ->post(route('thi-thu.nop-bai', $attempt->attempt_id), [
+                    'answers' => $answers,
+                ]);
+
+            $resp->assertRedirect(route('thi-thu.ket-qua', $attempt->attempt_id));
+
+            $scoreRow = DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->first();
+            $this->assertNotNull($scoreRow);
+            $this->assertSame(250, (int) round((float) $scoreRow->reading_score));
+            $this->assertSame(250, (int) round((float) $scoreRow->total_score));
+            $this->assertSame(0, ((int) round((float) $scoreRow->reading_score)) % 5);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_60: Chống gian lận tạm dừng JS timer — server từ chối nộp bài khi quá hạn 120 phút (VD: 180 phút) và đánh dấu ABANDONED.
+     */
+    public function test_submit_rejects_expired_attempt_on_server_side_timeout(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $q = Question::query()->where('status', Question::STATUS_ACTIVE)->first();
+        if (! $q) {
+            $this->markTestSkipped('No active question available.');
+        }
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now()->subMinutes(180),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $jsonResp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$q->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 120,
+                ])
+                ->postJson(route('thi-thu.nop-bai', $attempt->attempt_id), [
+                    'answers' => [$q->question_id => 'A'],
+                ]);
+
+            $jsonResp->assertStatus(422);
+            $jsonResp->assertJsonPath('success', false);
+            $jsonResp->assertJsonPath('code', 'EXAM_TIME_EXPIRED');
+
+            $attempt->refresh();
+            $this->assertSame(TestAttempt::STATUS_ABANDONED, $attempt->status);
+            $this->assertNull($attempt->submitted_at);
+            $this->assertDatabaseMissing('score_result', ['attempt_id' => $attempt->attempt_id]);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_65 & US07_64: Endpoint làm mới CSRF token hoạt động, phòng thi có xử lý 419/localStorage và fallback khi thiếu ảnh Part 1.
+     */
+    public function test_refresh_csrf_endpoint_and_exam_view_419_and_image_fallback(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $csrfResp = $this->actingAs($this->user)->getJson(route('thi-thu.refresh-csrf'));
+        $csrfResp->assertStatus(200);
+        $csrfResp->assertJsonStructure(['ok', 'csrf_token']);
+        $csrfResp->assertJsonPath('ok', true);
+
+        $q = Question::query()->where('status', Question::STATUS_ACTIVE)->first();
+        if (! $q) {
+            return;
+        }
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $examResp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$q->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 120,
+                ])
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $examResp->assertStatus(200);
+            $examResp->assertSee('refreshExamCsrfToken');
+            $examResp->assertSee('res.status === 419', false);
+            $examResp->assertSee('imageFallbackNotice');
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_66 & US07_68: Xóa ghi chú kỹ thuật nội bộ trên /thi-thu và hỗ trợ Responsive Mobile 375x812.
+     */
+    public function test_thi_thu_removes_dev_note_and_has_mobile_responsive_styles(): void
+    {
+        if (! Schema::hasTable('test_form') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $resp = $this->actingAs($this->user)->get(route('thi-thu'));
+        $resp->assertStatus(200);
+        $resp->assertDontSee('cần được kết nối với backend');
+        $resp->assertSee('overflow-x: hidden', false);
+    }
+
+    /**
+     * US07_70: Chặn khách chưa đăng nhập (Guest) truy cập /thi-thu/gioi-thieu-de/{id} và POST /thi-thu/bat-dau/{id}.
+     */
+    public function test_guest_is_redirected_to_login_on_protected_mock_test_routes(): void
+    {
+        $this->get(route('thi-thu.gioi-thieu-de', 1))->assertRedirect(route('login'));
+        $this->post(route('thi-thu.bat-dau', 1), ['exam_mode' => 'fulltest'])->assertRedirect(route('login'));
+        $this->post(route('thi-thu.tao-de-moi'), ['name' => 'Guest Exam', 'type' => 'TOEIC Listening'])->assertRedirect(route('login'));
+        $this->get(route('thi-thu.giao-dien-thi', 1))->assertRedirect(route('login'));
+    }
+
+    /**
+     * US07_71 & US07_84: Chặn lỗ hổng IDOR (HTTP 403 Forbidden) khi học viên khác xem/nộp/hủy/chấm AI bài thi.
+     */
+    public function test_idor_is_blocked_with_403_across_exam_result_discard_and_ai_grading(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('users')) {
+            $this->markTestSkipped('Required tables not available.');
+        }
+
+        $users = User::query()->take(2)->get();
+        if ($users->count() < 2) {
+            $this->markTestSkipped('Need at least 2 users in DB to test IDOR.');
+        }
+
+        $userA = $users[0];
+        $userB = $users[1];
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $userA->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $this->actingAs($userB)->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id))->assertStatus(403);
+            $this->actingAs($userB)->get(route('thi-thu.ket-qua', $attempt->attempt_id))->assertStatus(403);
+            $this->actingAs($userB)->post(route('thi-thu.nop-bai', $attempt->attempt_id), [])->assertStatus(403);
+            $this->actingAs($userB)->post(route('thi-thu.luu-va-thoat', $attempt->attempt_id), [])->assertStatus(403);
+            $this->actingAs($userB)->post(route('thi-thu.thoat-khong-luu', $attempt->attempt_id))->assertStatus(403);
+            $this->actingAs($userB)->postJson(route('thi-thu.cham-viet', $attempt->attempt_id))->assertStatus(403);
+            $this->actingAs($userB)->postJson(route('thi-thu.cham-noi', $attempt->attempt_id))->assertStatus(403);
+
+            // Bài của User A vẫn còn nguyên trong DB
+            $this->assertDatabaseHas('attempts', [
+                'attempt_id' => $attempt->attempt_id,
+                'status' => TestAttempt::STATUS_IN_PROGRESS,
+            ]);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            DB::table('score_result')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_72: Ẩn hoàn toàn is_correct và explanation trong payload JS khi đang làm bài thi.
+     */
+    public function test_exam_payload_hides_is_correct_and_explanation_while_taking_test(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $secretExplanation = 'SECRET_EXPLANATION_LEAK_CHECK_'.uniqid();
+        $section = ExamSection::query()->where('code', 'PART5')->first();
+        $qTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+        if (! $section) {
+            $this->markTestSkipped('PART5 section not found.');
+        }
+
+        $q = Question::query()->create([
+            'section_id' => $section->section_id,
+            'question_type_id' => $qTypeId,
+            'content' => 'The manager _____ the report before noon.',
+            'explanation' => $secretExplanation,
+            'difficulty' => 'EASY',
+            'points' => 1.0,
+            'status' => Question::STATUS_ACTIVE,
+            'created_at' => now(),
+        ]);
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $resp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$q->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 15,
+                ])
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $resp->assertStatus(200);
+            $resp->assertDontSee($secretExplanation, false);
+            $resp->assertDontSee('"is_correct"', false);
+            $resp->assertDontSee('"explanation"', false);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+            $q->delete();
+        }
+    }
+
+    /**
+     * US07_74: Lưu trạng thái số lần vi phạm Anti-cheat vào session server để không reset về 0/3 khi F5.
+     */
+    public function test_anticheat_violation_count_persists_in_session_across_reload(): void
+    {
+        if (! Schema::hasTable('attempts') || ! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $q = Question::query()->where('status', Question::STATUS_ACTIVE)->first();
+        if (! $q) {
+            $this->markTestSkipped('No active question found.');
+        }
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $this->actingAs($this->user)
+                ->postJson(route('thi-thu.vi-pham', $attempt->attempt_id), ['count' => 1])
+                ->assertStatus(200)
+                ->assertJsonPath('violation_count', 1);
+
+            $this->actingAs($this->user)
+                ->postJson(route('thi-thu.vi-pham', $attempt->attempt_id), ['count' => 2])
+                ->assertStatus(200)
+                ->assertJsonPath('violation_count', 2);
+
+            // Mô phỏng F5 tải lại phòng thi — số lần vi phạm 2 vẫn được khôi phục từ session server
+            $reloadResp = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$q->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 120,
+                    "attempt_{$attempt->attempt_id}_violations" => 2,
+                ])
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $reloadResp->assertStatus(200);
+            $reloadResp->assertSee('Number(2)', false);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * US07_81: Tạo đề ngẫu nhiên giữ trọn bộ các câu cùng question_set_id ở Part 3, 4, 6, 7 (không cắt lẻ cụm).
+     */
+    public function test_create_dynamic_test_preserves_full_question_set_clusters(): void
+    {
+        if (! Schema::hasTable('questions') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+        $createdAttemptId = null;
+
+        try {
+            $user->update(['energy' => 5]);
+            $beforeMaxId = (int) (TestAttempt::query()->max('attempt_id') ?? 0);
+
+            $this->actingAs($user)->post(route('thi-thu.tao-de-moi'), [
+                'name' => 'Cluster Integrity Test',
+                'type' => 'TOEIC Listening & Reading',
+            ])->assertRedirect();
+
+            $attempt = TestAttempt::query()
+                ->where('user_id', $user->user_id)
+                ->where('attempt_id', '>', $beforeMaxId)
+                ->latest('attempt_id')
+                ->first();
+
+            $this->assertNotNull($attempt);
+            $createdAttemptId = $attempt->attempt_id;
+
+            $pickedIds = (array) session("attempt_{$attempt->attempt_id}_question_ids", []);
+            $this->assertNotEmpty($pickedIds);
+
+            $pickedQuestions = Question::query()
+                ->whereIn('question_id', $pickedIds)
+                ->with('section')
+                ->get();
+
+            $pickedSetIds = $pickedQuestions
+                ->filter(fn (Question $q): bool => in_array(strtoupper((string) ($q->section?->code ?? '')), ['PART3', 'PART4', 'PART6', 'PART7'], true) && $q->question_set_id !== null)
+                ->pluck('question_set_id')
+                ->unique()
+                ->values();
+
+            foreach ($pickedSetIds as $setId) {
+                $expectedActiveIds = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where('question_set_id', $setId)
+                    ->pluck('question_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $actualPickedInSet = $pickedQuestions
+                    ->where('question_set_id', $setId)
+                    ->pluck('question_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $this->assertSame($expectedActiveIds, $actualPickedInSet, "Question set #{$setId} must not be split.");
+            }
+        } finally {
+            if ($createdAttemptId) {
+                DB::table('attempt_response')->where('attempt_id', $createdAttemptId)->delete();
+                DB::table('score_result')->where('attempt_id', $createdAttemptId)->delete();
+                DB::table('attempts')->where('attempt_id', $createdAttemptId)->delete();
+            }
+            $user->update(['energy' => $originalEnergy]);
+        }
+    }
+
+    /**
+     * US07_82: Chặn học viên truy cập chế độ xem trước /thi-thu/giao-dien-thi?test_id=1 và chặn nộp bài với attempt_id = 0.
+     */
+    public function test_student_cannot_open_preview_mode_or_submit_attempt_zero(): void
+    {
+        if (! Schema::hasTable('users')) {
+            $this->markTestSkipped('Users table not available.');
+        }
+
+        $student = User::query()->where('role', '!=', 'admin')->first();
+        if (! $student) {
+            $this->markTestSkipped('No student user found.');
+        }
+
+        $this->actingAs($student)->get('/thi-thu/giao-dien-thi?test_id=1')->assertStatus(403);
+        $this->actingAs($student)->post(route('thi-thu.nop-bai', 0), ['answers' => []])->assertStatus(403);
+        $this->actingAs($student)->post(route('thi-thu.luu-va-thoat', 0), ['answers' => []])->assertStatus(403);
+    }
+
+    /**
+     * US07_83: Các endpoint POST phòng thi bắt buộc kiểm tra CSRF token (VerifyMockTestCsrfToken), từ chối request thiếu CSRF bằng HTTP 419 kể cả khi có Sec-Fetch-Site: same-origin.
+     */
+    public function test_post_endpoints_have_csrf_protection_middleware_enabled(): void
+    {
+        $submitRoute = app('router')->getRoutes()->getByName('thi-thu.nop-bai');
+        $saveExitRoute = app('router')->getRoutes()->getByName('thi-thu.luu-va-thoat');
+
+        $this->assertNotNull($submitRoute);
+        $this->assertNotNull($saveExitRoute);
+        $this->assertContains('web', $submitRoute->gatherMiddleware());
+        $this->assertContains('web', $saveExitRoute->gatherMiddleware());
+        $this->assertContains('auth', $submitRoute->gatherMiddleware());
+        $this->assertContains('auth', $saveExitRoute->gatherMiddleware());
+        $this->assertContains(VerifyMockTestCsrfToken::class, $submitRoute->gatherMiddleware());
+        $this->assertContains(VerifyMockTestCsrfToken::class, $saveExitRoute->gatherMiddleware());
+
+        // Kiểm chứng trực tiếp middleware VerifyMockTestCsrfToken từ chối POST thiếu _token / X-CSRF-TOKEN (TokenMismatchException -> HTTP 419)
+        // ngay cả khi trình duyệt gửi header Sec-Fetch-Site: same-origin (DevTools console)
+        $middleware = new class(app(), app('encrypter')) extends VerifyMockTestCsrfToken
+        {
+            protected function runningUnitTests(): bool
+            {
+                return false;
+            }
+        };
+
+        $fakeRequest = Request::create('/thi-thu/nop-bai/1', 'POST', [], [], [], [
+            'HTTP_SEC_FETCH_SITE' => 'same-origin',
+        ]);
+        $fakeRequest->setLaravelSession(app('session.store'));
+        $fakeRequest->session()->put('_token', 'valid-server-session-token');
+
+        $this->expectException(TokenMismatchException::class);
+        $middleware->handle($fakeRequest, fn () => response('ok'));
+    }
+
+    /**
+     * Phòng thi thử Writing hiển thị đầy đủ ảnh + từ gợi ý (WRITING_T1), khung Email + yêu cầu trả lời (WRITING_T2),
+     * đề bài luận (WRITING_T3) và luôn sắp xếp đúng thứ tự ETS (T1 -> T2 -> T3) kể cả ở nhánh fallback tải từ test_form.
+     */
+    public function test_writing_exam_displays_picture_keywords_structured_email_and_sorts_ets_order(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasTable('attempts') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $writingTest = TestForm::query()
+            ->whereHas('blueprint', fn ($q) => $q->where('exam_type', TestForm::EXAM_TYPE_WRITING))
+            ->first();
+
+        if (! $writingTest) {
+            $this->markTestSkipped('No TOEIC_WRITING test form found.');
+        }
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => $writingTest->test_form_id,
+            'session_type' => TestAttempt::SESSION_TYPE_FULL_TEST,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            // Không truyền session question_ids để kiểm chứng luôn nhánh fallback load trực tiếp từ test_form
+            $response = $this->actingAs($this->user)
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $response->assertStatus(200);
+            $response->assertSee('writingPromptContainer');
+            $response->assertSee('parseWritingEmailData');
+            $response->assertSee('renderWritingLeftPanel');
+            $response->assertSee('TỪ GỢI Ý BẮT BUỘC (PROMPT WORDS)');
+            $response->assertSee('EMAIL ĐỀ BÀI (WRITTEN REQUEST)');
+
+            $clusters = $response->viewData('clustersPayload');
+            $this->assertNotEmpty($clusters);
+
+            $sectionCodes = array_values(array_map(fn ($c) => $c['section_code'], $clusters));
+            $firstT2Idx = array_search('WRITING_T2', $sectionCodes, true);
+            $lastT1Idx = null;
+            foreach ($sectionCodes as $idx => $code) {
+                if ($code === 'WRITING_T1') {
+                    $lastT1Idx = $idx;
+                }
+            }
+            if ($lastT1Idx !== null && $firstT2Idx !== false) {
+                $this->assertLessThan($firstT2Idx, $lastT1Idx, 'WRITING_T1 phải luôn hiển thị trước WRITING_T2 theo đúng thứ tự ETS.');
+            }
+
+            // Đảm bảo dữ liệu WRITING_T1 mang đủ media_url + content (từ gợi ý) và WRITING_T2 mang đủ stimulus_text + content
+            foreach ($clusters as $c) {
+                if ($c['section_code'] === 'WRITING_T1') {
+                    $this->assertNotEmpty($c['questions'][0]['content'] ?? '', 'Câu WRITING_T1 phải có từ gợi ý trong content.');
+                }
+                if ($c['section_code'] === 'WRITING_T2') {
+                    $this->assertNotEmpty($c['questions'][0]['content'] ?? '', 'Câu WRITING_T2 phải có yêu cầu trả lời (Directions) trong content.');
+                }
+            }
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
+        }
+    }
+
+    /**
+     * Phòng thi thử tự động fallback về hướng dẫn chuẩn ETS nếu exam_section.directions_text trong DB
+     * bị nhiễm chuỗi kỹ thuật [IMAGE_URL: storage/staging/...] hoặc ghi đè nhầm hướng dẫn kỹ năng khác.
+     */
+    public function test_exam_sanitizes_corrupted_or_mismatched_part_directions_from_database(): void
+    {
+        if (! Schema::hasTable('exam_section') || ! Schema::hasTable('attempts') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        $part1Question = Question::query()
+            ->where('status', Question::STATUS_ACTIVE)
+            ->whereHas('section', fn ($q) => $q->where('code', 'PART1'))
+            ->first();
+
+        if (! $part1Question) {
+            $this->markTestSkipped('Need active PART1 question.');
+        }
+
+        $attempt = TestAttempt::query()->create([
+            'user_id' => $this->user->user_id,
+            'test_form_id' => null,
+            'session_type' => TestAttempt::SESSION_TYPE_PARTIAL,
+            'started_at' => now(),
+            'status' => TestAttempt::STATUS_IN_PROGRESS,
+        ]);
+
+        try {
+            $response = $this->actingAs($this->user)
+                ->withSession([
+                    "attempt_{$attempt->attempt_id}_question_ids" => [$part1Question->question_id],
+                    "attempt_{$attempt->attempt_id}_duration" => 10,
+                ])
+                ->get(route('thi-thu.giao-dien-thi', $attempt->attempt_id));
+
+            $response->assertStatus(200);
+            $partDirections = $response->viewData('partDirections');
+
+            $this->assertStringNotContainsString('[IMAGE_URL:', $partDirections['PART1']['text']);
+            $this->assertStringNotContainsString('storage/staging/', $partDirections['PART1']['text']);
+            $this->assertStringNotContainsString('write ONE sentence', $partDirections['PART1']['text']);
+            $this->assertStringContainsString('four short statements about a picture', $partDirections['PART1']['text']);
+
+            $this->assertStringNotContainsString('write a response to an email', $partDirections['PART2']['text']);
+            $this->assertStringContainsString('three possible responses', $partDirections['PART2']['text']);
+        } finally {
+            DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
+            $attempt->delete();
         }
     }
 }

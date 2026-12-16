@@ -548,6 +548,8 @@
                                         <td>
                                             @if($attempt['status'] === 'Đã hoàn thành')
                                                 <a href="{{ route('thi-thu.ket-qua', $attempt['id']) }}" class="score-pill" style="text-decoration:none;">{{ $attempt['score'] }}</a>
+                                            @elseif($attempt['status'] === 'Đã hủy')
+                                                <span class="score-pill" style="background:#f1f5f9; color:#64748b;">Đã bỏ dở</span>
                                             @else
                                                 <a href="{{ route('thi-thu.giao-dien-thi', $attempt['id']) }}" class="score-pill" style="background:#fff7ed; color:#c2410c; text-decoration:none;">Tiếp tục làm</a>
                                             @endif

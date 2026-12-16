@@ -21,6 +21,7 @@ use App\Http\Controllers\SpeakingPracticeController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\StudySettingController;
 use App\Http\Controllers\VocabularyPracticeController;
+use App\Http\Middleware\VerifyMockTestCsrfToken;
 use App\Models\Question;
 use App\Models\TestAttempt;
 use App\Models\TestForm;
@@ -67,115 +68,143 @@ require __DIR__.'/writing-practice.php';
 
 // Luồng Thi Thử TOEIC (Mock Test)
 Route::get('/thi-thu', [MockTestController::class, 'index'])->name('thi-thu');
-Route::get('/thi-thu/gioi-thieu-de/{id}', [MockTestController::class, 'intro'])->name('thi-thu.gioi-thieu-de');
-Route::get('/thi-thu/gioi-thieu-de', function (TestFormService $testFormService) {
-    $candidates = TestForm::query()
-        ->with(['blueprint', 'questions.section', 'questions.questionSet', 'questions.options'])
-        ->when(Schema::hasColumn('test_form', 'is_published'), fn ($q) => $q->where('is_published', true))
-        ->orderByDesc('test_form_id')
-        ->get();
 
-    $firstPublic = $candidates->first(fn (TestForm $t): bool => $testFormService->isPublicForMockTest($t));
-    if (! $firstPublic) {
-        return redirect('/thi-thu')->with('error', 'Hiện chưa có đề thi đạt chuẩn nào được xuất bản.');
-    }
+Route::middleware('auth')->group(function () {
+    Route::get('/thi-thu/gioi-thieu-de/{id}', [MockTestController::class, 'intro'])->name('thi-thu.gioi-thieu-de');
+    Route::get('/thi-thu/gioi-thieu-de', function (TestFormService $testFormService) {
+        $candidates = TestForm::query()
+            ->with(['blueprint', 'questions.section', 'questions.questionSet', 'questions.options'])
+            ->when(Schema::hasColumn('test_form', 'is_published'), fn ($q) => $q->where('is_published', true))
+            ->orderByDesc('test_form_id')
+            ->get();
 
-    return redirect()->route('thi-thu.gioi-thieu-de', $firstPublic->test_form_id);
-})->name('thi-thu-gioi-thieu-de');
-
-Route::post('/thi-thu/bat-dau/{id}', [MockTestController::class, 'start'])->name('thi-thu.bat-dau');
-Route::post('/thi-thu/tao-de-moi', [MockTestController::class, 'createDynamicTest'])->name('thi-thu.tao-de-moi');
-Route::post('/thi-thu/luu-va-thoat/{attemptId}', [MockTestController::class, 'saveAndExit'])->name('thi-thu.luu-va-thoat');
-Route::post('/thi-thu/thoat-khong-luu/{attemptId}', [MockTestController::class, 'discardAttempt'])->name('thi-thu.thoat-khong-luu');
-
-Route::get('/thi-thu/giao-dien-thi/{attemptId}', [MockTestController::class, 'exam'])->name('thi-thu.giao-dien-thi');
-Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
-    if ($request->filled('test_id') && Schema::hasTable('test_form')) {
-        $examTestForm = TestForm::query()
-            ->with('blueprint')
-            ->find((int) $request->query('test_id'));
-        $examQuestions = [];
-
-        $clustersPayload = [];
-        if ($examTestForm && Schema::hasTable('test_form_question')) {
-            $loadedQuestions = $examTestForm->questions()
-                ->where('questions.status', Question::STATUS_ACTIVE)
-                ->with([
-                    'section',
-                    'questionSet',
-                    'options' => fn ($opt) => $opt->select(['option_id', 'question_id', 'label', 'content']),
-                ])
-                ->orderBy('test_form_question.sequence_no')
-                ->get();
-
-            foreach ($loadedQuestions as $idx => $q) {
-                $opts = [];
-                foreach ($q->options->sortBy('label') as $opt) {
-                    $opts[strtoupper(trim((string) $opt->label))] = (string) $opt->content;
-                }
-                $partCode = strtoupper((string) ($q->section?->code ?? 'PART5'));
-                $item = [
-                    'id' => (int) $q->question_id,
-                    'question_id' => (int) $q->question_id,
-                    'sequence_no' => $idx + 1,
-                    'part_code' => $partCode,
-                    'content' => (string) $q->content,
-                    'stimulus_text' => $q->questionSet?->stimulus_text,
-                    'transcript' => $q->questionSet?->transcript,
-                    'media_url' => $q->questionSet?->resolved_media_url,
-                    'audio_url' => $q->questionSet?->resolved_audio_url,
-                    'part_directions_text' => $q->section?->directions_text,
-                    'part_directions_audio_url' => $q->section?->resolved_directions_audio_url,
-                    'options' => $opts,
-                ];
-                $examQuestions[] = $item;
-                $clustersPayload[] = [
-                    'part_code' => $partCode,
-                    'transcript' => $q->questionSet?->transcript,
-                    'part_directions_text' => $q->section?->directions_text,
-                    'part_directions_audio_url' => $q->section?->resolved_directions_audio_url,
-                    'questions' => [$item],
-                ];
-            }
+        $firstPublic = $candidates->first(fn (TestForm $t): bool => $testFormService->isPublicForMockTest($t));
+        if (! $firstPublic) {
+            return redirect('/thi-thu')->with('error', 'Hiện chưa có đề thi đạt chuẩn nào được xuất bản.');
         }
 
-        return view('pages.thi-thu-giao-dien-thi', [
-            'attempt' => (object) ['attempt_id' => 0],
-            'test' => $examTestForm,
-            'clustersPayload' => $clustersPayload,
-            'flatQuestions' => $examQuestions,
-            'partDirections' => [],
-            'totalQuestions' => count($examQuestions),
-            'remainingSeconds' => 2700,
-            'durationMinutes' => 45,
-            'examTestForm' => $examTestForm,
-            'examQuestions' => $examQuestions,
-        ]);
-    }
+        return redirect()->route('thi-thu.gioi-thieu-de', $firstPublic->test_form_id);
+    })->name('thi-thu-gioi-thieu-de');
 
-    $lastAttemptId = TestAttempt::query()->latest('attempt_id')->value('attempt_id');
-    if (! $lastAttemptId) {
-        return redirect('/thi-thu');
-    }
+    Route::middleware(VerifyMockTestCsrfToken::class)->group(function () {
+        Route::post('/thi-thu/bat-dau/{id}', [MockTestController::class, 'start'])->name('thi-thu.bat-dau');
+        Route::post('/thi-thu/tao-de-moi', [MockTestController::class, 'createDynamicTest'])->name('thi-thu.tao-de-moi');
+        Route::post('/thi-thu/luu-va-thoat/{attemptId}', [MockTestController::class, 'saveAndExit'])->name('thi-thu.luu-va-thoat');
+        Route::post('/thi-thu/thoat-khong-luu/{attemptId}', [MockTestController::class, 'discardAttempt'])->name('thi-thu.thoat-khong-luu');
+        Route::post('/thi-thu/vi-pham/{attemptId}', [MockTestController::class, 'recordViolation'])->name('thi-thu.vi-pham');
+    });
+    Route::get('/thi-thu/refresh-csrf', [MockTestController::class, 'refreshCsrf'])->name('thi-thu.refresh-csrf');
 
-    return redirect()->route('thi-thu.giao-dien-thi', $lastAttemptId);
-})->name('thi-thu-giao-dien-thi');
+    Route::get('/thi-thu/giao-dien-thi/{attemptId}', [MockTestController::class, 'exam'])
+        ->whereNumber('attemptId')
+        ->name('thi-thu.giao-dien-thi');
+    Route::get('/thi-thu/giao-dien-thi', function (Request $request) {
+        if ($request->filled('test_id') && Schema::hasTable('test_form')) {
+            if (! $request->user()?->isAdmin()) {
+                abort(403, 'Chỉ quản trị viên mới được phép xem trước phòng thi.');
+            }
 
-Route::post('/thi-thu/ghi-am-noi/{attemptId}', [MockTestController::class, 'uploadSpeakingRecording'])->name('thi-thu.ghi-am-noi');
-Route::post('/thi-thu/nop-bai/{attemptId}', [MockTestController::class, 'submit'])->name('thi-thu.nop-bai');
-Route::post('/thi-thu/ket-qua/{attemptId}/cham-viet', [MockTestController::class, 'gradeWriting'])->name('thi-thu.cham-viet');
-Route::post('/thi-thu/ket-qua/{attemptId}/cham-noi', [MockTestController::class, 'gradeSpeaking'])->name('thi-thu.cham-noi');
+            $examTestForm = TestForm::query()
+                ->with('blueprint')
+                ->find((int) $request->query('test_id'));
+            $examQuestions = [];
 
-Route::get('/thi-thu/ket-qua/{attemptId}', [MockTestController::class, 'result'])->name('thi-thu.ket-qua');
-Route::get('/thi-thu/ket-qua', function () {
-    $lastAttemptId = TestAttempt::query()->where('status', 'COMPLETED')->latest('attempt_id')->value('attempt_id')
-        ?? TestAttempt::query()->latest('attempt_id')->value('attempt_id');
-    if (! $lastAttemptId) {
-        return redirect('/thi-thu');
-    }
+            $clustersPayload = [];
+            if ($examTestForm && Schema::hasTable('test_form_question')) {
+                $loadedQuestions = $examTestForm->questions()
+                    ->where('questions.status', Question::STATUS_ACTIVE)
+                    ->with([
+                        'section',
+                        'questionSet',
+                        'options' => fn ($opt) => $opt->select(['option_id', 'question_id', 'label', 'content']),
+                    ])
+                    ->orderBy('test_form_question.sequence_no')
+                    ->get();
 
-    return redirect()->route('thi-thu.ket-qua', $lastAttemptId);
-})->name('thi-thu-ket-qua');
+                foreach ($loadedQuestions as $idx => $q) {
+                    $opts = [];
+                    foreach ($q->options->sortBy('label') as $opt) {
+                        $opts[strtoupper(trim((string) $opt->label))] = (string) $opt->content;
+                    }
+                    $partCode = strtoupper((string) ($q->section?->code ?? 'PART5'));
+                    $item = [
+                        'id' => (int) $q->question_id,
+                        'question_id' => (int) $q->question_id,
+                        'sequence_no' => $idx + 1,
+                        'part_code' => $partCode,
+                        'content' => (string) $q->content,
+                        'stimulus_text' => $q->questionSet?->stimulus_text,
+                        'transcript' => $q->questionSet?->transcript,
+                        'media_url' => $q->questionSet?->resolved_media_url,
+                        'audio_url' => $q->questionSet?->resolved_audio_url,
+                        'part_directions_text' => $q->section?->directions_text,
+                        'part_directions_audio_url' => $q->section?->resolved_directions_audio_url,
+                        'options' => $opts,
+                    ];
+                    $examQuestions[] = $item;
+                    $clustersPayload[] = [
+                        'part_code' => $partCode,
+                        'transcript' => $q->questionSet?->transcript,
+                        'part_directions_text' => $q->section?->directions_text,
+                        'part_directions_audio_url' => $q->section?->resolved_directions_audio_url,
+                        'questions' => [$item],
+                    ];
+                }
+            }
+
+            return view('pages.thi-thu-giao-dien-thi', [
+                'attempt' => (object) ['attempt_id' => 0],
+                'test' => $examTestForm,
+                'clustersPayload' => $clustersPayload,
+                'flatQuestions' => $examQuestions,
+                'partDirections' => [],
+                'totalQuestions' => count($examQuestions),
+                'remainingSeconds' => 2700,
+                'durationMinutes' => 45,
+                'initialViolationCount' => 0,
+                'examTestForm' => $examTestForm,
+                'examQuestions' => $examQuestions,
+            ]);
+        }
+
+        $lastAttemptId = TestAttempt::query()
+            ->where('user_id', $request->user()->user_id)
+            ->latest('attempt_id')
+            ->value('attempt_id');
+        if (! $lastAttemptId) {
+            return redirect('/thi-thu');
+        }
+
+        return redirect()->route('thi-thu.giao-dien-thi', $lastAttemptId);
+    })->name('thi-thu-giao-dien-thi');
+
+    Route::middleware(VerifyMockTestCsrfToken::class)->group(function () {
+        Route::post('/thi-thu/ghi-am-noi/{attemptId}', [MockTestController::class, 'uploadSpeakingRecording'])->name('thi-thu.ghi-am-noi');
+        Route::post('/thi-thu/nop-bai/{attemptId}', [MockTestController::class, 'submit'])->name('thi-thu.nop-bai');
+        Route::post('/thi-thu/ket-qua/{attemptId}/cham-viet', [MockTestController::class, 'gradeWriting'])->name('thi-thu.cham-viet');
+        Route::post('/thi-thu/ket-qua/{attemptId}/cham-noi', [MockTestController::class, 'gradeSpeaking'])->name('thi-thu.cham-noi');
+    });
+
+    Route::get('/thi-thu/ket-qua/{attemptId}', [MockTestController::class, 'result'])
+        ->whereNumber('attemptId')
+        ->name('thi-thu.ket-qua');
+    Route::get('/thi-thu/ket-qua', function (Request $request) {
+        $lastAttemptId = TestAttempt::query()
+            ->where('user_id', $request->user()->user_id)
+            ->where('status', 'COMPLETED')
+            ->latest('attempt_id')
+            ->value('attempt_id')
+            ?? TestAttempt::query()
+                ->where('user_id', $request->user()->user_id)
+                ->latest('attempt_id')
+                ->value('attempt_id');
+        if (! $lastAttemptId) {
+            return redirect('/thi-thu');
+        }
+
+        return redirect()->route('thi-thu.ket-qua', $lastAttemptId);
+    })->name('thi-thu-ket-qua');
+});
 
 Route::get('/tu-vung', [VocabularyPracticeController::class, 'index'])->name('tu-vung');
 Route::post('/tu-vung/tao-phien-am', [PersonalTopicController::class, 'generatePronunciation'])
