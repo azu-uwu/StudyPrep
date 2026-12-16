@@ -289,16 +289,13 @@
                                              style="background-color: {{ $user->avatar_bg }}; color: {{ $user->avatar_text_color }};">
                                             {{ $user->initials }}
                                         </div>
-                                        @if (!$user->isLocked())
-                                            <span class="user-status-dot-subtle" title="Active"></span>
-                                        @endif
                                     </div>
                                     <div>
                                         <div class="user-name-line">
                                             <span class="user-name-text">{{ $user->full_name ?: $user->user_name }}</span>
                                             @if ($user->user_id === auth()->id())
                                                 <span style="display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; padding: 1px 7px; border-radius: 999px; margin-left: 6px;">
-                                                    You
+                                                    Bạn
                                                 </span>
                                             @endif
                                         </div>
@@ -319,8 +316,8 @@
                             <td>
                                 <div class="progress-cell-wrap">
                                     <div class="progress-info-row">
-                                        <span class="progress-score-main">{{ number_format($user->energy) }} energy</span>
-                                        <span class="progress-sub-text">{{ number_format($user->attempts_count) }} attempts</span>
+                                        <span class="progress-score-main" title="Số lượt thi còn lại">{{ number_format($user->energy) }} lượt còn lại</span>
+                                        <span class="progress-sub-text" title="Tổng số lần đã làm bài">{{ number_format($user->attempts_count) }} lần đã thi</span>
                                     </div>
                                 </div>
                             </td>
@@ -335,16 +332,28 @@
 
                             {{-- Joined Date --}}
                             <td style="color: #64748b; font-size: 13px; white-space: nowrap;">
-                                {{ $user->created_at ? $user->created_at->format('M d, Y') : '—' }}
+                                {{ $user->created_at ? $user->created_at->format('d/m/Y') : '—' }}
                             </td>
 
                             {{-- Actions --}}
                             <td class="admin-actions-cell">
                                 <div class="user-actions-cell">
+                                    {{-- View User Details --}}
+                                    <button type="button"
+                                            class="action-icon-btn"
+                                            title="Xem chi tiết"
+                                            aria-label="Xem chi tiết"
+                                            onclick='openViewUserModal(@json($user))'>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                            <circle cx="12" cy="12" r="3"></circle>
+                                        </svg>
+                                    </button>
+
                                     {{-- Edit User --}}
                                     <button type="button"
                                             class="action-icon-btn"
-                                            title="Edit User"
+                                            title="Chỉnh sửa"
                                             onclick='openEditModal(@json($user))'>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
@@ -355,7 +364,7 @@
                                     {{-- Reset Password --}}
                                     <button type="button"
                                             class="action-icon-btn"
-                                            title="Reset Password"
+                                            title="Đặt lại mật khẩu"
                                             onclick="openResetPasswordModal({{ $user->user_id }}, '{{ addslashes($user->full_name ?: $user->user_name) }}', '{{ addslashes($user->email) }}')">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M21 2l-2 2m-1.5 1.5L16 7l-2-2m-1.5 1.5L11 8l-2-2m-1.5 1.5L6 9l-4 4 3 3 2-2 2 2 2-2 2 2 7-7-1.5-1.5z"></path>
@@ -370,8 +379,8 @@
                                             @method('PATCH')
                                             <button type="submit"
                                                     class="action-icon-btn {{ $user->isLocked() ? 'danger' : '' }}"
-                                                    title="{{ $user->isLocked() ? 'Unlock Account' : 'Lock Account' }}"
-                                                    onclick="return confirm('Are you sure you want to {{ $user->isLocked() ? 'UNLOCK' : 'LOCK' }} user \'{{ addslashes($user->full_name ?: $user->user_name) }}\'?')">
+                                                    title="{{ $user->isLocked() ? 'Mở khóa tài khoản' : 'Khóa tài khoản' }}"
+                                                    onclick="return confirm('{{ $user->isLocked() ? 'Mở khóa' : 'Khóa' }} tài khoản {{ addslashes($user->full_name ?: $user->user_name) }}?')">
                                                 @if ($user->isLocked())
                                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -389,10 +398,10 @@
 
                                     {{-- Delete User --}}
                                     @if ($user->user_id !== auth()->id())
-                                        <form method="POST" action="{{ route('admin.users.destroy', $user->user_id) }}" style="display: inline; margin: 0;" onsubmit="return confirm('Are you sure you want to permanently delete user \'{{ addslashes($user->full_name ?: $user->user_name) }}\'? This action cannot be undone.')">
+                                        <form method="POST" action="{{ route('admin.users.destroy', $user->user_id) }}" style="display: inline; margin: 0;" onsubmit="return confirm('Xóa vĩnh viễn tài khoản {{ addslashes($user->full_name ?: $user->user_name) }}? Thao tác này không thể hoàn tác.')">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="action-icon-btn danger" title="Delete User">
+                                            <button type="submit" class="action-icon-btn danger" title="Xóa người dùng">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                     <polyline points="3 6 5 6 21 6"></polyline>
                                                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -612,6 +621,61 @@
                 <button type="submit" class="btn-admin-primary">Tạo người dùng</button>
             </div>
         </form>
+    </div>
+</div>
+
+{{-- MODAL 2: XEM CHI TIẾT NGƯỜI DÙNG (READ-ONLY) --}}
+<div id="modal-view-user" class="admin-modal-backdrop">
+    <div class="admin-modal-box">
+        <div class="admin-modal-header">
+            <h3 class="admin-modal-title">Chi tiết tài khoản người dùng</h3>
+            <button type="button" class="admin-modal-close" onclick="closeAdminModal('modal-view-user')">&times;</button>
+        </div>
+        <div class="admin-modal-body" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Mã ID</label>
+                <div id="view_user_code" class="form-control-admin" style="background: #f8fafc; font-weight: 700;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Trạng thái</label>
+                <div id="view_user_status" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Họ và tên</label>
+                <div id="view_user_full_name" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Tên đăng nhập</label>
+                <div id="view_user_name" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0; grid-column: 1 / -1;">
+                <label>Email</label>
+                <div id="view_user_email" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Vai trò</label>
+                <div id="view_user_role" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Số lượt thi (Energy)</label>
+                <div id="view_user_energy" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Lượt thi thử đã làm</label>
+                <div id="view_user_attempts" class="form-control-admin" style="background: #f8fafc;">0</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0;">
+                <label>Từ vựng đã học</label>
+                <div id="view_user_vocabs" class="form-control-admin" style="background: #f8fafc;">0</div>
+            </div>
+            <div class="form-group-admin" style="margin-bottom: 0; grid-column: 1 / -1;">
+                <label>Ngày tạo tài khoản</label>
+                <div id="view_user_created_at" class="form-control-admin" style="background: #f8fafc;">—</div>
+            </div>
+        </div>
+        <div class="admin-modal-footer">
+            <button type="button" class="btn-admin-action" onclick="closeAdminModal('modal-view-user')">Đóng</button>
+        </div>
     </div>
 </div>
 
@@ -974,6 +1038,43 @@
         document.getElementById('edit_status').value = statusVal;
 
         openAdminModal('modal-edit-user');
+    }
+
+    // Populate and open Read-only View Details Modal
+    function openViewUserModal(user) {
+        var roleLabels = {
+            admin: 'Quản trị viên (ADMIN)',
+            super_admin: 'Quản trị viên (ADMIN)',
+            teacher: 'Giảng viên (TEACHER)',
+            instructor: 'Giảng viên (TEACHER)',
+            giang_vien: 'Giảng viên (TEACHER)',
+            student: 'Học viên (STUDENT)',
+            learner: 'Học viên (STUDENT)',
+            user: 'Học viên (STUDENT)'
+        };
+        var lowerRole = (user.role || 'student').toLowerCase();
+        var statusVal = (user.status || 'ACTIVE').toUpperCase();
+        if (user.locked_until && new Date(user.locked_until) > new Date()) {
+            statusVal = 'LOCKED';
+        }
+        var createdText = '—';
+        if (user.created_at) {
+            var d = new Date(user.created_at);
+            createdText = isNaN(d.getTime()) ? String(user.created_at) : d.toLocaleString('vi-VN');
+        }
+
+        document.getElementById('view_user_code').textContent = '#STP-' + (user.user_id || '');
+        document.getElementById('view_user_status').textContent = statusVal;
+        document.getElementById('view_user_full_name').textContent = user.full_name || '—';
+        document.getElementById('view_user_name').textContent = user.user_name || '—';
+        document.getElementById('view_user_email').textContent = user.email || '—';
+        document.getElementById('view_user_role').textContent = roleLabels[lowerRole] || (user.role || 'STUDENT');
+        document.getElementById('view_user_energy').textContent = (user.energy !== undefined && user.energy !== null) ? String(user.energy) : '0';
+        document.getElementById('view_user_attempts').textContent = String(user.attempts_count || 0) + ' lượt';
+        document.getElementById('view_user_vocabs').textContent = String(user.user_vocabularies_count || 0) + ' từ';
+        document.getElementById('view_user_created_at').textContent = createdText;
+
+        openAdminModal('modal-view-user');
     }
 
     // Populate and open Reset Password Modal

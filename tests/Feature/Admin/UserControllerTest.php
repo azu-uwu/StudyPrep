@@ -326,4 +326,22 @@ class UserControllerTest extends TestCase
         ]);
         $shortReset->assertSessionHas('error');
     }
+
+    public function test_users_index_renders_read_only_view_details_modal_and_button(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $student = User::factory()->create([
+            'full_name' => 'Tran Van Chi Tiet',
+            'email' => 'chitiet@studyprep.test',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.users.index'));
+
+        $response->assertOk();
+        $response->assertSee('openViewUserModal(');
+        $response->assertSee('id="modal-view-user"', false);
+        $response->assertSee('Chi tiết tài khoản người dùng');
+        $response->assertSee('user_vocabularies_count');
+        $response->assertSee($student->email);
+    }
 }

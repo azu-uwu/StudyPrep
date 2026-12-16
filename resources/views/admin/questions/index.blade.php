@@ -273,7 +273,7 @@
                 <input type="text"
                        name="search"
                        value="{{ $filters['search'] }}"
-                       placeholder="Tìm theo Mã ID (#Q-10892), từ khóa, nội dung câu hỏi, transcript..."
+                       placeholder="Tìm theo Mã ID (#Q-10892), từ khóa, nội dung câu hỏi, lời thoại..."
                        class="qbank-search-input">
             </div>
 
@@ -440,15 +440,15 @@
             </div>
 
             <div class="qbank-sel-actions">
-                <button type="button" class="btn-sel-action" onclick="startBatchGenerateTts()" style="color: #0369a1; border-color: #bae6fd; background: #f0f9ff;">
+                <button type="button" class="btn-sel-action qbank-requires-selection" onclick="startBatchGenerateTts()" style="color: #0369a1; border-color: #bae6fd; background: #f0f9ff;" disabled>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                     </svg>
-                    <span>Sinh Audio TTS</span>
+                    <span>Tạo âm thanh</span>
                 </button>
 
-                <button type="button" class="btn-sel-action" onclick="submitBulkAction('assign')">
+                <button type="button" class="btn-sel-action qbank-requires-selection" onclick="submitBulkAction('assign')" disabled>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
                         <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
@@ -456,7 +456,7 @@
                     <span>Gắn vào Đề thi</span>
                 </button>
 
-                <button type="button" class="btn-sel-action" onclick="submitBulkAction('approve')">
+                <button type="button" class="btn-sel-action qbank-requires-selection" onclick="submitBulkAction('approve')" disabled>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
@@ -464,7 +464,7 @@
                 </button>
 
                 @if (($filters['status'] ?? 'all') === 'ARCHIVED')
-                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('force_delete_with_history')">
+                    <button type="button" class="btn-sel-action danger qbank-requires-selection" onclick="submitBulkAction('force_delete_with_history')" disabled>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -472,7 +472,7 @@
                         <span>Xóa vĩnh viễn kèm lịch sử</span>
                     </button>
                 @else
-                    <button type="button" class="btn-sel-action danger" onclick="submitBulkAction('delete')">
+                    <button type="button" class="btn-sel-action danger qbank-requires-selection" onclick="submitBulkAction('delete')" disabled>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -543,52 +543,33 @@
 
                                 {{-- TRÍCH ĐOẠN / NỘI DUNG CÂU HỎI --}}
                                 <td>
-                                    <div class="q-content-text">{{ $q->content }}</div>
+                                    <div class="q-content-text">{{ \Illuminate\Support\Str::limit($q->content, 160) }}</div>
 
                                     @if ($q->questionSet?->resolved_media_url && $hasImageMedia)
-                                        <img src="{{ $q->questionSet->resolved_media_url }}" alt="Question media" style="max-width: 180px; max-height: 100px; margin-top: 8px; border-radius: 8px; border: 1px solid #e2e8f0; object-fit: contain; display: block;">
+                                        <img src="{{ $q->questionSet->resolved_media_url }}" alt="Question media" style="max-width: 120px; max-height: 64px; margin-top: 6px; border-radius: 6px; border: 1px solid #e2e8f0; object-fit: contain; display: block;">
                                     @endif
 
                                     @if ($q->questionSet?->resolved_audio_url)
-                                        <audio controls preload="none" src="{{ $q->questionSet->resolved_audio_url }}" style="max-width: 260px; height: 32px; margin-top: 8px; display: block;"></audio>
+                                        <audio controls preload="none" src="{{ $q->questionSet->resolved_audio_url }}" style="max-width: 240px; height: 30px; margin-top: 6px; display: block;"></audio>
                                     @elseif ($q->skill_key === 'listening')
-                                        <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px;">
-                                            <button type="button"
-                                                    class="btn-admin-action"
-                                                    style="padding: 3px 8px; font-size: 11px; background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd;"
-                                                    data-tts-text="{{ $q->questionSet?->transcript ?: $q->content }}"
-                                                    onclick="event.stopPropagation(); window.speakWord(this.dataset.ttsText, this)"
-                                                    title="Nghe đọc transcript tự động bằng AI/TTS">
-                                                🔊 Nghe thử (TTS)
-                                            </button>
-                                        </div>
+                                        <span class="q-opt-options" style="display: inline-block; margin-top: 4px;">Chưa có âm thanh</span>
                                     @endif
 
                                     @if ($isConstructive)
-                                        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+                                        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px;">
                                             <span class="q-constructive-badge {{ $q->skill_key === 'speaking' ? 'is-speaking' : 'is-writing' }}">
-                                                {{ $q->skill_key === 'speaking' ? 'Speaking Task (Không trắc nghiệm)' : 'Writing Task (Tự luận)' }}
+                                                {{ $q->skill_key === 'speaking' ? 'Speaking Task' : 'Writing Task' }}
                                             </span>
-                                            @if ($hasImageMedia)
-                                                <span class="q-opt-options">Kèm tranh minh họa</span>
-                                            @endif
-                                            @if ($q->questionSet?->stimulus_text)
-                                                <span class="q-opt-options">Ngữ liệu: {{ \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', $q->questionSet->stimulus_text), 75) }}</span>
-                                            @endif
                                         </div>
                                     @elseif ($options->isNotEmpty())
-                                        <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;">
-                                            @foreach ($options as $option)
-                                                <span class="{{ $option->is_correct ? 'q-ans-pill' : 'q-opt-options' }}">
-                                                    {{ $option->label }}. {{ $option->content }}
-                                                </span>
-                                            @endforeach
-                                        </div>
-                                    @endif
-
-                                    @if ($q->explanation)
-                                        <div class="q-opt-options" style="display: block; margin-top: 6px; white-space: pre-line;">
-                                            {{ \Illuminate\Support\Str::limit($q->explanation, 160) }}
+                                        @php
+                                            $correctOpt = $options->firstWhere('is_correct', true);
+                                        @endphp
+                                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px;">
+                                            @if ($correctOpt)
+                                                <span class="q-ans-pill">Đáp án: {{ $correctOpt->label }}. {{ \Illuminate\Support\Str::limit($correctOpt->content, 70) }}</span>
+                                            @endif
+                                            <span class="q-opt-options">{{ $options->count() }} phương án</span>
                                         </div>
                                     @endif
                                 </td>
@@ -851,22 +832,8 @@
         <input type="hidden" name="status" id="single-question-status" value="">
     </form>
 
-    {{-- 7. Hai thẻ thống kê thực tế bên dưới cùng --}}
-    <div class="qbank-feature-grid">
-        {{-- Thẻ 1: Trạng thái xuất bản thực tế --}}
-        <div class="qbank-feature-card">
-            <div class="qbank-feat-icon icon-purple">
-                <span>A</span>
-            </div>
-            <div>
-                <h3 class="qbank-feat-title">Tổng quan trạng thái Ngân hàng</h3>
-                <p class="qbank-feat-desc">
-                    Hiện có <strong>{{ number_format($stats['active_count'] ?? 0) }}</strong> câu hỏi đã xuất bản (ACTIVE) và <strong>{{ number_format($stats['draft_count'] ?? 0) }}</strong> bản nháp (DRAFT) trong cơ sở dữ liệu.
-                </p>
-            </div>
-        </div>
-
-        {{-- Thẻ 2: Kho Audio TTS thực tế --}}
+    {{-- 7. Thông tin tệp âm thanh --}}
+    <div class="qbank-feature-grid" style="grid-template-columns: 1fr;">
         <div class="qbank-feature-card">
             <div class="qbank-feat-icon icon-teal">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -878,9 +845,9 @@
                 </svg>
             </div>
             <div>
-                <h3 class="qbank-feat-title">Kho Audio Listening thực tế</h3>
+                <h3 class="qbank-feat-title">Âm thanh</h3>
                 <p class="qbank-feat-desc">
-                    Đã lưu trữ <strong>{{ number_format($stats['audio_ready'] ?? 0) }}</strong> tệp âm thanh MP3 thực tế trong hệ thống (hỗ trợ sinh hàng loạt qua nút Sinh Audio TTS).
+                    Đã lưu trữ <strong>{{ number_format($stats['audio_ready'] ?? 0) }}</strong> tệp âm thanh trong hệ thống (hỗ trợ tạo hàng loạt qua nút Tạo âm thanh).
                 </p>
             </div>
         </div>
@@ -1033,11 +1000,11 @@
                     <textarea id="edit_explanation" name="explanation" class="form-control-admin" rows="2"></textarea>
                 </div>
 
-                <div style="border-top: 1px solid #edf0f7; padding-top: 12px; margin-top: 10px;">
+                <div id="edit_audio_section" style="border-top: 1px solid #edf0f7; padding-top: 12px; margin-top: 10px;">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-                        <label style="margin: 0;">Audio Listening (TTS MP3)</label>
+                        <label style="margin: 0;">Âm thanh</label>
                         <button type="button" id="edit_btn_gen_tts" class="btn-admin-action" style="padding: 4px 10px; font-size: 12px; color: #0369a1; border-color: #bae6fd; background: #f0f9ff;" onclick="generateTtsInEditModal()">
-                            Sinh Audio TTS
+                            Tạo âm thanh
                         </button>
                     </div>
                     <input type="hidden" id="edit_question_id" value="">
@@ -1182,11 +1149,11 @@
     </div>
 </div>
 
-{{-- MODAL 6: TIẾN ĐỘ SINH AUDIO TTS THEO LÔ --}}
+{{-- MODAL 6: TIẾN ĐỘ TẠO ÂM THANH THEO LÔ --}}
 <div id="modal-batch-tts-progress" class="admin-modal-backdrop">
     <div class="admin-modal-box" style="max-width: 480px;">
         <div class="admin-modal-header">
-            <h3 class="admin-modal-title">Đang sinh Audio TTS tự động</h3>
+            <h3 class="admin-modal-title">Đang tạo âm thanh</h3>
             <button type="button" class="admin-modal-close" id="batch-tts-close-x" onclick="closeAdminModal('modal-batch-tts-progress')">&times;</button>
         </div>
         <div class="admin-modal-body">
@@ -1268,6 +1235,12 @@
         if (checkAllEl) {
             checkAllEl.checked = rows.length > 0 && (isAllMatchingSelected || checkedCount === rows.length);
         }
+
+        document.querySelectorAll('.qbank-requires-selection').forEach(function(btn) {
+            btn.disabled = count === 0;
+            btn.style.opacity = count === 0 ? '0.55' : '1';
+            btn.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
+        });
     }
 
     // Đếm số lượng câu hỏi được chọn khi tích từng dòng
@@ -1406,18 +1379,27 @@
         }
         var existingAudio = qSet ? (qSet.resolved_audio_url || '') : '';
         document.getElementById('edit_audio_url').value = qSet ? (qSet.audio_url || '') : '';
+        var isListeningEdit = ['PART1', 'PART2', 'PART3', 'PART4'].indexOf(partCodeEdit) !== -1;
+        var audioSection = document.getElementById('edit_audio_section');
+        var audioBtn = document.getElementById('edit_btn_gen_tts');
         var audioWrap = document.getElementById('edit_audio_preview_wrap');
         var audioPlayer = document.getElementById('edit_audio_player');
         var ttsStatus = document.getElementById('edit_tts_status');
+        if (audioSection) {
+            audioSection.style.display = (isListeningEdit || existingAudio) ? 'block' : 'none';
+        }
+        if (audioBtn) {
+            audioBtn.style.display = isListeningEdit ? 'inline-flex' : 'none';
+        }
         if (audioWrap && audioPlayer) {
             if (existingAudio) {
                 audioPlayer.src = existingAudio;
                 audioWrap.style.display = 'block';
-                if (ttsStatus) ttsStatus.textContent = 'Đã có file MP3 đính kèm.';
+                if (ttsStatus) ttsStatus.textContent = 'Đã có âm thanh.';
             } else {
                 audioPlayer.removeAttribute('src');
                 audioWrap.style.display = 'none';
-                if (ttsStatus) ttsStatus.textContent = '';
+                if (ttsStatus) ttsStatus.textContent = isListeningEdit ? 'Chưa có âm thanh' : '';
             }
         }
         var imageFileInput = document.getElementById('edit_image_file');
@@ -1445,9 +1427,9 @@
 
         if (btn) {
             btn.disabled = true;
-            btn.textContent = 'Đang sinh...';
+            btn.textContent = 'Đang tạo...';
         }
-        if (statusEl) statusEl.textContent = 'Đang gọi TextToSpeechService...';
+        if (statusEl) statusEl.textContent = 'Đang tạo âm thanh...';
 
         var genTtsUrl = qbankJsConfig ? qbankJsConfig.dataset.genTtsUrl : '/api/admin/questions/generate-tts';
         fetch(genTtsUrl, {
@@ -1459,7 +1441,7 @@
         .then(function(res) {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = 'Sinh Audio TTS';
+                btn.textContent = 'Tạo âm thanh';
             }
             if (res && res.success && res.audio_url) {
                 document.getElementById('edit_audio_url').value = res.audio_url;
@@ -1469,29 +1451,29 @@
                     audioPlayer.src = res.audio_url;
                     audioWrap.style.display = 'block';
                 }
-                if (statusEl) statusEl.textContent = 'Sinh audio MP3 thành công (' + (res.duration_estimate || 5) + 's)!';
+                if (statusEl) statusEl.textContent = 'Tạo âm thanh thành công.';
             } else {
-                if (statusEl) statusEl.textContent = (res && res.message) ? res.message : 'Không thể sinh audio.';
+                if (statusEl) statusEl.textContent = (res && res.message) ? res.message : 'Không thể tạo âm thanh.';
             }
         })
         .catch(function() {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = 'Sinh Audio TTS';
+                btn.textContent = 'Tạo âm thanh';
             }
-            if (statusEl) statusEl.textContent = 'Lỗi kết nối khi sinh audio.';
+            if (statusEl) statusEl.textContent = 'Lỗi kết nối khi tạo âm thanh.';
         });
     }
 
     async function startBatchGenerateTts() {
         var checkedBoxes = Array.from(document.querySelectorAll('.q-row-cb:checked'));
         if (checkedBoxes.length === 0) {
-            alert('Vui lòng tích chọn ít nhất một câu hỏi Listening để sinh Audio TTS.');
+            alert('Vui lòng chọn ít nhất một câu hỏi Listening để tạo âm thanh.');
             return;
         }
 
         var selectedIds = checkedBoxes.map(function(cb) { return Number(cb.value); });
-        if (!confirm('Sinh Audio MP3 tự động cho ' + selectedIds.length + ' câu hỏi đã chọn (xử lý an toàn từng lô 5 câu)?')) {
+        if (!confirm('Tạo âm thanh cho ' + selectedIds.length + ' câu hỏi đã chọn?')) {
             return;
         }
 
@@ -1535,9 +1517,11 @@
         }
 
         if (summaryEl) {
-            summaryEl.textContent = 'Hoàn tất sinh Audio TTS! Thành công: ' + totalSucceeded + ' nhóm, Thất bại: ' + totalFailed + '.';
+            summaryEl.textContent = 'Hoàn tất tạo âm thanh! Thành công: ' + totalSucceeded + ' nhóm, Thất bại: ' + totalFailed + '.';
         }
         if (doneBtn) doneBtn.style.display = 'inline-flex';
     }
+
+    document.addEventListener('DOMContentLoaded', renderSelectionState);
 </script>
 @endpush

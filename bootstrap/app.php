@@ -62,7 +62,7 @@ return Application::configure(basePath: dirname(__DIR__))
             Authorize::class,
         ]);
 
-        $middleware->redirectGuestsTo(fn (): string => route('login'));
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*') ? null : route('login'));
         $middleware->redirectUsersTo(fn (Request $request): string => $request->user()?->isAdmin() ? route('admin.dashboard') : route('luyen-tap'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {

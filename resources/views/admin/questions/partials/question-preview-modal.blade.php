@@ -28,14 +28,14 @@
                             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                         </svg>
-                        <span id="preview-tts-status">Chưa có file MP3 — Nghe thử bằng trình duyệt (TTS) hoặc sinh file MP3 ngay</span>
+                        <span id="preview-tts-status">Chưa có âm thanh</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px;">
                         <button type="button" id="preview-tts-btn" onclick="togglePreviewTts()" style="padding: 5px 12px; border-radius: 8px; border: 1px solid #0284c7; background: #0284c7; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">
                             Nghe thử
                         </button>
                         <button type="button" id="preview-gen-mp3-btn" onclick="generateMp3FromPreview()" style="padding: 5px 12px; border-radius: 8px; border: 1px solid #4338ca; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 700; cursor: pointer;">
-                            Sinh Audio MP3
+                            Tạo âm thanh
                         </button>
                     </div>
                 </div>
@@ -55,7 +55,7 @@
                             <line x1="16" y1="13" x2="8" y2="13"></line>
                             <line x1="16" y1="17" x2="8" y2="17"></line>
                         </svg>
-                        <span id="preview-transcript-toggle-text">Xem Transcript / Lời thoại</span>
+                        <span id="preview-transcript-toggle-text">Xem lời thoại</span>
                     </button>
                     <div id="preview-transcript-body" style="display: none; margin-top: 8px; padding: 12px 14px; background: #f1f5f9; border: 1px dashed #94a3b8; border-radius: 10px; font-size: 13px; color: #334155; line-height: 1.6; white-space: pre-line;"></div>
                 </div>
@@ -129,7 +129,7 @@
             var isHidden = body.style.display === 'none';
             body.style.display = isHidden ? 'block' : 'none';
             if (label) {
-                label.textContent = isHidden ? 'Ẩn Transcript / Lời thoại' : 'Xem Transcript / Lời thoại';
+                label.textContent = isHidden ? 'Ẩn lời thoại' : 'Xem lời thoại';
             }
         };
 
@@ -162,10 +162,10 @@
             var statusSpan = document.getElementById('preview-tts-status');
             if (btn) {
                 btn.disabled = true;
-                btn.textContent = 'Đang sinh MP3...';
+                btn.textContent = 'Đang tạo...';
             }
             if (statusSpan) {
-                statusSpan.textContent = 'Đang tạo file MP3...';
+                statusSpan.textContent = 'Đang tạo âm thanh...';
             }
 
             var qSet = currentPreviewPayload.question_set || null;
@@ -184,7 +184,7 @@
             .then(function (res) {
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = 'Sinh Audio MP3';
+                    btn.textContent = 'Tạo âm thanh';
                 }
                 if (res && res.success && res.audio_url) {
                     var mediaWrap = document.getElementById('preview-media-wrap');
@@ -201,15 +201,15 @@
                     }
                     if (ttsBar) ttsBar.style.display = 'none';
                 } else {
-                    if (statusSpan) statusSpan.textContent = (res && res.message) ? res.message : 'Không thể sinh MP3.';
+                    if (statusSpan) statusSpan.textContent = (res && res.message) ? res.message : 'Không thể tạo âm thanh.';
                 }
             })
             .catch(function () {
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = 'Sinh Audio MP3';
+                    btn.textContent = 'Tạo âm thanh';
                 }
-                if (statusSpan) statusSpan.textContent = 'Lỗi kết nối khi sinh file MP3.';
+                if (statusSpan) statusSpan.textContent = 'Lỗi kết nối khi tạo âm thanh.';
             });
         };
 
@@ -410,7 +410,7 @@
                 mediaWrap.style.display = (isImage && mediaUrl) || audioUrl ? 'block' : 'none';
             }
 
-            // TTS fallback bar for Listening when no MP3 attached
+            // Listening audio missing bar
             previewTtsText = '';
             if (ttsBar) {
                 if (skillKey === 'listening' && !audioUrl) {
@@ -424,17 +424,22 @@
                     if (!candidateTts) {
                         candidateTts = payload.content || '';
                     }
-                    if (candidateTts) {
-                        previewTtsText = candidateTts;
-                        ttsBar.style.display = 'flex';
-                        var ttsBtn = document.getElementById('preview-tts-btn');
-                        if (ttsBtn) ttsBtn.textContent = 'Nghe thử';
-                        var statusSpan = document.getElementById('preview-tts-status');
-                        if (statusSpan) statusSpan.textContent = 'Chưa có file MP3 — Nghe thử bằng trình duyệt (TTS) hoặc sinh file MP3 ngay';
-                        hasStimulusAnything = true;
-                    } else {
-                        ttsBar.style.display = 'none';
+                    previewTtsText = candidateTts;
+                    ttsBar.style.display = 'flex';
+                    var ttsBtn = document.getElementById('preview-tts-btn');
+                    var genBtn = document.getElementById('preview-gen-mp3-btn');
+                    var hasSpeechText = Boolean(candidateTts && String(candidateTts).trim() !== '');
+                    if (ttsBtn) {
+                        ttsBtn.textContent = 'Nghe thử';
+                        ttsBtn.style.display = hasSpeechText ? 'inline-block' : 'none';
                     }
+                    if (genBtn) {
+                        genBtn.textContent = 'Tạo âm thanh';
+                        genBtn.style.display = hasSpeechText ? 'inline-block' : 'none';
+                    }
+                    var statusSpan = document.getElementById('preview-tts-status');
+                    if (statusSpan) statusSpan.textContent = 'Chưa có âm thanh';
+                    hasStimulusAnything = true;
                 } else {
                     ttsBar.style.display = 'none';
                 }
@@ -491,7 +496,7 @@
                 if (transcriptText) {
                     transcriptBody.textContent = transcriptText;
                     transcriptBody.style.display = 'none';
-                    if (transcriptToggleText) transcriptToggleText.textContent = 'Xem Transcript / Lời thoại';
+                    if (transcriptToggleText) transcriptToggleText.textContent = 'Xem lời thoại';
                     transcriptWrap.style.display = 'block';
                     hasStimulusAnything = true;
                 } else {

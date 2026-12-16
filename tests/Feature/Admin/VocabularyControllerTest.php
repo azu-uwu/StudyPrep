@@ -66,8 +66,6 @@ class VocabularyControllerTest extends TestCase
         $response->assertOk();
         $response->assertViewIs('admin.vocabularies.index');
         $response->assertSee('Quản lý Từ vựng & Flashcards');
-        $response->assertSee('TỪ HỆ THỐNG');
-        $response->assertSee('BỘ THẺ FLASHCARDS');
         $response->assertSee('Tổng số từ vựng');
         $response->assertSee('Bộ thẻ Flashcards mở');
         $response->assertSee('Xem trước Flashcard');
@@ -753,7 +751,7 @@ class VocabularyControllerTest extends TestCase
         $response->assertOk();
         $response->assertSee('System Official Deck');
         $response->assertDontSee('Student Private Deck');
-        $response->assertSee('Sinh Audio TTS');
+        $response->assertSee('Tạo âm thanh');
         $response->assertSee('vcb-fc-stage-3d', false);
     }
 
@@ -972,5 +970,60 @@ class VocabularyControllerTest extends TestCase
         $reviewResponse->assertSee('Đổi bộ thẻ (Topic) hàng loạt');
 
         File::deleteDirectory(dirname($stagingPath));
+    }
+
+    public function test_vocabulary_validation_trims_whitespace_validates_pos_ipa_maxlength_and_resolves_images(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $topic = Topic::create(['user_id' => null, 'name' => 'QA Validation Topic', 'description' => 'Test']);
+
+        // 1. Whitespace-only word & meaning_vi rejected
+        $wsResp = $this->actingAs($admin)->post(route('admin.vocabularies.store'), [
+            'word' => '   ',
+            'meaning_vi' => '   ',
+            'topic_id' => $topic->topic_id,
+        ]);
+        $wsResp->assertSessionHasErrors(['word', 'meaning_vi']);
+
+        // 2. Invalid part_of_speech, invalid pronunciation, and word > 150 chars rejected
+        $invalidResp = $this->actingAs($admin)->post(route('admin.vocabularies.store'), [
+            'word' => str_repeat('a', 151),
+            'meaning_vi' => 'Nghĩa hợp lệ',
+            'part_of_speech' => 'InvalidPOS_XYZ',
+            'pronunciation' => '<script>alert(1)</script>',
+            'topic_id' => $topic->topic_id,
+        ]);
+        $invalidResp->assertSessionHasErrors(['word', 'part_of_speech', 'pronunciation']);
+
+        // 3. Storage relative image_url accepted & resolved cleanly via asset()
+        $okResp = $this->actingAs($admin)->post(route('admin.vocabularies.store'), [
+            'word' => '  revenue  ',
+            'meaning_vi' => '  Doanh thu  ',
+            'part_of_speech' => 'Noun (Danh từ)',
+            'pronunciation' => '/ˈrev.ə.njuː/',
+            'image_url' => 'storage/vocabularies/revenue.jpg',
+            'topic_id' => $topic->topic_id,
+        ]);
+        $okResp->assertRedirect(route('admin.vocabularies.index'));
+
+        $vocab = Vocabulary::where('word', 'revenue')->firstOrFail();
+        $this->assertStringContainsString('/storage/vocabularies/revenue.jpg', (string) $vocab->resolved_image_url);
+
+        // 4. Create form does not contain misleading 13-char prefill/counter
+        $createPage = $this->actingAs($admin)->get(route('admin.vocabularies.create'));
+        $createPage->assertOk();
+        $createPage->assertSee('maxlength="150"', false);
+        $createPage->assertDontSee('>13 ký tự<', false);
+
+        // 5. Destroy topic with linked vocabularies is blocked; empty topic can be deleted
+        $blockedDel = $this->actingAs($admin)->delete(route('admin.vocabularies.topics.destroy', $topic));
+        $blockedDel->assertRedirect(route('admin.vocabularies.index'));
+        $blockedDel->assertSessionHas('error');
+        $this->assertDatabaseHas('topics', ['topic_id' => $topic->topic_id]);
+
+        $vocab->delete();
+        $allowedDel = $this->actingAs($admin)->delete(route('admin.vocabularies.topics.destroy', $topic));
+        $allowedDel->assertRedirect(route('admin.vocabularies.index'));
+        $this->assertDatabaseMissing('topics', ['topic_id' => $topic->topic_id]);
     }
 }

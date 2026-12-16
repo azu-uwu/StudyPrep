@@ -394,6 +394,76 @@ class TestControllerTest extends TestCase
         $this->assertEquals(0, $testForm->questions()->count());
     }
 
+    public function test_saving_a_new_test_keeps_it_unpublished_and_shows_the_approval_action(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->seedSectionsAndBlueprints();
+        $this->ensurePublicationColumnsExist();
+
+        $this->actingAs($admin)->post(route('admin.tests.store'), [
+            'title' => 'Save State Draft Test',
+            'exam_type' => TestForm::EXAM_TYPE_LR,
+        ]);
+
+        $testForm = TestForm::query()->where('title', 'Save State Draft Test')->firstOrFail();
+        $this->assertFalse((bool) $testForm->is_published);
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $response = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
+                'action_type' => 'save',
+            ]);
+
+            $response->assertRedirect(route('admin.tests.show', $testForm->test_form_id))
+                ->assertSessionHas('success', 'Đã lưu đề thi thành công.');
+            $this->assertFalse((bool) $testForm->fresh()->is_published);
+        }
+
+        $detailResponse = $this->actingAs($admin)->get(route('admin.tests.show', $testForm->test_form_id));
+
+        $detailResponse->assertOk()
+            ->assertSee('<span>Đã lưu đề thi thành công.</span>', false)
+            ->assertSee('Duyệt', false)
+            ->assertDontSee('Gỡ xuất bản', false)
+            ->assertSee('onsubmit="return confirm(\'Bạn có chắc chắn muốn duyệt và xuất bản đề thi này?\');"', false);
+    }
+
+    public function test_saving_an_already_published_test_keeps_its_publication_state(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->seedSectionsAndBlueprints();
+        $this->ensurePublicationColumnsExist();
+        $blueprint = TestBlueprint::query()->where('exam_type', TestForm::EXAM_TYPE_LR)->firstOrFail();
+        $publishedAt = '2026-12-01 10:00:00';
+
+        $testForm = TestForm::query()->create([
+            'blueprint_id' => $blueprint->blueprint_id,
+            'title' => 'Published Save State Test',
+            'is_published' => true,
+            'published_at' => $publishedAt,
+        ]);
+
+        $response = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
+            'action_type' => 'save',
+        ]);
+
+        $response->assertRedirect(route('admin.tests.show', $testForm->test_form_id))
+            ->assertSessionHas('success', 'Đã lưu đề thi thành công.');
+        $this->assertTrue((bool) $testForm->fresh()->is_published);
+        $this->assertSame($publishedAt, $testForm->fresh()->published_at->format('Y-m-d H:i:s'));
+    }
+
+    private function ensurePublicationColumnsExist(): void
+    {
+        if (Schema::hasColumn('test_form', 'is_published')) {
+            return;
+        }
+
+        Schema::table('test_form', function (Blueprint $table): void {
+            $table->boolean('is_published')->default(false);
+            $table->timestamp('published_at')->nullable();
+        });
+    }
+
     public function test_attach_questions_reaches_exact_100_percent_quota_for_speaking_writing_and_listening(): void
     {
         $this->seedSectionsAndBlueprints();
@@ -515,10 +585,10 @@ class TestControllerTest extends TestCase
         $this->assertNotEmpty($quality['format_issues']);
         $this->assertNotEmpty($quality['quota_issues']);
 
-        // Kiểm tra trang chi tiết hiển thị cả nút Sinh Audio TTS hàng loạt lẫn Banner kiểm định
+        // Kiểm tra trang chi tiết hiển thị cả nút Tạo âm thanh lẫn Banner kiểm định
         $showResp = $this->actingAs($admin)->get(route('admin.tests.show', $listeningTest->test_form_id));
         $showResp->assertOk();
-        $showResp->assertSee('Sinh Audio TTS hàng loạt');
+        $showResp->assertSee('Tạo âm thanh hàng loạt');
         $showResp->assertSee('Cảnh báo Kiểm định Chất lượng Đề thi');
         $showResp->assertSee('Xóa nhanh câu trùng / sai kỹ năng');
 

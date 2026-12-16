@@ -1071,4 +1071,30 @@ class QuestionControllerTest extends TestCase
             'question_id' => $activeQuestion->question_id,
         ]);
     }
+
+    public function test_admin_tts_api_endpoints_require_authentication_and_admin_role(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $teacher = User::factory()->create(['role' => 'teacher']);
+
+        // 1. Unauthenticated guest -> 401 JSON
+        $this->post('/api/admin/questions/generate-tts', ['text' => 'Hello'])
+            ->assertStatus(401)
+            ->assertJson(['message' => 'Unauthenticated.']);
+
+        $this->post('/api/admin/questions/batch-generate-tts', ['question_ids' => [1]])
+            ->assertStatus(401)
+            ->assertJson(['message' => 'Unauthenticated.']);
+
+        // 2. Non-admin roles -> 403 JSON
+        $this->actingAs($student)
+            ->post('/api/admin/questions/generate-tts', ['text' => 'Hello'])
+            ->assertStatus(403)
+            ->assertJson(['message' => 'Bạn không có quyền truy cập khu vực quản trị.']);
+
+        $this->actingAs($teacher)
+            ->post('/api/admin/questions/batch-generate-tts', ['question_ids' => [1]])
+            ->assertStatus(403)
+            ->assertJson(['message' => 'Bạn không có quyền truy cập khu vực quản trị.']);
+    }
 }

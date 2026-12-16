@@ -681,6 +681,13 @@ class QuestionController extends Controller
             }
         });
 
+        if (strtoupper((string) $question->fresh()?->status) === Question::STATUS_ACTIVE) {
+            Feedback::query()
+                ->where('question_id', $question->question_id)
+                ->where('status', 'PENDING')
+                ->update(['status' => 'RESOLVED']);
+        }
+
         if ($request->boolean('redirect_back')) {
             return redirect()->back()
                 ->with('success', "Đã cập nhật câu hỏi #Q-{$question->question_id} thành công!");
@@ -699,6 +706,13 @@ class QuestionController extends Controller
         $newStatus = strtoupper((string) $request->input('status', 'ACTIVE'));
         $question->status = $newStatus;
         $question->save();
+
+        if ($newStatus === Question::STATUS_ACTIVE) {
+            Feedback::query()
+                ->where('question_id', $question->question_id)
+                ->where('status', 'PENDING')
+                ->update(['status' => 'RESOLVED']);
+        }
 
         if ($wasArchived && $newStatus === Question::STATUS_ACTIVE) {
             return redirect()->back()->with('success', "Đã khôi phục câu hỏi #Q-{$question->question_id} về trạng thái hoạt động (ACTIVE).");
@@ -775,6 +789,10 @@ class QuestionController extends Controller
         if ($action === 'approve') {
             foreach (array_chunk($ids, 500) as $chunk) {
                 Question::whereIn('question_id', $chunk)->update(['status' => 'ACTIVE']);
+                Feedback::query()
+                    ->whereIn('question_id', $chunk)
+                    ->where('status', 'PENDING')
+                    ->update(['status' => 'RESOLVED']);
             }
 
             return redirect()->back(302, [], route('admin.questions.index'))

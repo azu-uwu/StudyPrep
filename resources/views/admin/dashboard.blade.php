@@ -1,11 +1,11 @@
 @extends('layouts.admin', ['active' => 'dashboard'])
 
-@section('title', 'Tổng quan Dashboard')
+@section('title', 'Tổng quan')
 
 @section('top_breadcrumb')
     <span>Hệ thống</span>
     <span class="crumb-arrow">&gt;</span>
-    <span class="crumb-active">Tổng quan Dashboard</span>
+    <span class="crumb-active">Tổng quan</span>
 @endsection
 
 @section('content')
@@ -16,13 +16,8 @@
 
     {{-- 1. Thẻ chào mừng (Welcome Banner) --}}
     <section class="admin-welcome-card">
-        <div class="admin-banner-crumb">
-            <span>Hệ thống</span>
-            <span>></span>
-            <span class="crumb-active">Tổng quan Dashboard</span>
-        </div>
         <h1 class="admin-welcome-title">
-            {{ $greeting['title'] }}, {{ $adminName }}! <span role="img" aria-label="Vẫy tay">👋</span>
+            {{ $greeting['title'] }}, {{ $adminName }}
         </h1>
         <p class="admin-welcome-subtitle">
             {{ $greeting['subtitle'] }}
@@ -71,11 +66,11 @@
     <section class="admin-chart-card">
         <div class="admin-chart-header">
             <div>
-                <h2 class="admin-chart-title">Xu hướng luyện thi & Lượt nộp bài</h2>
+                <h2 class="admin-chart-title">Lượt nộp bài trong tuần</h2>
                 <p class="admin-chart-subtitle">Số lượt nộp bài theo cụm kỹ năng trong tuần này</p>
             </div>
             <div class="admin-chart-meta">
-                <span class="admin-update-pill">Cập nhật {{ now()->format('H:i') }}</span>
+                <span class="admin-update-pill">Cập nhật {{ now()->format('H:i:s d/m/Y') }}</span>
                 <div class="admin-chart-legends">
                     <div class="legend-item">
                         <span class="legend-dot dot-purple"></span>
@@ -89,74 +84,12 @@
             </div>
         </div>
 
-        <div class="admin-chart-canvas-container">
+        <div class="admin-chart-canvas-container" style="height: 210px;">
             @if (collect($weeklyChart['listeningReading'])->sum() === 0 && collect($weeklyChart['writingSpeaking'])->sum() === 0)
                 <span class="sr-only">Chưa có lượt thi thử trong tuần này.</span>
             @endif
-            <canvas id="admin-trend-chart" aria-label="Biểu đồ xu hướng luyện thi"></canvas>
+            <canvas id="admin-trend-chart" aria-label="Biểu đồ lượt nộp bài trong tuần"></canvas>
         </div>
-    </section>
-
-    {{-- 4. Hàng đợi kiểm duyệt & Chấm bài --}}
-    <section class="admin-queue-card">
-        <div class="admin-queue-header">
-            <div>
-                <h2 class="admin-queue-title">Hàng đợi kiểm duyệt & Chấm bài</h2>
-                <p class="admin-queue-subtitle">Nhiệm vụ đào tạo, phúc khảo chấm điểm AI và phản hồi câu hỏi bài thi</p>
-            </div>
-            <a href="#xem-tat-ca" class="admin-queue-link">
-                Xem tất cả ({{ $feedbackStats['pending'] }})
-            </a>
-        </div>
-
-        <div class="admin-queue-list">
-            @forelse ($pendingFeedback as $feedback)
-                    <div class="admin-queue-item">
-                        <div class="admin-queue-item-left">
-                            <div class="admin-queue-icon-badge">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
-                                    <line x1="4" y1="22" x2="4" y2="15"></line>
-                                </svg>
-                            </div>
-                            <div class="admin-queue-info">
-                                <div class="admin-queue-item-title-row">
-                                    <span class="admin-queue-item-title">
-                                        Phản ánh câu hỏi #Q-{{ $feedback->question?->question_id }} ({{ $feedback->question?->section?->name ?? 'Chưa phân loại' }})
-                                    </span>
-                                    <span class="admin-status-pill">Cần duyệt</span>
-                                </div>
-                                <div class="admin-queue-item-desc">
-                                    {{ $feedback->user?->full_name ?? $feedback->user?->email }}:
-                                    {{ \Illuminate\Support\Str::limit($feedback->content, 95) }}
-                                </div>
-                                <div class="admin-queue-item-time">
-                                    Gửi cách đây {{ $feedback->created_at?->diffForHumans(null, true) ?? '—' }}
-                                </div>
-                            </div>
-                        </div>
-                        <div>
-                            <a href="{{ route('admin.questions.index', ['search' => $feedback->question?->question_id]) }}" class="admin-queue-action-btn">
-                                Xem câu hỏi
-                            </a>
-                        </div>
-                    </div>
-            @empty
-                <p class="admin-queue-item">Không có phản ánh câu hỏi cần duyệt.</p>
-            @endforelse
-        </div>
-
-        {{-- Phục vụ dữ liệu ngữ cảnh & kiểm thử --}}
-        @if (isset($recentAttempts) && $recentAttempts->isEmpty())
-            <span class="sr-only">Chưa có lượt thi thử nào trong hệ thống.</span>
-        @elseif (isset($recentAttempts))
-            <div class="sr-only">
-                @foreach ($recentAttempts as $attempt)
-                    <span>{{ $attempt->user->full_name ?? '' }}</span>
-                    <span>{{ $attempt->testForm->title ?? '' }}</span>
-                @endforeach
-            </div>
-        @endif
     </section>
 @endsection
 
@@ -181,6 +114,7 @@
             var labels = {{ \Illuminate\Support\Js::from($weeklyChart['labels']) }};
             var lrData = {{ \Illuminate\Support\Js::from($weeklyChart['listeningReading']) }};
             var wsData = {{ \Illuminate\Support\Js::from($weeklyChart['writingSpeaking']) }};
+            var todayIndex = {{ (int) ($weeklyChart['todayIndex'] ?? 0) }};
 
             new Chart(ctx, {
                 type: 'line',
@@ -240,21 +174,29 @@
                             border: { color: '#eef2f6' },
                             ticks: {
                                 color: function (context) {
-                                    return context.index === 6 ? '#3b35dc' : '#64748b';
+                                    return context.index === todayIndex ? '#3b35dc' : '#64748b';
                                 },
                                 font: function (context) {
                                     return {
                                         size: 12,
-                                        weight: context.index === 6 ? 'bold' : 'normal',
+                                        weight: context.index === todayIndex ? 'bold' : 'normal',
                                         family: "'Instrument Sans', sans-serif"
                                     };
                                 }
                             }
                         },
                         y: {
-                            display: false,
+                            display: true,
                             beginAtZero: true,
-                            max: 105
+                            suggestedMax: 5,
+                            grid: { color: '#f1f5f9' },
+                            border: { display: false },
+                            ticks: {
+                                precision: 0,
+                                stepSize: 1,
+                                color: '#94a3b8',
+                                font: { size: 11 }
+                            }
                         }
                     }
                 }

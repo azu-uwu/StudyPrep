@@ -151,7 +151,9 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
                     // Dừng nếu sang vùng Reading (Part 5 trở đi: câu 101+)
                     if (preg_match('/^\s*(?:PART\s*[567]\b|READING\s+TEST\b)/iu', $line)) {
-                        ksort($questions);
+                        if (count(array_filter(array_keys($questions), 'is_string')) === 0) {
+                            ksort($questions);
+                        }
 
                         return $this->deduplicateGroupQuestions(array_values($questions));
                     }
@@ -161,7 +163,9 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         $start = (int) $gm[1];
                         $end = (int) $gm[2];
                         if ($start >= 101) {
-                            ksort($questions);
+                            if (count(array_filter(array_keys($questions), 'is_string')) === 0) {
+                                ksort($questions);
+                            }
 
                             return $this->deduplicateGroupQuestions(array_values($questions));
                         }
@@ -192,7 +196,9 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                         $stem = trim($qm[2]);
 
                         if ($qNum >= 101) {
-                            ksort($questions);
+                            if (count(array_filter(array_keys($questions), 'is_string')) === 0) {
+                                ksort($questions);
+                            }
 
                             return $this->deduplicateGroupQuestions(array_values($questions));
                         }
@@ -246,9 +252,21 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                                 $mediaUrl = $currentGroupMedia;
                             }
 
-                            $existingQ = $questions[$qNum] ?? null;
-                            $questions[$qNum] = [
+                            $targetKey = $qNum;
+                            $existingQ = $questions[$targetKey] ?? null;
+                            if (
+                                is_array($existingQ)
+                                && count($existingQ['options'] ?? []) >= ($partCode === 'PART2' ? 3 : 4)
+                                && trim((string) ($existingQ['content'] ?? '')) !== ''
+                                && $stem !== ''
+                                && mb_strtolower(trim((string) $existingQ['content'])) !== mb_strtolower($stem)
+                            ) {
+                                $targetKey = 'dup_'.$qNum.'_'.count($questions);
+                                $existingQ = null;
+                            }
+                            $questions[$targetKey] = [
                                 'question_number' => $qNum,
+                                'source_seq' => $qNum,
                                 'part_code' => $partCode,
                                 'group_key' => $currentGroupKey ?? ($existingQ['group_key'] ?? null),
                                 'group_title' => $currentGroupTitle ?? ($existingQ['group_title'] ?? null),
@@ -260,7 +278,7 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
                                 'explanation' => $existingQ['explanation'] ?? null,
                                 'media_url' => $mediaUrl ?? ($existingQ['media_url'] ?? null),
                             ];
-                            $activeQuestionNumber = $qNum;
+                            $activeQuestionNumber = $targetKey;
                             $activeOptionLetter = null;
 
                             continue;
@@ -308,8 +326,25 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
 
                             continue;
                         }
+                        if (preg_match('/^(?:\([MW]-[A-Za-z]+\)|Speaker\s+\d+|Man:|Woman:|Audio\s*Script|Transcript\b|Questions?\s+\d+)/iu', $line) === 1) {
+                            $activeOptionLetter = null;
+
+                            continue;
+                        }
+                        $existingOpt = (string) ($questions[$activeQuestionNumber]['options'][$activeOptionLetter] ?? '');
+                        $isTerminalLastOpt = in_array($activeOptionLetter, ['D', 'C'], true)
+                            && (
+                                mb_strlen($existingOpt, 'UTF-8') >= 80
+                                || preg_match('/[\.\?\!]\s*$/u', $existingOpt) === 1
+                                || mb_strlen($line, 'UTF-8') > 90
+                                || preg_match('/[\.\?\!]\s+[A-Z]/u', $line) === 1
+                            );
+                        if ($isTerminalLastOpt) {
+                            $activeOptionLetter = null;
+
+                            continue;
+                        }
                         if (preg_match('/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu', $line) !== 1) {
-                            $existingOpt = (string) ($questions[$activeQuestionNumber]['options'][$activeOptionLetter] ?? '');
                             $questions[$activeQuestionNumber]['options'][$activeOptionLetter] = trim($existingOpt.' '.$line);
                         }
 
@@ -355,7 +390,9 @@ class PdfListeningQuestionParser implements ToeicPdfSectionParserInterface
             }
         }
 
-        ksort($questions);
+        if (count(array_filter(array_keys($questions), 'is_string')) === 0) {
+            ksort($questions);
+        }
 
         return $this->deduplicateGroupQuestions(array_values($questions));
     }

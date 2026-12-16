@@ -72,6 +72,28 @@ class Vocabulary extends Model
     }
 
     /**
+     * Chuẩn hóa URL ảnh minh họa từ vựng (hỗ trợ URL ngoài & đường dẫn storage nội bộ).
+     */
+    public function getResolvedImageUrlAttribute(): ?string
+    {
+        $raw = trim((string) ($this->image_url ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+
+        if (preg_match('/^https?:\/\//i', $raw) === 1) {
+            return $raw;
+        }
+
+        $clean = ltrim($raw, '/');
+        if (! str_starts_with($clean, 'storage/') && str_starts_with($clean, 'vocabularies/')) {
+            $clean = 'storage/'.$clean;
+        }
+
+        return asset($clean);
+    }
+
+    /**
      * Get primary Vietnamese meaning
      */
     public function getCleanMeaningViAttribute(): string

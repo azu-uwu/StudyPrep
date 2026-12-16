@@ -53,11 +53,15 @@ class VocabularyController extends Controller
         $vocabularies = $query->orderBy('vocabulary_id', 'asc')->paginate($perPage)->withQueryString();
 
         $totalVocabCount = Vocabulary::count();
-        $totalTopicCount = Topic::system()->count();
+        $systemTopicsQuery = Topic::query()->where(function ($q): void {
+            $q->whereNull('user_id')
+                ->orWhereHas('user', fn ($uq) => $uq->whereIn('role', ['admin', 'ADMIN', 'super_admin']));
+        });
+        $totalTopicCount = (clone $systemTopicsQuery)->count();
         $totalLearnersInteractions = $hasUserVocab ? UserVocabulary::count() : 0;
         $totalMasteredCount = $hasUserVocab ? UserVocabulary::where('is_done', 1)->count() : 0;
 
-        $topics = Topic::whereNull('user_id')->orderBy('name')->get(['topic_id', 'name']);
+        $topics = $systemTopicsQuery->withCount('vocabularies')->orderBy('name')->get(['topic_id', 'name']);
 
         // Selected preview item for live flashcard simulator
         $previewId = $request->input('preview_id');
@@ -107,25 +111,7 @@ class VocabularyController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'word' => ['required', 'string', 'max:150'],
-            'meaning_vi' => ['required', 'string', 'max:1000'],
-            'definition_en' => ['nullable', 'string', 'max:1000'],
-            'part_of_speech' => ['nullable', 'string', 'max:100'],
-            'level' => ['nullable', 'string', 'max:50'],
-            'pronunciation' => ['nullable', 'string', 'max:150'],
-            'example_en' => ['nullable', 'string', 'max:1000'],
-            'example_vi' => ['nullable', 'string', 'max:1000'],
-            'image_url' => ['nullable', 'url:http,https', 'max:500'],
-            'topic_id' => ['nullable'],
-            'new_topic_name' => ['nullable', 'string', 'max:100'],
-            'action_type' => ['nullable', 'string'],
-        ], [
-            'word.required' => 'Vui lòng nhập từ vựng (Word).',
-            'word.max' => 'Từ vựng không được vượt quá 150 ký tự.',
-            'meaning_vi.required' => 'Vui lòng nhập nghĩa tiếng Việt.',
-            'image_url.url' => 'Đường dẫn hình ảnh không đúng định dạng URL hợp lệ.',
-        ]);
+        $validated = $this->validateVocabularyRequest($request, false);
 
         $topicId = $validated['topic_id'] ?? null;
         if (! empty($validated['new_topic_name'])) {
@@ -193,23 +179,7 @@ class VocabularyController extends Controller
      */
     public function update(Request $request, Vocabulary $vocabulary): RedirectResponse
     {
-        $validated = $request->validate([
-            'word' => ['required', 'string', 'max:150'],
-            'meaning_vi' => ['required', 'string', 'max:1000'],
-            'definition_en' => ['nullable', 'string', 'max:1000'],
-            'part_of_speech' => ['nullable', 'string', 'max:100'],
-            'level' => ['nullable', 'string', 'max:50'],
-            'pronunciation' => ['nullable', 'string', 'max:150'],
-            'example_en' => ['nullable', 'string', 'max:1000'],
-            'example_vi' => ['nullable', 'string', 'max:1000'],
-            'image_url' => ['nullable', 'url:http,https', 'max:500'],
-            'topic_id' => ['required', 'integer'],
-        ], [
-            'word.required' => 'Vui lòng nhập từ vựng (Word).',
-            'meaning_vi.required' => 'Vui lòng nhập nghĩa tiếng Việt.',
-            'topic_id.required' => 'Vui lòng chọn bộ thẻ cho từ vựng.',
-            'image_url.url' => 'Đường dẫn hình ảnh không đúng định dạng URL hợp lệ.',
-        ]);
+        $validated = $this->validateVocabularyRequest($request, true);
 
         $normalizedWord = mb_strtolower(trim($validated['word']), 'UTF-8');
         $duplicateInTopic = Vocabulary::query()
@@ -445,6 +415,11 @@ class VocabularyController extends Controller
      */
     public function storeTopic(Request $request): RedirectResponse
     {
+        $request->merge([
+            'name' => trim((string) $request->input('name', '')),
+            'description' => trim((string) $request->input('description', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
@@ -455,8 +430,8 @@ class VocabularyController extends Controller
 
         Topic::create([
             'user_id' => null,
-            'name' => trim($validated['name']),
-            'description' => trim((string) ($validated['description'] ?? '')),
+            'name' => $validated['name'],
+            'description' => (string) ($validated['description'] ?? ''),
         ]);
 
         return redirect()->route('admin.vocabularies.index')->with('info', 'Đã tạo bộ thẻ Flashcards "'.$validated['name'].'" thành công!');
@@ -467,6 +442,11 @@ class VocabularyController extends Controller
      */
     public function updateTopic(Request $request, Topic $topic): RedirectResponse
     {
+        $request->merge([
+            'name' => trim((string) $request->input('name', '')),
+            'description' => trim((string) $request->input('description', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
@@ -476,37 +456,106 @@ class VocabularyController extends Controller
         ]);
 
         $topic->update([
-            'name' => trim($validated['name']),
-            'description' => trim((string) ($validated['description'] ?? '')),
+            'name' => $validated['name'],
+            'description' => (string) ($validated['description'] ?? ''),
         ]);
 
         return redirect()->route('admin.vocabularies.index')->with('info', 'Đã cập nhật bộ thẻ Flashcards "'.$topic->name.'" thành công!');
     }
 
     /**
-     * Xóa bộ thẻ Flashcards và an toàn chuyển từ vựng sang bộ thẻ khác.
+     * Chỉ cho phép xóa bộ thẻ Flashcards khi không còn từ vựng liên kết.
      */
     public function destroyTopic(Topic $topic): RedirectResponse
     {
+        $vocabCount = Vocabulary::query()->where('topic_id', $topic->topic_id)->count();
+        if ($vocabCount > 0) {
+            return redirect()->route('admin.vocabularies.index')
+                ->with('error', "Không thể xóa chủ đề \"{$topic->name}\" vì đang có {$vocabCount} từ vựng liên kết. Vui lòng xóa hoặc chuyển các từ vựng trước.");
+        }
+
         $name = $topic->name;
-
-        DB::transaction(function () use ($topic) {
-            $defaultTopic = Topic::system()->where('topic_id', '!=', $topic->topic_id)->first()
-                ?? Topic::where('topic_id', '!=', $topic->topic_id)->first();
-
-            if (! $defaultTopic) {
-                $defaultTopic = Topic::create([
-                    'user_id' => null,
-                    'name' => 'Bộ thẻ chung hệ thống',
-                    'description' => 'Bộ thẻ lưu trữ từ vựng mặc định',
-                ]);
-            }
-
-            Vocabulary::where('topic_id', $topic->topic_id)->update(['topic_id' => $defaultTopic->topic_id]);
-            $topic->delete();
-        });
+        $topic->delete();
 
         return redirect()->route('admin.vocabularies.index')->with('info', 'Đã xóa bộ thẻ Flashcards "'.$name.'" thành công!');
+    }
+
+    /**
+     * Chuẩn hóa khoảng trắng và validate dữ liệu thêm/sửa từ vựng.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateVocabularyRequest(Request $request, bool $topicRequired): array
+    {
+        foreach (['word', 'meaning_vi', 'definition_en', 'part_of_speech', 'level', 'pronunciation', 'example_en', 'example_vi', 'image_url', 'new_topic_name'] as $field) {
+            if ($request->has($field) && is_string($request->input($field))) {
+                $request->merge([$field => trim($request->input($field))]);
+            }
+        }
+
+        $allowedPosPrefixes = [
+            'từ vựng', 'noun', 'verb', 'adj', 'adjective', 'adv', 'adverb',
+            'preposition', 'conjunction', 'phrase', 'noun phrase', 'collocation', 'idiom',
+            'danh từ', 'động từ', 'tính từ', 'trạng từ', 'phó từ', 'giới từ', 'liên từ', 'cụm từ', 'thành ngữ',
+        ];
+
+        return $request->validate([
+            'word' => ['required', 'string', 'max:150'],
+            'meaning_vi' => ['required', 'string', 'max:1000'],
+            'definition_en' => ['nullable', 'string', 'max:1000'],
+            'part_of_speech' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail) use ($allowedPosPrefixes): void {
+                    $raw = trim((string) $value);
+                    if ($raw === '') {
+                        return;
+                    }
+                    $base = mb_strtolower(trim(explode('|', $raw)[0]), 'UTF-8');
+                    foreach ($allowedPosPrefixes as $prefix) {
+                        if ($base === $prefix || str_starts_with($base, $prefix.' ') || str_starts_with($base, $prefix.'(')) {
+                            return;
+                        }
+                    }
+                    $fail('Loại từ (Part of Speech) không thuộc danh mục hợp lệ.');
+                },
+            ],
+            'level' => ['nullable', 'string', 'max:50'],
+            'pronunciation' => ['nullable', 'string', 'max:150', 'not_regex:/[<>{};$]/'],
+            'example_en' => ['nullable', 'string', 'max:1000'],
+            'example_vi' => ['nullable', 'string', 'max:1000'],
+            'image_url' => [
+                'nullable',
+                'string',
+                'max:500',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $raw = trim((string) $value);
+                    if ($raw === '') {
+                        return;
+                    }
+                    if (filter_var($raw, FILTER_VALIDATE_URL) !== false && preg_match('/^https?:\/\//i', $raw) === 1) {
+                        return;
+                    }
+                    if (preg_match('/^\/?(storage|vocabularies)\/[A-Za-z0-9_\-\/.]+$/', $raw) === 1) {
+                        return;
+                    }
+                    $fail('Đường dẫn hình ảnh không đúng định dạng URL hoặc đường dẫn lưu trữ hợp lệ.');
+                },
+            ],
+            'topic_id' => $topicRequired ? ['required', 'integer'] : ['nullable'],
+            'new_topic_name' => ['nullable', 'string', 'max:100'],
+            'action_type' => ['nullable', 'string'],
+        ], [
+            'word.required' => 'Vui lòng nhập từ vựng (Word).',
+            'word.max' => 'Từ vựng không được vượt quá 150 ký tự.',
+            'meaning_vi.required' => 'Vui lòng nhập nghĩa tiếng Việt.',
+            'meaning_vi.max' => 'Nghĩa tiếng Việt không được vượt quá 1000 ký tự.',
+            'pronunciation.max' => 'Phiên âm không được vượt quá 150 ký tự.',
+            'pronunciation.not_regex' => 'Phiên âm chứa ký tự không hợp lệ.',
+            'topic_id.required' => 'Vui lòng chọn bộ thẻ cho từ vựng.',
+            'new_topic_name.max' => 'Tên bộ thẻ mới không được vượt quá 100 ký tự.',
+        ]);
     }
 
     /**
@@ -893,7 +942,7 @@ class VocabularyController extends Controller
                 ->with('info', 'Dữ liệu Staging trống hoặc không hợp lệ.');
         }
 
-        $topics = Topic::whereNull('user_id')->orderBy('name')->get(['topic_id', 'name']);
+        $topics = Topic::whereNull('user_id')->withCount('vocabularies')->orderBy('name')->get(['topic_id', 'name']);
 
         // Lấy danh sách từ hiện có theo từng bộ thẻ hệ thống (topics.user_id IS NULL) để cảnh báo trùng
         $existingByTopic = Vocabulary::query()

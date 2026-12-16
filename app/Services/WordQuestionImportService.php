@@ -1104,18 +1104,23 @@ class WordQuestionImportService
             $isDualQuestion = preg_match('/^(?:Câu(?:\s*hỏi)?|Question|Q)\s*\d{1,3}\s*[:\-]\s*(\d{3})\s*[:.\-\)]?\s*(.*)$/iu', $line, $dm) === 1;
             $isStandardQuestion = ! $isDualQuestion && preg_match('/^(?:(?:Câu(?:\s*hỏi)?|Question|Q)\s*(\d{1,3})\s*[:.\-\)]?|(\d{1,3})[\.\)])\s*(.*)$/iu', $line, $m) === 1;
 
-            // Bảo vệ chống nhận nhầm danh sách đánh số nhỏ (1., 2., 3.) bên trong đoạn văn/bảng của Part 3, 4, 6, 7
-            if (
-                $isStandardQuestion
-                && $capturingStimulus
-                && $currentQuestion === null
-                && $currentGroupRangeStart !== null
-                && $currentGroupRangeStart >= 32
-                && preg_match('/^(?:Câu(?:\s*hỏi)?|Question|Q)\b/iu', $line) !== 1
-            ) {
-                $bulletNum = (int) ($m[1] !== '' ? $m[1] : $m[2]);
-                if ($bulletNum < $currentGroupRangeStart) {
+            // Bảo vệ chống nhận nhầm danh sách đánh số nhỏ (1., 2., 3.) hoặc số địa chỉ/tiền tệ trong email, hóa đơn của Part 3, 4, 6, 7
+            if ($isStandardQuestion && preg_match('/^(?:Câu(?:\s*hỏi)?|Question|Q)\b/iu', $line) !== 1) {
+                if (
+                    preg_match('/^\d{1,3}\.\d{2}\b/u', $line) === 1
+                    || preg_match('/^\d{1,4}[\.\)]\s*(?:Main|Elm|Oak|Maple|Park|Market|First|Second|Third|Street|St\.|Ave|Avenue|Road|Rd\.|Boulevard|Blvd|Suite|Floor|Total|Subtotal|Tax|Discount|USD|EUR|VND|\$)/iu', $line) === 1
+                ) {
                     $isStandardQuestion = false;
+                } elseif (
+                    $capturingStimulus
+                    && $currentQuestion === null
+                    && $currentGroupRangeStart !== null
+                    && $currentGroupRangeStart >= 32
+                ) {
+                    $bulletNum = (int) ($m[1] !== '' ? $m[1] : $m[2]);
+                    if ($bulletNum < $currentGroupRangeStart) {
+                        $isStandardQuestion = false;
+                    }
                 }
             }
 
@@ -1219,6 +1224,7 @@ class WordQuestionImportService
 
                 $currentQuestion = [
                     'question_number' => $qNum,
+                    'source_seq' => $qNum,
                     'part_code' => $inferredPart,
                     'group_key' => in_array($inferredPart, array_merge(self::GROUPED_PART_CODES, ['SPK_T3', 'SPK_T4']), true) ? $currentGroupKey : null,
                     'group_title' => $currentGroupTitle,
@@ -1282,6 +1288,7 @@ class WordQuestionImportService
 
                     $currentQuestion = [
                         'question_number' => $nextSeq,
+                        'source_seq' => null,
                         'part_code' => 'PART2',
                         'group_key' => null,
                         'group_title' => null,
@@ -1306,6 +1313,60 @@ class WordQuestionImportService
 
                     continue;
                 }
+            }
+
+            // 8b. Hỗ trợ câu hỏi không đánh số (Part 3, 4, 5, 6, 7) khi câu trước đã đủ phương án và gặp dòng câu hỏi mới + (A)
+            if (
+                $currentQuestion !== null
+                && ! $currentIsProductive
+                && ! $startsWithQuestionNumber
+                && ! ($currentQuestion['_in_vn_block'] ?? false)
+                && count($currentQuestion['options'] ?? []) >= $maxOptionsForCurrent
+                && ! $this->isVietnameseText($line)
+                && preg_match('/^\(?[A-D][\.\)\:]\s*/u', $line) !== 1
+                && preg_match('/^(?:Giải\s*thích|Explanation|Tạm\s*dịch|Dịch|Note|Lưu\s*ý)\b/iu', $line) !== 1
+                && (
+                    preg_match('/\(\s*A\s*\)\s*.+\(\s*B\s*\)/u', $line) === 1
+                    || preg_match('/\?\s*$/u', $line) === 1
+                    || preg_match('/(?:_{3,}|-{3,})/u', $line) === 1
+                )
+            ) {
+                $nextAutoSeq = ((int) ($currentQuestion['question_number'] ?? count($questions))) + 1;
+                $inferredPart = $currentPart ?: ($currentQuestion['part_code'] ?? 'PART5');
+                $isListening = in_array($inferredPart, ['PART1', 'PART2', 'PART3', 'PART4'], true);
+                $unStem = $line;
+                $unTail = '';
+                if (preg_match('/^(.*?)(\(\s*A\s*\)\s*.+)$/u', $line, $um)) {
+                    $unStem = trim($um[1]);
+                    $unTail = trim($um[2]);
+                }
+                $flushQuestion();
+                $capturingStimulus = false;
+                $currentQuestion = [
+                    'question_number' => $nextAutoSeq,
+                    'source_seq' => null,
+                    'part_code' => $inferredPart,
+                    'group_key' => in_array($inferredPart, array_merge(self::GROUPED_PART_CODES, ['SPK_T3', 'SPK_T4']), true) ? $currentGroupKey : null,
+                    'group_title' => $currentGroupTitle,
+                    'stimulus_text' => $isListening ? null : $currentStimulus,
+                    'audio_transcript' => $isListening ? $currentStimulus : null,
+                    'image_url' => $currentGroupImageUrl,
+                    'audio_url' => null,
+                    'content' => $inferredPart === 'PART1' ? '' : $unStem,
+                    'options' => [],
+                    'correct' => '',
+                    'difficulty' => 'UNSET',
+                    'explanation' => null,
+                    '_vn_lines' => [],
+                    '_vn_options' => [],
+                    '_in_vn_block' => false,
+                    '_in_explanation' => false,
+                ];
+                if ($unTail !== '' && preg_match_all('/(?:^|\s)\*?((?:\([A-D]\)|[A-D][\.\)\:]))\s*(.+?)(?=(?:\s+\*?(?:\([A-D]\)|[A-D][\.\)\:]))|\s*$)/u', $unTail, $umMatches, PREG_SET_ORDER)) {
+                    $this->assignMultipleOptionsFromMatches($currentQuestion, $umMatches, $inferredPart === 'PART2' ? 3 : 4);
+                }
+
+                continue;
             }
 
             // Thoát khối Directions/Hướng dẫn chung khi gặp dòng nội dung tiếng Anh
@@ -1523,7 +1584,12 @@ class WordQuestionImportService
 
         foreach ($questions as $q) {
             $seq = (int) ($q['question_number'] ?? 0);
-            if ($seq <= 0) {
+            $hasExplicitNullSource = array_key_exists('source_seq', $q) && $q['source_seq'] === null;
+            if ($seq <= 0 || $hasExplicitNullSource) {
+                $unKey = 'unnumbered_'.count($order);
+                $bySeq[$unKey] = $q;
+                $order[] = $unKey;
+
                 continue;
             }
             $partKey = strtoupper((string) ($q['part_code'] ?? 'PART5')).'#'.$seq;
@@ -1536,6 +1602,26 @@ class WordQuestionImportService
             }
 
             $base = $bySeq[$partKey];
+            $baseContentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($base['content'] ?? ''))));
+            $newContentNorm = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) ($q['content'] ?? ''))));
+            $baseOpts = is_array($base['options'] ?? null) ? $base['options'] : [];
+            $newOpts = is_array($q['options'] ?? null) ? $q['options'] : [];
+            $baseOptsCount = count(array_filter($baseOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
+            $newOptsCount = count(array_filter($newOpts, static fn (mixed $v): bool => trim((string) $v) !== ''));
+
+            if (
+                $baseContentNorm !== ''
+                && $newContentNorm !== ''
+                && $baseContentNorm !== $newContentNorm
+                && $baseOptsCount >= 2
+                && $newOptsCount >= 2
+            ) {
+                $dupKey = $partKey.'#dup_'.count($order);
+                $bySeq[$dupKey] = $q;
+                $order[] = $dupKey;
+
+                continue;
+            }
             if (trim((string) ($base['content'] ?? '')) === '' && trim((string) ($q['content'] ?? '')) !== '') {
                 $base['content'] = $q['content'];
             }
