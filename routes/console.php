@@ -17,6 +17,11 @@ Schedule::command('studyprep:reset-daily-energy')
     ->dailyAt('00:00')
     ->timezone('Asia/Ho_Chi_Minh');
 
+Schedule::command('studyprep:weekly-progress')
+    ->weeklyOn(1, '08:00')
+    ->timezone('Asia/Ho_Chi_Minh')
+    ->withoutOverlapping();
+
 Schedule::command('studyprep:send-reminders')
     ->everyMinute()
     ->timezone('Asia/Ho_Chi_Minh')
