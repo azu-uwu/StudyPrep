@@ -1,26 +1,4 @@
-{{--
-    StudyPrep - Header component
-    Vo ung dung tren man hinh chinh (ben phai Sidebar): Setting / Ho so / Thong bao / Ho tro.
-    Quy uoc dat ten: tien to "sp-" (giong sp-btn, sp-sidebar, sp-control).
-    Icon: SVG inline dung lai phong cach Sidebar/Input, khong can library icon moi.
-    JS: vanilla, quan ly 2 dropdown (Thong bao, Ho tro) - mo 1 luc 1 cai, click ra ngoai/Esc la dong.
---}}
-
-@props([
-    // Mang thong bao mau; truyen prop `notifications` de ghi de khi can.
-    'notifications' => null,
-])
-
 @php
-    // Thong bao mau (chua gan voi backend). Moi muc: tieu de + thoi gian.
-    $notifications = is_array($notifications) ? $notifications : [
-        ['title' => 'Bài thi thử IELTS #12 của bạn đã có kết quả', 'time' => '2 giờ trước', 'unread' => true],
-        ['title' => 'Hôm nay bạn còn 15 từ vựng cần ôn tập', 'time' => '5 giờ trước', 'unread' => true],
-        ['title' => 'Nhắc nhở: duy trì chuỗi học 7 ngày nhé!', 'time' => 'Hôm qua', 'unread' => false],
-        ['title' => 'Tính năng Phân tích tiến độ đã được cập nhật', 'time' => '2 ngày trước', 'unread' => false],
-    ];
-
-    // Hotline / Donate: chua co du lieu that trong he thong -> khong bia so, khong bia link.
     $hotline = null;
     $donateUrl = null;
 @endphp
@@ -322,43 +300,11 @@
         </a>
 
         {{-- ===== Thong bao: nut icon + dropdown danh sach ===== --}}
-        <div class="sp-header__dropdown-wrap">
-            <button
-                type="button"
-                class="sp-header__icon-btn"
-                title="Thông báo"
-                aria-label="Thông báo"
-                aria-haspopup="true"
-                aria-expanded="false"
-                aria-controls="sp-header-notifications"
-                data-sp-header-dropdown
-            >
-                <svg viewBox="0 0 24 24" fill="none" focusable="false" aria-hidden="true">
-                    <path d="M12 3a6 6 0 0 0-6 6v3.2L4.4 15a1 1 0 0 0 .9 1.5h13.4a1 1 0 0 0 .9-1.5L18 12.2V9a6 6 0 0 0-6-6Z" fill="#FFB800" />
-                    <path d="M9.8 18.5a2.3 2.3 0 0 0 4.4 0" stroke="#FFB800" stroke-width="1.9" stroke-linecap="round" />
-                </svg>
-            </button>
+        {{-- ===== THÔNG BÁO ===== --}}
 
-            <div id="sp-header-notifications" class="sp-header__panel" role="dialog" aria-label="Danh sách thông báo" hidden>
-                <p class="sp-header__panel-title">Thông báo</p>
-
-                @if (count($notifications) === 0)
-                    <p class="sp-header__empty">Chưa có thông báo nào.</p>
-                @else
-                    <ul class="sp-header__list">
-                        @foreach ($notifications as $notification)
-                            <li class="sp-header__item">
-                                <span class="sp-header__item-dot{{ empty($notification['unread']) ? ' sp-header__item-dot--read' : '' }}" aria-hidden="true"></span>
-                                <div>
-                                    <p class="sp-header__item-title">{{ $notification['title'] }}</p>
-                                    <span class="sp-header__item-time">{{ $notification['time'] }}</span>
-                                </div>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
-            </div>
-        </div>
+        @auth
+            <x-notifications :compact="true" />
+        @endauth
 
         {{-- ===== Ho tro: nut co chu + dropdown Hotline / Donate ===== --}}
         <div class="sp-header__dropdown-wrap">

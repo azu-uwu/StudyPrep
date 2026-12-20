@@ -76,6 +76,15 @@ class User extends Authenticatable
         ];
     }
 
+    public function studyNotifications(): HasMany
+    {
+        return $this->hasMany(
+            StudyNotification::class,
+            'user_id',
+            'user_id'
+        );
+    }
+
     public function getAuthPassword(): string
     {
         return (string) $this->password_hash;

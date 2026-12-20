@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\StudyNotificationService;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,12 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                'unique:users,email'
+            ],
             'password' => ['required', Password::min(8)],
         ], [
             'name.required' => 'Vui lòng nhập họ tên.',
@@ -31,6 +37,7 @@ class AuthController extends Controller
             'password.required' => 'Vui lòng nhập mật khẩu.',
         ]);
 
+        // 1. Tạo tài khoản
         $user = User::create([
             'user_name' => $data['email'],
             'full_name' => $data['name'],
@@ -40,9 +47,27 @@ class AuthController extends Controller
             'status' => 'ACTIVE',
         ]);
 
+        // 2. Gửi thông báo chào mừng
+        try {
+            app(StudyNotificationService::class)->send(
+                userId: $user->user_id,
+                category: 'account',
+                eventKey: 'welcome',
+                title: 'Chào mừng đến với StudyPrep!',
+                message: 'Xin chào ' . $user->full_name
+                    . '! Hãy bắt đầu hành trình chinh phục TOEIC cùng StudyPrep.',
+                actionUrl: route('luyen-tap', [], false),
+                dedupeKey: 'welcome'
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        // 3. Đăng nhập
         Auth::login($user);
         $request->session()->regenerate();
 
+        // 4. Chuyển hướng
         return redirect('/luyen-tap')
             ->with('success', 'Đăng ký thành công!');
     }

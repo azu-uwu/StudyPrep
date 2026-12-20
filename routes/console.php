@@ -17,6 +17,11 @@ Schedule::command('studyprep:reset-daily-energy')
     ->dailyAt('00:00')
     ->timezone('Asia/Ho_Chi_Minh');
 
+Schedule::command('studyprep:send-reminders')
+    ->everyMinute()
+    ->timezone('Asia/Ho_Chi_Minh')
+    ->withoutOverlapping(5);
+
 Artisan::command('audio:generate-tts {--part= : Chỉ sinh cho Part cụ thể (1, 2, 3, 4)} {--limit=0 : Giới hạn số câu (0 = tất cả)} {--force : Ghi đè file nếu đã tồn tại}', function (TextToSpeechService $tts) {
     $part = $this->option('part') ? (int) $this->option('part') : null;
     $limit = (int) $this->option('limit');
