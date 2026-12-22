@@ -129,7 +129,9 @@ class PdfExamImportService
             }
 
             // Kịch bản B (Scan PDF không có text layer hoặc không đọc được câu hỏi): fallback 0-token sang bảng Script/Key từ File 2
+            $usedFallbackOnly = false;
             if ((! $hasTextLayer || empty($parsedQuestions)) && ! empty($answerData['fallback_questions'])) {
+                $usedFallbackOnly = true;
                 $parsedQuestions = $this->ensurePart1Slots($answerData['fallback_questions'], $answerData, $scope, $extractedQuestionDoc);
                 $parsedQuestions = $this->attachScanImagesToFallbackQuestions(
                     $parsedQuestions,
@@ -162,7 +164,7 @@ class PdfExamImportService
             $parsedQuestions = $this->mergeFragmentedQuestionsBySeq($parsedQuestions);
             $parsedQuestions = $this->repairMissingOptionsFromTranscript($parsedQuestions, $answerData['transcripts'] ?? []);
             $parsedQuestions = $this->recoverMissingOptionsFromExplanation($parsedQuestions, $answerData['explanations'] ?? []);
-            $parsedQuestions = $this->normalizeReadingGroupsAndCrossCheckAnswers($parsedQuestions, $answerData);
+            $parsedQuestions = $this->normalizeReadingGroupsAndCrossCheckAnswers($parsedQuestions, $answerData, $usedFallbackOnly);
 
             // Khóa chặt phạm vi kỹ năng theo lựa chọn của Admin (không đoán bừa sang kỹ năng khác)
             $normalizedScope = strtoupper(trim($scope));
@@ -1237,7 +1239,7 @@ class PdfExamImportService
      * @param  array<string, mixed>  $answerData
      * @return list<array<string, mixed>>
      */
-    private function normalizeReadingGroupsAndCrossCheckAnswers(array $parsedQuestions, array &$answerData): array
+    private function normalizeReadingGroupsAndCrossCheckAnswers(array $parsedQuestions, array &$answerData, bool $preserveVietnameseStimulus = false): array
     {
         $groupStimuli = [];
         $answers = is_array($answerData['answers'] ?? null) ? $answerData['answers'] : [];
@@ -1263,7 +1265,8 @@ class PdfExamImportService
             }
 
             $gKey = (string) ($parsedQuestions[$idx]['group_key'] ?? '');
-            $stim = $this->sanitizeReadingStimulus((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $rawStim = trim((string) ($parsedQuestions[$idx]['stimulus_text'] ?? ''));
+            $stim = $preserveVietnameseStimulus ? $rawStim : $this->sanitizeReadingStimulus($rawStim);
             $parsedQuestions[$idx]['stimulus_text'] = $stim !== '' ? $stim : null;
             if ($gKey !== '' && $stim !== '') {
                 if (! isset($groupStimuli[$gKey])) {
@@ -1538,6 +1541,8 @@ class PdfExamImportService
                         $kept[] = $plainHtmlLine;
                     }
                 }
+
+                continue;
             }
 
             foreach (preg_split('/\R/u', strip_tags($block)) ?: [] as $plainLine) {

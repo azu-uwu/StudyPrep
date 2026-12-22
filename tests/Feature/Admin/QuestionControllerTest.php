@@ -1097,4 +1097,41 @@ class QuestionControllerTest extends TestCase
             ->assertStatus(403)
             ->assertJson(['message' => 'Bạn không có quyền truy cập khu vực quản trị.']);
     }
+
+    public function test_toggle_status_rejects_invalid_status_and_accepts_valid_statuses(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rcSkill = Skill::create(['skill_id' => 2, 'code' => 'RC', 'skill_name' => 'Reading']);
+        $part5 = ExamSection::create(['section_id' => 5, 'skill_id' => $rcSkill->skill_id, 'code' => 'PART5', 'name' => 'Part 5', 'sequence_no' => 5]);
+        $type = QuestionType::create(['question_type_id' => 1, 'name' => 'Multiple Choice', 'response_mode' => 'SINGLE_CHOICE']);
+        $set = QuestionSet::create(['title' => 'Status Test Set', 'media_type' => 'NONE']);
+        $question = Question::create([
+            'question_set_id' => $set->question_set_id,
+            'section_id' => $part5->section_id,
+            'question_type_id' => $type->question_type_id,
+            'content' => 'Status validation check question.',
+            'difficulty' => 'MEDIUM',
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        // Invalid status must be rejected with validation error and DB unchanged
+        $this->actingAs($admin)
+            ->patch(route('admin.questions.toggle-status', $question), ['status' => 'INVALID_STATUS_XYZ'])
+            ->assertSessionHasErrors('status');
+
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $question->question_id,
+            'status' => Question::STATUS_ACTIVE,
+        ]);
+
+        // Valid statuses must update properly
+        $this->actingAs($admin)
+            ->patch(route('admin.questions.toggle-status', $question), ['status' => Question::STATUS_DRAFT])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('questions', [
+            'question_id' => $question->question_id,
+            'status' => Question::STATUS_DRAFT,
+        ]);
+    }
 }
