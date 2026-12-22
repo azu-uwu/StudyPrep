@@ -54,8 +54,8 @@ class DashboardControllerTest extends TestCase
         $response->assertOk();
         $response->assertViewIs('admin.dashboard');
         $response->assertSee('Tổng người dùng');
-        $response->assertSee('Chưa có lượt thi thử nào trong hệ thống.');
-        $response->assertSee('Không có phản ánh câu hỏi cần duyệt.');
+        $response->assertDontSee('Chưa có lượt thi thử nào trong hệ thống.');
+        $response->assertDontSee('Không có phản ánh câu hỏi cần duyệt.');
         $response->assertSee('Chưa có lượt thi thử trong tuần này.');
     }
 
@@ -157,11 +157,9 @@ class DashboardControllerTest extends TestCase
             return $stats['today'] === 1 && $stats['week'] === 1;
         });
         $response->assertViewHas('vocabularyTotal', 1);
-        $response->assertSee('Trần Học Viên');
-        $response->assertSee('Đề TOEIC Test 01');
-        $response->assertSee('Incomplete Sentences');
-        $response->assertSee('Reading');
-        $response->assertSee('Phương án đúng cần được kiểm tra lại.');
+        $response->assertSee('NGƯỜI DÙNG HOẠT ĐỘNG');
+        $response->assertSee('LƯỢT LÀM BÀI HÔM NAY');
+        $response->assertDontSee('Phản ánh câu hỏi & Lượt thi gần đây', false);
     }
 
     public function test_admin_dashboard_renders_shared_sidebar_and_dynamic_empty_states(): void
@@ -200,9 +198,9 @@ class DashboardControllerTest extends TestCase
         $response->assertSee('Writing & Speaking', false);
         $response->assertSee('Cập nhật '.now()->format('H:i'));
 
-        // Check Review Queue Section
-        $response->assertSee('Phản ánh câu hỏi & Lượt thi gần đây', false);
-        $response->assertSee('Không có phản ánh câu hỏi cần duyệt.');
+        // Khối Phản ánh câu hỏi & Lượt thi gần đây đã được gỡ theo yêu cầu giao diện mới
+        $response->assertDontSee('Phản ánh câu hỏi & Lượt thi gần đây', false);
+        $response->assertDontSee('Không có phản ánh câu hỏi cần duyệt.');
         $response->assertDontSee('Q-4402');
     }
 
@@ -321,8 +319,7 @@ class DashboardControllerTest extends TestCase
 
         $before = $this->actingAs($admin)->get(route('admin.dashboard'));
         $before->assertOk();
-        $before->assertSee('Xem tất cả (1)');
-        $before->assertSee(now()->format('d/m/Y'));
+        $before->assertDontSee('Phản ánh câu hỏi & Lượt thi gần đây', false);
 
         $this->actingAs($admin)->patch(route('admin.questions.toggle-status', $question), [
             'status' => 'ACTIVE',
@@ -335,7 +332,6 @@ class DashboardControllerTest extends TestCase
 
         $after = $this->actingAs($admin)->get(route('admin.dashboard'));
         $after->assertOk();
-        $after->assertSee('Xem tất cả (0)');
-        $after->assertSee('Không có phản ánh câu hỏi cần duyệt.');
+        $after->assertDontSee('Không có phản ánh câu hỏi cần duyệt.');
     }
 }

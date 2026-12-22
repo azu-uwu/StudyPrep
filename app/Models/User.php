@@ -42,6 +42,8 @@ class User extends Authenticatable
 
     public const UPDATED_AT = null;
 
+    public const MIN_PASSWORD_LENGTH = 8;
+
     protected $primaryKey = 'user_id';
 
     /**

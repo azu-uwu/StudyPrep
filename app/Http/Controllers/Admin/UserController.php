@@ -132,7 +132,7 @@ class UserController extends Controller
             'user_name' => 'nullable|string|max:100|unique:users,user_name',
             'role' => 'required|in:student,teacher,admin,user',
             'status' => 'required|in:ACTIVE,PENDING,LOCKED',
-            'password' => 'required|string|min:6',
+            'password' => ['required', 'string', 'min:'.User::MIN_PASSWORD_LENGTH],
             'energy' => 'nullable|integer|min:0|max:99999',
         ], [
             'full_name.required' => 'Please provide the user full name.',
@@ -140,8 +140,8 @@ class UserController extends Controller
             'email.email' => 'The email address format is invalid.',
             'email.unique' => 'This email address is already registered in the system.',
             'user_name.unique' => 'This username is already taken.',
-            'password.required' => 'Please enter an initial password.',
-            'password.min' => 'The password must be at least 6 characters.',
+            'password.required' => 'Vui lòng nhập mật khẩu khởi tạo.',
+            'password.min' => 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.',
         ]);
 
         $userName = ! empty($validated['user_name'])
@@ -209,14 +209,14 @@ class UserController extends Controller
             ],
             'role' => 'required|in:student,teacher,admin,user',
             'status' => 'required|in:ACTIVE,PENDING,LOCKED',
-            'password' => 'nullable|string|min:6',
+            'password' => ['nullable', 'string', 'min:'.User::MIN_PASSWORD_LENGTH],
             'energy' => 'nullable|integer|min:0|max:99999',
         ], [
             'full_name.required' => 'Please provide the user full name.',
             'email.required' => 'Please provide a valid email address.',
             'email.unique' => 'This email address is already in use by another user.',
             'user_name.unique' => 'This username is already taken.',
-            'password.min' => 'The new password must be at least 6 characters.',
+            'password.min' => 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.',
         ]);
 
         // Security check: cannot demote own admin role
@@ -328,8 +328,8 @@ class UserController extends Controller
             $newPass = 'StudyPrep@'.date('Y');
         }
 
-        if (strlen($newPass) < 6) {
-            return redirect()->back()->with('error', 'Mật khẩu mới phải có ít nhất 6 ký tự.');
+        if (mb_strlen($newPass) < User::MIN_PASSWORD_LENGTH) {
+            return redirect()->back()->with('error', 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.');
         }
 
         $user->password_hash = Hash::make($newPass);
@@ -592,7 +592,7 @@ class UserController extends Controller
             };
 
             $status = in_array($rawStatus, ['ACTIVE', 'PENDING', 'LOCKED'], true) ? $rawStatus : 'ACTIVE';
-            $password = strlen($rawPassword) >= 6 ? $rawPassword : 'StudyPrep@123';
+            $password = mb_strlen($rawPassword) >= User::MIN_PASSWORD_LENGTH ? $rawPassword : 'StudyPrep@123';
 
             $userName = Str::slug(explode('@', $email)[0]);
             $baseName = $userName;

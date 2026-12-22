@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
 use Tests\Concerns\CreatesStudyPrepSchema;
 use Tests\TestCase;
 
@@ -343,5 +344,152 @@ class UserControllerTest extends TestCase
         $response->assertSee('Chi tiết tài khoản người dùng');
         $response->assertSee('user_vocabularies_count');
         $response->assertSee($student->email);
+    }
+
+    public function test_store_enforces_minimum_8_character_password_boundaries_and_hashes_password(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        // TC01: Empty password
+        $emptyResp = $this->actingAs($admin)->post(route('admin.users.store'), [
+            'full_name' => 'Empty Pass',
+            'email' => 'empty@studyprep.test',
+            'password' => '',
+            'role' => 'student',
+            'status' => 'ACTIVE',
+        ]);
+        $emptyResp->assertSessionHasErrors('password');
+        $this->assertDatabaseMissing('users', ['email' => 'empty@studyprep.test']);
+
+        // TC02, TC03, TC04, TC08: 5, 6, 7 chars rejected by backend
+        foreach (['12345', '123456', '1234567'] as $shortPassword) {
+            $email = 'short'.strlen($shortPassword).'@studyprep.test';
+            $resp = $this->actingAs($admin)->post(route('admin.users.store'), [
+                'full_name' => 'Short Pass',
+                'email' => $email,
+                'password' => $shortPassword,
+                'role' => 'student',
+                'status' => 'ACTIVE',
+            ]);
+
+            $resp->assertSessionHasErrors('password');
+            $this->assertSame('Mật khẩu phải có ít nhất 8 ký tự.', session('errors')->first('password'));
+            $this->assertDatabaseMissing('users', ['email' => $email]);
+        }
+
+        // TC05, TC06, TC14: 8 and 9 chars succeed and are hashed
+        foreach (['12345678', '123456789'] as $validPassword) {
+            $email = 'valid'.strlen($validPassword).'@studyprep.test';
+            $resp = $this->actingAs($admin)->post(route('admin.users.store'), [
+                'full_name' => 'Valid Pass',
+                'email' => $email,
+                'password' => $validPassword,
+                'role' => 'student',
+                'status' => 'ACTIVE',
+            ]);
+
+            $resp->assertRedirect(route('admin.users.index'));
+            $created = User::where('email', $email)->firstOrFail();
+            $this->assertNotSame($validPassword, $created->password_hash);
+            $this->assertTrue(Hash::check($validPassword, $created->password_hash));
+        }
+    }
+
+    public function test_update_and_reset_password_enforce_minimum_8_characters_and_preserve_existing_password_when_blank(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $target = User::factory()->create([
+            'password_hash' => Hash::make('OldPass@123'),
+        ]);
+        $originalHash = $target->password_hash;
+
+        // TC09: Edit user without entering new password preserves old hash
+        $blankUpdate = $this->actingAs($admin)->put(route('admin.users.update', $target->user_id), [
+            'full_name' => 'Updated Without Password',
+            'email' => $target->email,
+            'role' => 'student',
+            'status' => 'ACTIVE',
+            'password' => '',
+        ]);
+        $blankUpdate->assertRedirect(route('admin.users.index'));
+        $this->assertSame($originalHash, $target->fresh()->password_hash);
+
+        // TC10: Edit user with 7-char password rejected and preserves old hash
+        $shortUpdate = $this->actingAs($admin)->put(route('admin.users.update', $target->user_id), [
+            'full_name' => 'Short Update',
+            'email' => $target->email,
+            'role' => 'student',
+            'status' => 'ACTIVE',
+            'password' => '1234567',
+        ]);
+        $shortUpdate->assertSessionHasErrors('password');
+        $this->assertSame('Mật khẩu phải có ít nhất 8 ký tự.', session('errors')->first('password'));
+        $this->assertSame($originalHash, $target->fresh()->password_hash);
+
+        // TC11: Edit user with 8-char password succeeds
+        $validUpdate = $this->actingAs($admin)->put(route('admin.users.update', $target->user_id), [
+            'full_name' => 'Valid Update',
+            'email' => $target->email,
+            'role' => 'student',
+            'status' => 'ACTIVE',
+            'password' => 'NewPass8',
+        ]);
+        $validUpdate->assertRedirect(route('admin.users.index'));
+        $this->assertTrue(Hash::check('NewPass8', $target->fresh()->password_hash));
+
+        // Reset password with 7 chars rejected
+        $shortReset = $this->actingAs($admin)->patch(route('admin.users.reset-password', $target->user_id), [
+            'new_password' => '1234567',
+        ]);
+        $shortReset->assertSessionHas('error', 'Mật khẩu phải có ít nhất 8 ký tự.');
+        $this->assertTrue(Hash::check('NewPass8', $target->fresh()->password_hash));
+    }
+
+    public function test_admin_created_user_can_login_and_legacy_short_password_account_is_not_locked_out(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        // Admin creates student with 8-char password
+        $this->actingAs($admin)->post(route('admin.users.store'), [
+            'full_name' => 'New Student',
+            'email' => 'newstudent8@studyprep.test',
+            'password' => 'Pass1234',
+            'role' => 'student',
+            'status' => 'ACTIVE',
+        ])->assertRedirect(route('admin.users.index'));
+
+        $this->post(route('logout'));
+
+        // TC13: Wrong password rejected
+        $wrongLogin = $this->post(route('login.store'), [
+            'email' => 'newstudent8@studyprep.test',
+            'password' => 'WrongPass',
+        ]);
+        $wrongLogin->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // TC12: Login with newly created 8-char password succeeds
+        $okLogin = $this->post(route('login.store'), [
+            'email' => 'newstudent8@studyprep.test',
+            'password' => 'Pass1234',
+        ]);
+        $okLogin->assertRedirect('/luyen-tap');
+        $this->assertAuthenticated();
+        $this->post(route('logout'));
+
+        // TC16: Existing legacy account with 6-char password can still log in
+        User::factory()->create([
+            'email' => 'legacy6@studyprep.test',
+            'password_hash' => Hash::make('123456'),
+            'role' => 'student',
+            'status' => 'ACTIVE',
+        ]);
+
+        $legacyLogin = $this->post(route('login.store'), [
+            'email' => 'legacy6@studyprep.test',
+            'password' => '123456',
+        ]);
+        $legacyLogin->assertRedirect('/luyen-tap');
+        $this->assertAuthenticated();
     }
 }

@@ -2714,4 +2714,26 @@ TXT;
         $this->assertStringContainsString('first duplicate', $questions[0]['content']);
         $this->assertStringContainsString('second duplicate', $questions[1]['content']);
     }
+
+    public function test_unified_preview_rejects_empty_docx_and_cleans_staging(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $docxPath = tempnam(sys_get_temp_dir(), 'studyprep_empty_').'.docx';
+        $zip = new \ZipArchive;
+        $zip->open($docxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Empty plain text document without TOEIC structure.</w:t></w:r></w:p></w:body></w:document>');
+        $zip->close();
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => new UploadedFile($docxPath, 'empty.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true),
+            'import_scope' => 'AUTO',
+            'publish_status' => 'ACTIVE',
+        ]);
+
+        $resp->assertRedirect(route('admin.questions.bulk-import'));
+        $resp->assertSessionHasErrors('import_file');
+        @unlink($docxPath);
+    }
 }
