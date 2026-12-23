@@ -132,7 +132,7 @@ class UserController extends Controller
             'user_name' => 'nullable|string|max:100|unique:users,user_name',
             'role' => 'required|in:student,teacher,admin,user',
             'status' => 'required|in:ACTIVE,PENDING,LOCKED',
-            'password' => 'required|string|min:6',
+            'password' => ['required', 'string', 'min:'.User::MIN_PASSWORD_LENGTH],
             'energy' => 'nullable|integer|min:0|max:99999',
         ], [
             'full_name.required' => 'Please provide the user full name.',
@@ -140,8 +140,8 @@ class UserController extends Controller
             'email.email' => 'The email address format is invalid.',
             'email.unique' => 'This email address is already registered in the system.',
             'user_name.unique' => 'This username is already taken.',
-            'password.required' => 'Please enter an initial password.',
-            'password.min' => 'The password must be at least 6 characters.',
+            'password.required' => 'Vui lòng nhập mật khẩu khởi tạo.',
+            'password.min' => 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.',
         ]);
 
         $userName = ! empty($validated['user_name'])
@@ -185,7 +185,7 @@ class UserController extends Controller
         ]);
 
         return redirect()->route('admin.users.index')
-            ->with('success', "User '{$user->full_name}' ({$user->email}) has been created successfully.");
+            ->with('success', "Đã tạo tài khoản '{$user->full_name}' ({$user->email}) thành công.");
     }
 
     /**
@@ -209,24 +209,24 @@ class UserController extends Controller
             ],
             'role' => 'required|in:student,teacher,admin,user',
             'status' => 'required|in:ACTIVE,PENDING,LOCKED',
-            'password' => 'nullable|string|min:6',
+            'password' => ['nullable', 'string', 'min:'.User::MIN_PASSWORD_LENGTH],
             'energy' => 'nullable|integer|min:0|max:99999',
         ], [
             'full_name.required' => 'Please provide the user full name.',
             'email.required' => 'Please provide a valid email address.',
             'email.unique' => 'This email address is already in use by another user.',
             'user_name.unique' => 'This username is already taken.',
-            'password.min' => 'The new password must be at least 6 characters.',
+            'password.min' => 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.',
         ]);
 
         // Security check: cannot demote own admin role
         if ($user->user_id === auth()->id() && $validated['role'] !== 'admin') {
-            return redirect()->back()->with('error', 'You cannot remove your own administrator privileges.');
+            return redirect()->back()->with('error', 'Bạn không thể tự gỡ quyền quản trị của chính mình.');
         }
 
         // Security check: cannot lock own account
         if ($user->user_id === auth()->id() && $validated['status'] === 'LOCKED') {
-            return redirect()->back()->with('error', 'You cannot lock your own active account.');
+            return redirect()->back()->with('error', 'Bạn không thể tự khóa tài khoản đang hoạt động của chính mình.');
         }
 
         $user->full_name = $validated['full_name'];
@@ -267,7 +267,7 @@ class UserController extends Controller
         ]);
 
         return redirect()->route('admin.users.index')
-            ->with('success', "User '{$user->full_name}' has been updated successfully.");
+            ->with('success', "Đã cập nhật thông tin tài khoản '{$user->full_name}' thành công.");
     }
 
     /**
@@ -276,7 +276,7 @@ class UserController extends Controller
     public function toggleStatus(User $user): RedirectResponse
     {
         if ($user->user_id === auth()->id()) {
-            return redirect()->back()->with('error', 'You cannot lock your own logged-in account.');
+            return redirect()->back()->with('error', 'Bạn không thể tự khóa tài khoản đang đăng nhập của chính mình.');
         }
 
         $isCurrentlyLocked = $user->isLocked();
@@ -312,8 +312,8 @@ class UserController extends Controller
         });
 
         $message = $user->fresh()->isLocked()
-            ? "User '{$user->full_name}' has been locked."
-            : "User '{$user->full_name}' has been unlocked successfully.";
+            ? "Đã khóa tài khoản '{$user->full_name}'."
+            : "Đã mở khóa tài khoản '{$user->full_name}' thành công.";
 
         return redirect()->back()->with('success', $message);
     }
@@ -328,8 +328,8 @@ class UserController extends Controller
             $newPass = 'StudyPrep@'.date('Y');
         }
 
-        if (strlen($newPass) < 6) {
-            return redirect()->back()->with('error', 'The new password must be at least 6 characters long.');
+        if (mb_strlen($newPass) < User::MIN_PASSWORD_LENGTH) {
+            return redirect()->back()->with('error', 'Mật khẩu phải có ít nhất '.User::MIN_PASSWORD_LENGTH.' ký tự.');
         }
 
         $user->password_hash = Hash::make($newPass);
@@ -343,7 +343,7 @@ class UserController extends Controller
             'created_at' => now(),
         ]);
 
-        return redirect()->back()->with('success', "Password for user '{$user->full_name}' has been reset to: {$newPass}");
+        return redirect()->back()->with('success', "Đã đặt lại mật khẩu cho '{$user->full_name}' thành: {$newPass}");
     }
 
     /**
@@ -352,11 +352,11 @@ class UserController extends Controller
     public function destroy(User $user): RedirectResponse
     {
         if ($user->user_id === auth()->id()) {
-            return redirect()->back()->with('error', 'You cannot delete your own logged-in account.');
+            return redirect()->back()->with('error', 'Bạn không thể tự xóa tài khoản đang đăng nhập của chính mình.');
         }
 
         if ($user->isAdmin() && User::whereIn('role', ['admin', 'super_admin'])->count() <= 1) {
-            return redirect()->back()->with('error', 'Cannot delete the last remaining administrator account.');
+            return redirect()->back()->with('error', 'Không thể xóa tài khoản quản trị viên cuối cùng của hệ thống.');
         }
 
         $userName = $user->full_name ?: $user->user_name;
@@ -374,7 +374,7 @@ class UserController extends Controller
         ]);
 
         return redirect()->route('admin.users.index')
-            ->with('success', "User '{$userName}' has been deleted permanently.");
+            ->with('success', "Đã xóa vĩnh viễn tài khoản '{$userName}'.");
     }
 
     /**
@@ -386,7 +386,7 @@ class UserController extends Controller
         $userIds = $request->input('user_ids', []);
 
         if (! is_array($userIds) || empty($userIds)) {
-            return redirect()->back()->with('error', 'Please select at least one user to perform this bulk action.');
+            return redirect()->back()->with('error', 'Vui lòng chọn ít nhất một người dùng để thực hiện thao tác hàng loạt.');
         }
 
         $adminId = auth()->id();
@@ -394,7 +394,7 @@ class UserController extends Controller
         $filteredIds = array_values(array_filter($userIds, fn ($id) => (int) $id !== (int) $adminId));
 
         if (empty($filteredIds)) {
-            return redirect()->back()->with('error', 'Cannot perform bulk action on your own current account.');
+            return redirect()->back()->with('error', 'Không thể thực hiện thao tác hàng loạt trên chính tài khoản đang đăng nhập.');
         }
 
         if ($action === 'delete') {
@@ -402,7 +402,7 @@ class UserController extends Controller
             $adminCountInSelection = User::whereIn('user_id', $filteredIds)->whereIn('role', ['admin', 'super_admin'])->count();
             $totalAdmins = User::whereIn('role', ['admin', 'super_admin'])->count();
             if ($totalAdmins - $adminCountInSelection < 1) {
-                return redirect()->back()->with('error', 'Cannot delete all system administrators in bulk.');
+                return redirect()->back()->with('error', 'Không thể xóa toàn bộ tài khoản quản trị viên của hệ thống.');
             }
 
             $count = User::whereIn('user_id', $filteredIds)->delete();
@@ -415,7 +415,7 @@ class UserController extends Controller
             ]);
 
             return redirect()->route('admin.users.index')
-                ->with('success', "Successfully deleted {$count} user(s).");
+                ->with('success', "Đã xóa thành công {$count} người dùng.");
         }
 
         if ($action === 'lock') {
@@ -432,7 +432,7 @@ class UserController extends Controller
             ]);
 
             return redirect()->route('admin.users.index')
-                ->with('success', "Successfully locked {$count} user(s).");
+                ->with('success', "Đã khóa thành công {$count} người dùng.");
         }
 
         if ($action === 'unlock') {
@@ -450,10 +450,10 @@ class UserController extends Controller
             ]);
 
             return redirect()->route('admin.users.index')
-                ->with('success', "Successfully unlocked {$count} user(s).");
+                ->with('success', "Đã mở khóa thành công {$count} người dùng.");
         }
 
-        return redirect()->back()->with('error', 'Invalid bulk action requested.');
+        return redirect()->back()->with('error', 'Thao tác hàng loạt không hợp lệ.');
     }
 
     /**
@@ -592,7 +592,7 @@ class UserController extends Controller
             };
 
             $status = in_array($rawStatus, ['ACTIVE', 'PENDING', 'LOCKED'], true) ? $rawStatus : 'ACTIVE';
-            $password = strlen($rawPassword) >= 6 ? $rawPassword : 'StudyPrep@123';
+            $password = mb_strlen($rawPassword) >= User::MIN_PASSWORD_LENGTH ? $rawPassword : 'StudyPrep@123';
 
             $userName = Str::slug(explode('@', $email)[0]);
             $baseName = $userName;

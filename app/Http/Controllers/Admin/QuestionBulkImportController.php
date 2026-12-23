@@ -273,12 +273,14 @@ class QuestionBulkImportController extends Controller
         }
 
         $request->validate([
-            'import_file' => 'required|file|mimes:docx,xlsx,csv,pdf|max:30720',
-            'answer_file' => 'nullable|file|mimes:pdf,docx,xlsx,csv,zip|max:30720',
+            'import_file' => 'required|file|extensions:docx,xlsx,csv,pdf|mimes:docx,xlsx,csv,txt,pdf|max:30720',
+            'answer_file' => 'nullable|file|extensions:pdf,docx,xlsx,csv,zip|mimes:pdf,docx,xlsx,csv,txt,zip|max:30720',
             'publish_status' => 'nullable|in:live,draft,ACTIVE,DRAFT',
         ], [
             'import_file.required' => 'Vui lòng chọn Tệp đề thi chính (.docx, .xlsx, .csv hoặc .pdf).',
+            'import_file.extensions' => 'Tệp đề thi chính chỉ hỗ trợ định dạng .docx, .xlsx, .csv hoặc .pdf.',
             'import_file.mimes' => 'Tệp đề thi chính chỉ hỗ trợ định dạng .docx, .xlsx, .csv hoặc .pdf.',
+            'answer_file.extensions' => 'Tệp Đáp án / Media bổ sung chỉ hỗ trợ .pdf, .docx, .xlsx, .csv hoặc .zip.',
             'answer_file.mimes' => 'Tệp Đáp án / Media bổ sung chỉ hỗ trợ .pdf, .docx, .xlsx, .csv hoặc .zip.',
         ]);
 
@@ -333,7 +335,7 @@ class QuestionBulkImportController extends Controller
                 ->withErrors(['import_file' => $hint]);
         }
 
-        if (empty($staging['sets'])) {
+        if (empty($staging['sets']) || (int) ($staging['summary']['total_questions'] ?? 0) === 0) {
             if (! empty($staging['batch_id'])) {
                 $docxService->forgetStagingPayload((string) $staging['batch_id']);
             }

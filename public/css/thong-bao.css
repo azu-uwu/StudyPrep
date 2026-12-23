@@ -1,0 +1,433 @@
+.sp-notifications {
+    --notification-primary: #0076fe;
+    --notification-text: #111c2d;
+    --notification-muted: #8491a5;
+    --notification-border: #eef1f7;
+
+    font-family: 'Nunito', sans-serif;
+}
+
+.sp-notifications *,
+.sp-notifications *::before,
+.sp-notifications *::after {
+    box-sizing: border-box;
+}
+
+.sp-notifications [hidden] {
+    display: none !important;
+}
+
+/* ==============================
+   CHUÔNG THÔNG BÁO
+================================= */
+
+.sp-notification-bell {
+    position: relative;
+}
+
+.sp-notification-badge {
+    position: absolute;
+    top: 0;
+    right: -3px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+
+    background: #ef4444;
+    color: #fff;
+
+    border: 2px solid #fff;
+    border-radius: 999px;
+
+    font-size: 10px;
+    font-weight: 800;
+}
+
+/* ==============================
+   KHUNG THÔNG BÁO
+================================= */
+
+.sp-header__panel.sp-notification-panel {
+    width: 390px;
+    max-width: calc(100vw - 24px);
+    padding: 16px;
+}
+
+.sp-notification-panel {
+    background: #fff;
+    color: var(--notification-text);
+}
+
+.sp-notification-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.sp-notification-heading h1,
+.sp-notification-heading h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+}
+
+.sp-notification-text-btn {
+    border: none;
+    background: transparent;
+    color: var(--notification-primary);
+
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+
+    cursor: pointer;
+}
+
+.sp-notification-text-btn:hover {
+    text-decoration: underline;
+}
+
+/* ==============================
+   BỘ LỌC
+================================= */
+
+.sp-notification-tabs {
+    display: flex;
+    gap: 8px;
+
+    padding-bottom: 12px;
+    margin-bottom: 8px;
+
+    border-bottom: 1px solid var(--notification-border);
+}
+
+.sp-notification-tab {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 20px;
+
+    background: transparent;
+    color: #64748b;
+
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+
+    cursor: pointer;
+}
+
+.sp-notification-tab:hover {
+    background: #f3f7fd;
+}
+
+.sp-notification-tab.is-active {
+    background: #e9f2fe;
+    color: var(--notification-primary);
+}
+
+/* ==============================
+   DANH SÁCH
+================================= */
+
+.sp-notification-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+.sp-notification-item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+
+    padding: 12px 10px;
+    margin-bottom: 5px;
+    border-radius: 10px;
+}
+
+.sp-notification-item:hover {
+    background: #f8faff;
+}
+
+.sp-notification-item.is-unread {
+    background: #f0f6ff;
+}
+
+.sp-notification-dot {
+    flex-shrink: 0;
+
+    width: 8px;
+    height: 8px;
+    margin-top: 7px;
+
+    border-radius: 50%;
+    background: #cfdaef;
+}
+
+.sp-notification-item.is-unread
+.sp-notification-dot {
+    background: var(--notification-primary);
+}
+
+.sp-notification-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.sp-notification-open {
+    display: block;
+    width: 100%;
+
+    border: none;
+    padding: 0;
+    background: transparent;
+
+    font-family: inherit;
+    text-align: left;
+
+    cursor: pointer;
+}
+
+.sp-notification-title {
+    display: block;
+    margin: 0 0 4px;
+
+    color: var(--notification-text);
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.5;
+
+    overflow-wrap: anywhere;
+}
+
+.sp-notification-message {
+    display: block;
+    margin: 0;
+
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.6;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sp-notification-time {
+    display: block;
+    margin-top: 6px;
+
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+/* ==============================
+   THAO TÁC
+================================= */
+
+.sp-notification-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.sp-notification-action {
+    padding: 0;
+
+    border: none;
+    background: transparent;
+    color: var(--notification-primary);
+
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+
+    cursor: pointer;
+}
+
+.sp-notification-action:hover {
+    text-decoration: underline;
+}
+
+.sp-notification-action--danger {
+    color: #dc2626;
+}
+
+.sp-notifications button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.sp-notifications button:focus-visible,
+.sp-notifications a:focus-visible {
+    outline: 2px solid #0076fe;
+    outline-offset: 3px;
+}
+
+/* ==============================
+   TRẠNG THÁI
+================================= */
+
+.sp-notification-empty {
+    padding: 30px 10px;
+    text-align: center;
+    color: var(--notification-muted);
+    font-size: 13px;
+}
+
+.sp-notification-empty svg {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 8px;
+}
+
+.sp-notification-status {
+    margin: 10px 0;
+    color: var(--notification-muted);
+    font-size: 13px;
+}
+
+.sp-notification-status.is-error {
+    color: #dc2626;
+}
+
+/* ==============================
+   FOOTER DROPDOWN
+================================= */
+
+.sp-notification-footer {
+    margin-top: 10px;
+    padding-top: 13px;
+
+    border-top: 1px solid var(--notification-border);
+    text-align: center;
+}
+
+.sp-notification-footer a {
+    color: var(--notification-primary);
+    font-size: 13px;
+    font-weight: 800;
+    text-decoration: none;
+}
+
+.sp-notification-footer a:hover {
+    text-decoration: underline;
+}
+
+/* ==============================
+   TRANG THÔNG BÁO
+================================= */
+
+.sp-notification-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.sp-notification-panel--full {
+    padding: 24px;
+    border: 1px solid var(--notification-border);
+    border-radius: 16px;
+    box-shadow: 0 4px 16px rgba(17, 28, 45, 0.04);
+}
+
+.sp-notification-panel--full .sp-notification-list {
+    max-height: none;
+    overflow: visible;
+}
+
+.sp-notification-panel--full .sp-notification-heading h1 {
+    font-size: 26px;
+}
+
+.sp-notification-panel--full .sp-notification-item {
+    padding: 18px 14px;
+    margin-bottom: 10px;
+}
+
+.sp-notification-panel--full .sp-notification-title {
+    font-size: 16px;
+}
+
+.sp-notification-panel--full .sp-notification-message {
+    font-size: 14px;
+}
+
+.sp-notification-panel--full .sp-notification-time {
+    font-size: 12px;
+}
+
+/* ==============================
+   PHÂN TRANG
+================================= */
+
+.sp-notification-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.sp-notification-pagination button {
+    padding: 8px 14px;
+
+    border: 1px solid #dbe7fa;
+    border-radius: 8px;
+
+    background: #fff;
+    color: var(--notification-primary);
+
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sp-notification-pagination span {
+    font-size: 13px;
+    color: #64748b;
+}
+
+/* ==============================
+   RESPONSIVE
+================================= */
+
+@media (max-width: 600px) {
+    .sp-header__panel.sp-notification-panel {
+        position: fixed;
+        top: 80px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-width: none;
+    }
+
+    .sp-notification-list {
+        max-height: 55vh;
+    }
+
+    .sp-notification-page {
+        padding: 12px;
+    }
+
+    .sp-notification-panel--full {
+        padding: 16px;
+    }
+
+    .sp-notification-heading {
+        flex-wrap: wrap;
+    }
+}

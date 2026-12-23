@@ -575,8 +575,9 @@
                     <input type="password"
                            id="add_password"
                            name="password"
+                           minlength="{{ \App\Models\User::MIN_PASSWORD_LENGTH }}"
                            class="form-control-admin {{ $errors->has('password') && old('_modal') === 'modal-add-user' ? 'is-invalid' : '' }}"
-                           placeholder="Tối thiểu 6 ký tự"
+                           placeholder="Tối thiểu {{ \App\Models\User::MIN_PASSWORD_LENGTH }} ký tự"
                            autocomplete="new-password">
                     <span class="field-error-text" id="error-add_password">
                         @if ($errors->has('password') && old('_modal') === 'modal-add-user')
@@ -746,8 +747,9 @@
                     <input type="password"
                            id="edit_password"
                            name="password"
+                           minlength="{{ \App\Models\User::MIN_PASSWORD_LENGTH }}"
                            class="form-control-admin {{ $errors->has('password') && old('_modal') === 'modal-edit-user' ? 'is-invalid' : '' }}"
-                           placeholder="Nhập mật khẩu mới nếu muốn thay đổi"
+                           placeholder="Tối thiểu {{ \App\Models\User::MIN_PASSWORD_LENGTH }} ký tự (để trống nếu giữ nguyên)"
                            autocomplete="new-password">
                     <span class="field-error-text" id="error-edit_password">
                         @if ($errors->has('password') && old('_modal') === 'modal-edit-user')
@@ -810,9 +812,15 @@
                 </p>
                 <div class="form-group-admin">
                     <label>Mật khẩu mới</label>
-                    <input type="text" name="new_password" class="form-control-admin" value="StudyPrep@2026">
+                    <input type="text"
+                           id="reset_new_password"
+                           name="new_password"
+                           minlength="{{ \App\Models\User::MIN_PASSWORD_LENGTH }}"
+                           class="form-control-admin"
+                           value="StudyPrep@2026">
+                    <span class="field-error-text" id="error-reset_new_password"></span>
                     <small style="color: #64748b; font-size: 12px; margin-top: 4px; display: block;">
-                        Mật khẩu gợi ý mặc định là <code>StudyPrep@2026</code>. Bạn có thể tùy chỉnh theo ý muốn.
+                        Mật khẩu gợi ý mặc định là <code>StudyPrep@2026</code> (tối thiểu {{ \App\Models\User::MIN_PASSWORD_LENGTH }} ký tự). Bạn có thể tùy chỉnh theo ý muốn.
                     </small>
                 </div>
             </div>
@@ -919,6 +927,8 @@
         });
     });
 
+    const MIN_PASSWORD_LENGTH = {{ \App\Models\User::MIN_PASSWORD_LENGTH }};
+
     // Client-side instant validation on submit for Add User
     document.getElementById('form-add-user')?.addEventListener('submit', function(e) {
         var hasError = false;
@@ -953,8 +963,8 @@
             showFieldError('add_password', 'Vui lòng nhập mật khẩu khởi tạo.');
             if (!hasError) passwordInput.focus();
             hasError = true;
-        } else if (passVal.length < 6) {
-            showFieldError('add_password', 'Mật khẩu phải có ít nhất 6 ký tự.');
+        } else if (passVal.length < MIN_PASSWORD_LENGTH) {
+            showFieldError('add_password', 'Mật khẩu phải có ít nhất ' + MIN_PASSWORD_LENGTH + ' ký tự.');
             if (!hasError) passwordInput.focus();
             hasError = true;
         }
@@ -993,14 +1003,28 @@
             hasError = true;
         }
 
-        if (passwordInput.value && passwordInput.value.length < 6) {
-            showFieldError('edit_password', 'Mật khẩu mới phải có ít nhất 6 ký tự.');
+        if (passwordInput.value && passwordInput.value.length < MIN_PASSWORD_LENGTH) {
+            showFieldError('edit_password', 'Mật khẩu phải có ít nhất ' + MIN_PASSWORD_LENGTH + ' ký tự.');
             if (!hasError) passwordInput.focus();
             hasError = true;
         }
 
         if (hasError) {
             e.preventDefault();
+        }
+    });
+
+    // Client-side instant validation on submit for Reset Password
+    document.getElementById('form-reset-pwd')?.addEventListener('submit', function(e) {
+        var resetInput = document.getElementById('reset_new_password');
+        clearFieldError('reset_new_password');
+        if (resetInput) {
+            var val = resetInput.value.trim();
+            if (val !== '' && val.length < MIN_PASSWORD_LENGTH) {
+                showFieldError('reset_new_password', 'Mật khẩu phải có ít nhất ' + MIN_PASSWORD_LENGTH + ' ký tự.');
+                resetInput.focus();
+                e.preventDefault();
+            }
         }
     });
 
@@ -1081,6 +1105,11 @@
     function openResetPasswordModal(userId, userName, userEmail) {
         var form = document.getElementById('form-reset-pwd');
         form.action = '/admin/users/' + userId + '/reset-password';
+        clearFieldError('reset_new_password');
+        var resetInput = document.getElementById('reset_new_password');
+        if (resetInput) {
+            resetInput.value = 'StudyPrep@2026';
+        }
         document.getElementById('reset-pwd-user-name').innerText = userName + (userEmail ? ' (' + userEmail + ')' : '');
         openAdminModal('modal-reset-pwd');
     }

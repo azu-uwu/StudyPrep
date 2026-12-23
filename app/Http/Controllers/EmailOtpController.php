@@ -343,6 +343,11 @@ class EmailOtpController extends Controller
                 $user->password_changed_at = now();
                 $user->setRememberToken(Str::random(60));
 
+                // Cập nhật trạng thái xác thực email sau khi xác thực OTP
+                if ($user->email_verified_at === null) {
+                    $user->email_verified_at = now();
+                }
+
                 return $user->save() ? $user : null;
             },
         );
@@ -366,16 +371,20 @@ class EmailOtpController extends Controller
         try {
             $user = (new User())->getConnection()->transaction(
                 function () use ($pending, $identity): ?User {
-                    $user = User::query()->lockForUpdate()->find($identity['user_id']);
+                    $user = User::query()
+                        ->lockForUpdate()
+                        ->find($identity['user_id']);
 
                     if ($user === null || !$this->canSignIn($user)) {
                         return null;
                     }
 
-                    $sameEmail = Str::lower((string) $user->email) === $pending['email'];
+                    $sameEmail = Str::lower((string) $user->email)
+                        === $pending['email'];
+
                     $googleId = $identity['google_id'] ?? null;
 
-                    // Đăng nhập bằng email và mật khẩu đã xác thực ở form đầu.
+                    // 1. Đăng nhập bằng email và mật khẩu
                     if ($googleId === null) {
                         if (!$sameEmail || !hash_equals(
                             $identity['password_fingerprint'],
@@ -384,20 +393,41 @@ class EmailOtpController extends Controller
                             return null;
                         }
 
+                        // OTP thành công: xác thực email
+                        if ($user->email_verified_at === null) {
+                            $user->email_verified_at = now();
+
+                            return $user->save() ? $user : null;
+                        }
+
                         return $user;
                     }
 
-                    // Google đã liên kết.
+                    // 2. Đăng nhập bằng Google đã liên kết
                     if ($user->google_id === $googleId) {
+
+                        // Chỉ xác thực nếu email nhận OTP
+                        // trùng với email hiện tại của tài khoản
+                        if ($sameEmail && $user->email_verified_at === null) {
+                            $user->email_verified_at = now();
+
+                            return $user->save() ? $user : null;
+                        }
+
                         return $user;
                     }
 
-                    // Lần đầu liên kết Google. OTP đã được kiểm tra trong verify().
+                    // 3. Lần đầu liên kết Google
                     if ($user->google_id !== null || !$sameEmail) {
                         return null;
                     }
 
                     $user->google_id = $googleId;
+
+                    // Cập nhật trạng thái xác thực email
+                    if ($user->email_verified_at === null) {
+                        $user->email_verified_at = now();
+                    }
 
                     return $user->save() ? $user : null;
                 },
@@ -415,7 +445,11 @@ class EmailOtpController extends Controller
             );
         }
 
-        return $this->loginUser($request, $user, $identity['remember'] ?? false);
+        return $this->loginUser(
+            $request,
+            $user,
+            $identity['remember'] ?? false
+        );
     }
 
     private function rejectAttempt(

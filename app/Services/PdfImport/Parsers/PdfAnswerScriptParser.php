@@ -273,27 +273,57 @@ class PdfAnswerScriptParser
             foreach (is_array($answerPage['tables'] ?? null) ? $answerPage['tables'] : [] as $answerTable) {
                 $rows = is_array($answerTable['rows'] ?? null) ? $answerTable['rows'] : [];
                 $inPart6 = false;
+                $inPart7 = false;
+                $p7Stimulus = '';
+                $seenP7Question = false;
                 foreach ($rows as $answerRow) {
                     $rowText = trim(strip_tags((string) $answerRow));
                     if (preg_match('/^PART\s*6\b/iu', $rowText) === 1) {
                         $inPart6 = true;
+                        $inPart7 = false;
+                        $p7Stimulus = '';
+                        $seenP7Question = false;
 
                         continue;
                     }
                     if (preg_match('/^PART\s*7\b/iu', $rowText) === 1) {
                         $inPart6 = false;
+                        $inPart7 = true;
+                        $p7Stimulus = '';
+                        $seenP7Question = false;
 
                         continue;
                     }
-                    if (! $inPart6 || $rowText === '' || preg_match('/^\d{1,3}\s*\|/u', $rowText) === 1) {
+                    if ($rowText === '') {
                         continue;
                     }
-                    for ($stimSeq = 131; $stimSeq <= 146; $stimSeq++) {
-                        if (isset($fallbackQuestions[$stimSeq])) {
-                            $fallbackQuestions[$stimSeq]['stimulus_text'] = $this->appendLine(
-                                (string) ($fallbackQuestions[$stimSeq]['stimulus_text'] ?? ''),
-                                $rowText
+                    if (preg_match('/^(\d{1,3})\s*\|/u', $rowText, $rowSeqMatch) === 1) {
+                        $qSeq = (int) $rowSeqMatch[1];
+                        if ($inPart7 && $qSeq >= 147 && $qSeq <= 200 && $p7Stimulus !== '' && isset($fallbackQuestions[$qSeq])) {
+                            $fallbackQuestions[$qSeq]['stimulus_text'] = $this->appendLine(
+                                (string) ($fallbackQuestions[$qSeq]['stimulus_text'] ?? ''),
+                                $p7Stimulus
                             );
+                            $seenP7Question = true;
+                        }
+
+                        continue;
+                    }
+                    if ($inPart6) {
+                        for ($stimSeq = 131; $stimSeq <= 146; $stimSeq++) {
+                            if (isset($fallbackQuestions[$stimSeq])) {
+                                $fallbackQuestions[$stimSeq]['stimulus_text'] = $this->appendLine(
+                                    (string) ($fallbackQuestions[$stimSeq]['stimulus_text'] ?? ''),
+                                    $rowText
+                                );
+                            }
+                        }
+                    } elseif ($inPart7) {
+                        if ($seenP7Question) {
+                            $p7Stimulus = $rowText;
+                            $seenP7Question = false;
+                        } else {
+                            $p7Stimulus = $this->appendLine($p7Stimulus, $rowText);
                         }
                     }
                 }

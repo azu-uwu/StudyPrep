@@ -14,6 +14,7 @@ use App\Services\DocxToStandardXmlService;
 use App\Services\ExamImport\ToeicPartAuditService;
 use App\Services\GoogleDriveMediaService;
 use App\Services\PdfImport\Contracts\PdfLayoutExtractorInterface;
+use App\Services\PdfImport\Extractors\PythonPdfLayoutExtractor;
 use App\Services\PdfImport\OptionalGeminiPatchService;
 use App\Services\PdfImport\Parsers\PdfAnswerScriptParser;
 use App\Services\PdfImport\Parsers\PdfListeningQuestionParser;
@@ -2170,11 +2171,7 @@ class PdfListeningImportTest extends TestCase
         File::ensureDirectoryExists($tmpDir);
         $pdfPath = $tmpDir.DIRECTORY_SEPARATOR.'sample_conditional.pdf';
 
-        $pythonBin = trim((string) config('services.pdf_import.python_binary', 'python'));
-        if ($pythonBin === 'python' && is_file('D:\\laragon\\bin\\python\\python-3.10\\python.exe')) {
-            $pythonBin = 'D:\\laragon\\bin\\python\\python-3.10\\python.exe';
-            config(['services.pdf_import.python_binary' => $pythonBin]);
-        }
+        $pythonBin = app(PythonPdfLayoutExtractor::class)->resolvePythonBinary();
         $buildScript = <<<'PY'
 import sys, fitz
 from PIL import Image

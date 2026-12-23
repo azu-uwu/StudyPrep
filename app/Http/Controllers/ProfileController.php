@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\StudyNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -103,6 +104,24 @@ class ProfileController extends Controller
 
         $user->save();
 
+        // Thông báo khi thay đổi email
+        if ($emailChanged) {
+            try {
+                app(StudyNotificationService::class)->send(
+                    userId: $user->user_id,
+                    category: 'security',
+                    eventKey: 'email_changed',
+                    title: 'Địa chỉ email đã được thay đổi',
+                    message: 'Địa chỉ email tài khoản StudyPrep của bạn '
+                        . 'đã được cập nhật. Nếu không phải bạn thực hiện, '
+                        . 'hãy kiểm tra bảo mật tài khoản.',
+                    actionUrl: route('ho-so', [], false)
+                );
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Cập nhật thông tin thành công!',
@@ -184,6 +203,22 @@ class ProfileController extends Controller
             $user->password_changed_at = $changedAt;
             $user->save();
         });
+
+        // Gửi thông báo đổi mật khẩu
+        try {
+            app(StudyNotificationService::class)->send(
+                userId: $user->user_id,
+                category: 'security',
+                eventKey: 'password_changed',
+                title: 'Thay đổi mật khẩu thành công',
+                message: 'Mật khẩu tài khoản của bạn đã được cập nhật. '
+                    . 'Nếu bạn không thực hiện thao tác này, '
+                    . 'hãy kiểm tra bảo mật tài khoản.',
+                actionUrl: route('ho-so', [], false)
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         // 6. Trả kết quả thành công
         return response()->json([

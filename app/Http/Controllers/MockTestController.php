@@ -13,6 +13,8 @@ use App\Services\ExamSampleDataService;
 use App\Services\MockTestSpeakingGradingService;
 use App\Services\MockTestWritingGradingService;
 use App\Services\TestFormService;
+use App\Services\StudyNotificationService;
+use App\Services\GoalAchievementNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -1302,6 +1304,9 @@ class MockTestController extends Controller
             ]);
         });
 
+        // Kiểm tra đạt mục tiêu sau khi lưu kết quả thi
+        $this->notifyGoalAchievement($attemptId);
+
         session()->forget("attempt_{$attemptId}_violations");
 
         if ($request->expectsJson() || $request->ajax()) {
@@ -1466,6 +1471,11 @@ class MockTestController extends Controller
                     'graded_at' => now(),
                 ]
             );
+        }
+
+        // Kiểm tra mục tiêu sau khi chấm Writing
+        if (empty($errors)) {
+            $this->notifyGoalAchievement($attemptId);
         }
 
         return response()->json([
@@ -1634,6 +1644,11 @@ class MockTestController extends Controller
                     'graded_at' => now(),
                 ]
             );
+        }
+
+        // Kiểm tra mục tiêu sau khi chấm Speaking
+        if (empty($errors)) {
+            $this->notifyGoalAchievement($attemptId);
         }
 
         return response()->json([
@@ -1984,6 +1999,44 @@ class MockTestController extends Controller
             ]);
         });
 
+        // Thông báo nhắc quay lại bài thi đang làm dở
+        try {
+
+            // Lấy thời lượng thực tế của bài thi
+            $durationMinutes = $this
+                ->resolveAttemptDurationMinutes($attempt);
+
+            // Kiểm tra thời gian còn lại
+            $deadline = $attempt->started_at
+                ? $attempt->started_at
+                    ->copy()
+                    ->addMinutes($durationMinutes)
+                : null;
+
+            if (
+                $deadline
+                && $attempt->status === TestAttempt::STATUS_IN_PROGRESS
+                && $attempt->submitted_at === null
+                && $attempt->ended_at === null
+                && now()->lt($deadline)
+            ) {
+                app(StudyNotificationService::class)->send(
+                    userId: $attempt->user_id,
+                    category: 'study',
+                    eventKey: 'unfinished_exam',
+                    title: 'Bạn có bài thi chưa hoàn thành',
+                    message: 'Bạn đã lưu tiến trình bài thi. '
+                        . 'Hãy quay lại nếu vẫn còn thời gian làm bài.',
+                    actionUrl: route('thi-thu', [], false),
+                    dedupeKey: 'attempt:' . $attempt->attempt_id,
+                    preferenceKey: 'practice_reminders'
+                );
+            }
+
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
@@ -2302,5 +2355,17 @@ class MockTestController extends Controller
         }
 
         return $dbText;
+    }
+
+    // Kiểm tra và gửi thông báo đạt mục tiêu
+    private function notifyGoalAchievement(int $attemptId): void
+    {
+        try {
+            app(GoalAchievementNotificationService::class)
+                ->check($attemptId);
+
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

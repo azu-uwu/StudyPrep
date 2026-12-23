@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -702,8 +703,22 @@ class QuestionController extends Controller
      */
     public function toggleStatus(Request $request, Question $question): RedirectResponse
     {
+        $validated = $request->validate([
+            'status' => [
+                'nullable',
+                'string',
+                Rule::in([
+                    Question::STATUS_ACTIVE,
+                    Question::STATUS_DRAFT,
+                    Question::STATUS_PENDING,
+                    Question::STATUS_REPORTED,
+                    Question::STATUS_ARCHIVED,
+                ]),
+            ],
+        ]);
+
         $wasArchived = strtoupper((string) $question->status) === Question::STATUS_ARCHIVED;
-        $newStatus = strtoupper((string) $request->input('status', 'ACTIVE'));
+        $newStatus = strtoupper((string) ($validated['status'] ?? Question::STATUS_ACTIVE));
         $question->status = $newStatus;
         $question->save();
 

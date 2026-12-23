@@ -2828,6 +2828,7 @@ class WordQuestionImportService
         $forcedPart = in_array($importScope, self::FIXED_PART_CODES, true) ? $importScope : null;
         $currentPart = $forcedPart ?? 'PART5';
         $buffer = [];
+        $hasToeicMarker = false;
 
         foreach ($lines as $raw) {
             $line = trim($raw);
@@ -2836,10 +2837,18 @@ class WordQuestionImportService
             }
             if ($forcedPart === null && preg_match('/Part\s*([1-7])/iu', $line, $m)) {
                 $currentPart = 'PART'.$m[1];
+                $hasToeicMarker = true;
 
                 continue;
             }
+            if (preg_match('/^(?:\d{1,3}\s*[\.\)]|\(?[A-D]\s*[\.\)\:]|SPK_T[1-5]|WRITING_T[1-3])/iu', $line) === 1) {
+                $hasToeicMarker = true;
+            }
             $buffer[] = $line;
+        }
+
+        if ($forcedPart === null && ! $hasToeicMarker) {
+            return [];
         }
 
         $isProductive = in_array($currentPart, self::PRODUCTIVE_PART_CODES, true);

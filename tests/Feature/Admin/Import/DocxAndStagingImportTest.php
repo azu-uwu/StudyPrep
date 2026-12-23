@@ -2022,7 +2022,7 @@ TXT;
         $this->assertSame('B', $staging['sets'][0]['questions'][0]['correct']);
         $this->assertStringContainsString('chart101.png', (string) ($staging['sets'][0]['media_url'] ?? ''));
         $this->assertNull($staging['sets'][1]['questions'][0]['correct']);
-        $this->assertContains('Chưa xác định đáp án đúng.', $staging['sets'][1]['questions'][0]['errors']);
+        $this->assertContains('Chưa chọn đáp án đúng.', $staging['sets'][1]['questions'][0]['errors']);
 
         app(DocxToStandardXmlService::class)->forgetStagingPayload($batchId);
         @unlink($xlsxPath);
@@ -2188,11 +2188,11 @@ TXT;
 
         $response->assertOk();
         $response->assertSee('id="srev-question-nav"', false);
-        $response->assertSee('Điều hướng câu hỏi');
+        $response->assertSee('Danh sách câu hỏi');
         $response->assertSee('id="srev-nav-q-0-0"', false);
         $response->assertSee('data-nav-seq="156"', false);
         $response->assertSee('data-nav-status="warning"', false);
-        $response->assertSee('Có đáp án đúng nhưng thiếu giải thích.');
+        $response->assertSee('Chưa có giải thích.');
         $response->assertSee('Alt+E');
         $response->assertSee('/storage/staging/matrix_review_test/images/reading-context.png', false);
         $response->assertSee('Reading passage visual', false);
@@ -2519,7 +2519,7 @@ TXT;
         $resp->assertSee('Part 1 (1–6): Bắt buộc có ảnh (media_url).', false);
         $resp->assertSee('Thiếu ảnh đồ họa cho câu Look at the graphic', false);
         $resp->assertSee('WRITING_T1 (câu 1–5): Thiếu ảnh đề bài (media_url).', false);
-        $resp->assertSee('Tải ảnh lên / Thay ảnh', false);
+        $resp->assertSee('Tải ảnh lên', false);
         $resp->assertSee('Ctrl + V', false);
         $resp->assertSee('Quay lại', false);
         $resp->assertSee('srevLoadingOverlay', false);
@@ -2713,5 +2713,27 @@ TXT;
         $this->assertCount(2, $questions);
         $this->assertStringContainsString('first duplicate', $questions[0]['content']);
         $this->assertStringContainsString('second duplicate', $questions[1]['content']);
+    }
+
+    public function test_unified_preview_rejects_empty_docx_and_cleans_staging(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $docxPath = tempnam(sys_get_temp_dir(), 'studyprep_empty_').'.docx';
+        $zip = new \ZipArchive;
+        $zip->open($docxPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Empty plain text document without TOEIC structure.</w:t></w:r></w:p></w:body></w:document>');
+        $zip->close();
+
+        $resp = $this->actingAs($admin)->post(route('admin.questions.import.unified-preview'), [
+            'import_file' => new UploadedFile($docxPath, 'empty.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true),
+            'import_scope' => 'AUTO',
+            'publish_status' => 'ACTIVE',
+        ]);
+
+        $resp->assertRedirect(route('admin.questions.bulk-import'));
+        $resp->assertSessionHasErrors('import_file');
+        @unlink($docxPath);
     }
 }

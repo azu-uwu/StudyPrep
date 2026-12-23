@@ -42,6 +42,8 @@ class User extends Authenticatable
 
     public const UPDATED_AT = null;
 
+    public const MIN_PASSWORD_LENGTH = 8;
+
     protected $primaryKey = 'user_id';
 
     /**
@@ -74,6 +76,15 @@ class User extends Authenticatable
             'birthday' => 'date',
             'password_changed_at' => 'datetime',
         ];
+    }
+
+    public function studyNotifications(): HasMany
+    {
+        return $this->hasMany(
+            StudyNotification::class,
+            'user_id',
+            'user_id'
+        );
     }
 
     public function getAuthPassword(): string

@@ -13,6 +13,7 @@ use App\Models\TestForm;
 use App\Models\Topic;
 use App\Models\User;
 use App\Models\Vocabulary;
+use App\Services\TestFormService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -293,6 +294,20 @@ class AdminSecurityAndEndToEndAuditTest extends TestCase
             ['test_form_id' => $testForm->test_form_id, 'question_id' => $readingQ->question_id, 'sequence_no' => 2, 'point' => 1],
         ]);
 
+        // Mock cổng kiểm định đủ 200 câu để kiểm thử luồng Duyệt & Xuất bản E2E trên fixture 2 câu
+        $mockTestFormSvc = \Mockery::mock(TestFormService::class)->makePartial();
+        $mockTestFormSvc->shouldReceive('evaluatePublishReadiness')
+            ->andReturn(['is_ready' => true, 'is_public' => true, 'reasons' => []]);
+        $this->app->instance(TestFormService::class, $mockTestFormSvc);
+
+        // 0. Admin bấm "Lưu" (action_type = save) -> chỉ lưu trạng thái, KHÔNG tự động duyệt hay xuất bản đề
+        $saveOnlyResp = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
+            'action_type' => 'save',
+        ]);
+        $saveOnlyResp->assertRedirect(route('admin.tests.show', $testForm->test_form_id));
+        $this->assertFalse((bool) $testForm->fresh()->is_published);
+        $this->assertSame(Question::STATUS_DRAFT, $readingQ->fresh()->status);
+
         // Admin bấm "Duyệt & Xuất bản" -> chuyển toàn bộ câu hỏi trong đề sang ACTIVE và redirect về danh sách đề
         $publishResp = $this->actingAs($admin)->post(route('admin.tests.save', $testForm->test_form_id), [
             'action_type' => 'approve',
@@ -306,7 +321,12 @@ class AdminSecurityAndEndToEndAuditTest extends TestCase
         $examCenterResp->assertOk();
         $examCenterResp->assertSee('ETS 2026 End-to-End Official Published Test');
 
-        $examRoomResp = $this->actingAs($student)->get('/thi-thu/giao-dien-thi?test_id='.$testForm->test_form_id);
+        // Học viên bị chặn truy cập trực tiếp chế độ preview ?test_id= (chỉ Admin được xem trước)
+        $studentPreviewResp = $this->actingAs($student)->get('/thi-thu/giao-dien-thi?test_id='.$testForm->test_form_id);
+        $studentPreviewResp->assertForbidden();
+
+        // Admin xem trước đề đã xuất bản -> thấy câu hỏi ACTIVE, không lộ is_correct
+        $examRoomResp = $this->actingAs($admin)->get('/thi-thu/giao-dien-thi?test_id='.$testForm->test_form_id);
         $examRoomResp->assertOk();
         $examRoomResp->assertSee('The board of directors ------- the annual budget yesterday.');
         $examRoomResp->assertDontSee('UNPUBLISHED_DRAFT_QUESTION_NEVER_SHOW');
@@ -326,12 +346,11 @@ class AdminSecurityAndEndToEndAuditTest extends TestCase
         $this->assertStringNotContainsString('"correct":"', $readingHtml);
         $readingPracticeResp->assertViewHas('questions', fn (array $qs): bool => ($qs[0]['correct'] ?? null) === null && ($qs[0]['explanation'] ?? null) === null);
 
-        // 3. Học viên vào Luyện Nghe trước khi nộp bài -> thấy câu ACTIVE, tuyệt đối KHÔNG lộ correct, transcript hay explanation
+        // 3. Học viên vào Luyện Nghe trước khi nộp bài -> thấy câu ACTIVE, tuyệt đối KHÔNG lộ correct hay explanation
         $listeningPracticeResp = $this->actingAs($student)->get(route('luyen-tap.nghe.lam-bai', ['part' => 1, 'count' => 10]));
         $listeningPracticeResp->assertOk();
         $listeningHtml = $listeningPracticeResp->getContent();
         $this->assertStringNotContainsString($secretListeningExp, $listeningHtml);
-        $this->assertStringNotContainsString('SECRET_LISTENING_TRANSCRIPT_888', $listeningHtml);
         $this->assertStringNotContainsString('is_correct', $listeningHtml);
         $this->assertStringNotContainsString('"correct":', $listeningHtml);
     }

@@ -21,6 +21,7 @@ use App\Http\Controllers\SpeakingPracticeController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\StudySettingController;
 use App\Http\Controllers\VocabularyPracticeController;
+use App\Http\Controllers\StudyNotificationController;
 use App\Http\Middleware\VerifyMockTestCsrfToken;
 use App\Models\Question;
 use App\Models\TestAttempt;
@@ -390,3 +391,48 @@ Route::view('/forgot-password', 'auth.forgot-password')
     ->name('password.request');
 require __DIR__.'/auth.php';
 require __DIR__.'/listening-practice.php';
+
+// ========================================
+// QUẢN LÝ THÔNG BÁO
+// ========================================
+
+Route::middleware('auth')
+    ->prefix('thong-bao')
+    ->name('notifications.')
+    ->group(function () {
+
+        // Trang xem tất cả thông báo
+        Route::view('/', 'pages.thong-bao')
+            ->name('page');
+
+        // Lấy danh sách thông báo
+        Route::get('/danh-sach', [StudyNotificationController::class, 'index'])
+            ->name('index');
+
+        // Đếm số thông báo chưa đọc
+        Route::get('/chua-doc', [StudyNotificationController::class, 'unreadCount'])
+            ->name('unread-count');
+
+        // Đánh dấu tất cả đã đọc
+        Route::patch('/doc-tat-ca', [StudyNotificationController::class, 'markAllAsRead'])
+            ->name('read-all');
+
+        // Xóa tất cả thông báo đã đọc
+        Route::delete('/xoa-da-doc', [StudyNotificationController::class, 'destroyRead'])
+            ->name('delete-read');
+
+        // Đánh dấu một thông báo đã đọc
+        Route::patch('/{id}/doc', [StudyNotificationController::class, 'markAsRead'])
+            ->whereNumber('id')
+            ->name('read');
+
+        // Đánh dấu một thông báo chưa đọc
+        Route::patch('/{id}/chua-doc', [StudyNotificationController::class, 'markAsUnread'])
+            ->whereNumber('id')
+            ->name('unread');
+
+        // Xóa một thông báo
+        Route::delete('/{id}', [StudyNotificationController::class, 'destroy'])
+            ->whereNumber('id')
+            ->name('destroy');
+    });
