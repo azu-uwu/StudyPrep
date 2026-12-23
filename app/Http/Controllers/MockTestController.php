@@ -233,8 +233,12 @@ class MockTestController extends Controller
         $totalQuestionsInTest = 0;
         $listeningQuestions = 0;
         $readingQuestions = 0;
+        $speakingQuestions = 0;
+        $writingQuestions = 0;
         $listeningPartsCount = 0;
         $readingPartsCount = 0;
+        $speakingPartsCount = 0;
+        $writingPartsCount = 0;
 
         foreach ($definition['skills'] as $skillKey => $skill) {
             foreach ($skill['parts'] as $p) {
@@ -243,7 +247,17 @@ class MockTestController extends Controller
                 $totalQuestionsInTest += $actualCount;
 
                 $skillCode = $skill['skill_code'] ?? 'LC';
-                if ($skillCode === 'LC' || in_array($code, ['PART1', 'PART2', 'PART3', 'PART4'], true)) {
+                if (str_starts_with($code, 'SPK_')) {
+                    $speakingQuestions += $actualCount;
+                    if ($actualCount > 0) {
+                        $speakingPartsCount++;
+                    }
+                } elseif (str_starts_with($code, 'WRITING_')) {
+                    $writingQuestions += $actualCount;
+                    if ($actualCount > 0) {
+                        $writingPartsCount++;
+                    }
+                } elseif ($skillCode === 'LC' || in_array($code, ['PART1', 'PART2', 'PART3', 'PART4'], true)) {
                     $listeningQuestions += $actualCount;
                     if ($actualCount > 0) {
                         $listeningPartsCount++;
@@ -366,8 +380,12 @@ class MockTestController extends Controller
             'totalDuration' => (int) ($definition['total_time'] ?? 120),
             'listeningQuestions' => $listeningQuestions,
             'readingQuestions' => $readingQuestions,
+            'speakingQuestions' => $speakingQuestions,
+            'writingQuestions' => $writingQuestions,
             'listeningPartsCount' => $listeningPartsCount,
             'readingPartsCount' => $readingPartsCount,
+            'speakingPartsCount' => $speakingPartsCount,
+            'writingPartsCount' => $writingPartsCount,
             'examHistory' => $examHistory,
             'highestScore' => $highestScore !== null ? (int) $highestScore : null,
             'inProgressAttempt' => $inProgressAttempt,

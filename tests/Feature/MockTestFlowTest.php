@@ -976,17 +976,50 @@ class MockTestFlowTest extends TestCase
         $user = User::query()->findOrFail($this->user->user_id);
         $originalEnergy = (int) ($user->energy ?? 5);
         $createdAttemptIds = [];
+        $tempQuestionIds = [];
 
         try {
+            // Đảm bảo DB có ít nhất 1 câu ACTIVE cho mỗi kỹ năng (PART1, PART5, SPK_T1, WRITING_T1)
+            // để test không bao giờ phụ thuộc vào dữ liệu sẵn có trên máy kiểm thử
+            $sections = ExamSection::query()
+                ->whereIn('code', ['PART1', 'PART5', 'SPK_T1', 'WRITING_T1'])
+                ->pluck('section_id', 'code');
+            $qTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+
+            foreach (['PART1', 'PART5', 'SPK_T1', 'WRITING_T1'] as $code) {
+                $secId = $sections[$code] ?? null;
+                if (! $secId) {
+                    continue;
+                }
+                $hasActive = Question::query()
+                    ->where('status', Question::STATUS_ACTIVE)
+                    ->where('section_id', $secId)
+                    ->exists();
+                if (! $hasActive) {
+                    $q = Question::query()->create([
+                        'section_id' => $secId,
+                        'question_type_id' => $qTypeId,
+                        'content' => "Auto seed active question for {$code} ".uniqid(),
+                        'difficulty' => 'MEDIUM',
+                        'points' => 1.00,
+                        'status' => Question::STATUS_ACTIVE,
+                        'created_at' => now(),
+                    ]);
+                    $tempQuestionIds[] = (int) $q->question_id;
+                }
+            }
+
             // Trang /thi-thu phải hiển thị đủ tùy chọn 4 kỹ năng đơn lẻ, Mini Test và Placement Test
             $indexResp = $this->actingAs($user)->get(route('thi-thu'));
             $indexResp->assertStatus(200);
-            $indexResp->assertSee('TOEIC Mini Test');
-            $indexResp->assertSee('Đề kiểm tra đầu vào tự động (Placement Test)');
-            $indexResp->assertSee('TOEIC Listening');
-            $indexResp->assertSee('TOEIC Reading');
-            $indexResp->assertSee('TOEIC Speaking');
-            $indexResp->assertSee('TOEIC Writing');
+            $indexResp->assertSee('value="TOEIC Listening & Reading"', false);
+            $indexResp->assertSee('value="TOEIC Mini Test"', false);
+            $indexResp->assertSee('value="Kiểm tra đầu vào"', false);
+            $indexResp->assertSee('value="TOEIC Listening"', false);
+            $indexResp->assertSee('value="TOEIC Reading"', false);
+            $indexResp->assertSee('value="TOEIC Speaking"', false);
+            $indexResp->assertSee('value="TOEIC Writing"', false);
+            $indexResp->assertSee('value="TOEIC Speaking & Writing"', false);
 
             $user->update(['energy' => 10]);
 
@@ -995,6 +1028,8 @@ class MockTestFlowTest extends TestCase
                 ['type' => 'Kiểm tra đầu vào', 'session_type' => TestAttempt::SESSION_TYPE_PLACEMENT_TEST, 'duration' => 45],
                 ['type' => 'TOEIC Listening', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 45],
                 ['type' => 'TOEIC Reading', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 75],
+                ['type' => 'TOEIC Speaking', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 20],
+                ['type' => 'TOEIC Writing', 'session_type' => TestAttempt::SESSION_TYPE_PARTIAL, 'duration' => 60],
             ];
 
             foreach ($cases as $case) {
@@ -1025,6 +1060,9 @@ class MockTestFlowTest extends TestCase
                 DB::table('attempt_response')->whereIn('attempt_id', $createdAttemptIds)->delete();
                 DB::table('score_result')->whereIn('attempt_id', $createdAttemptIds)->delete();
                 DB::table('attempts')->whereIn('attempt_id', $createdAttemptIds)->delete();
+            }
+            if (! empty($tempQuestionIds)) {
+                DB::table('questions')->whereIn('question_id', $tempQuestionIds)->delete();
             }
             $user->update(['energy' => $originalEnergy]);
         }
@@ -1734,8 +1772,9 @@ class MockTestFlowTest extends TestCase
     }
 
     /**
-     * Phòng thi thử Writing hiển thị đầy đủ ảnh + từ gợi ý (WRITING_T1), khung Email + yêu cầu trả lời (WRITING_T2),
-     * đề bài luận (WRITING_T3) và luôn sắp xếp đúng thứ tự ETS (T1 -> T2 -> T3) kể cả ở nhánh fallback tải từ test_form.
+     * US07_20: Phòng thi thử Writing hiển thị đầy đủ ảnh + từ gợi ý (WRITING_T1), khung Email + yêu cầu trả lời (WRITING_T2),
+     * đề bài luận (WRITING_T3), bộ đếm từ realtime (#writingInputArea/#writingWordCount/#writingCharCount)
+     * và luôn sắp xếp đúng thứ tự ETS (T1 -> T2 -> T3) kể cả khi thứ tự sequence_no trong test_form_question bị đảo.
      */
     public function test_writing_exam_displays_picture_keywords_structured_email_and_sorts_ets_order(): void
     {
@@ -1743,12 +1782,21 @@ class MockTestFlowTest extends TestCase
             $this->markTestSkipped('Required tables or user not available.');
         }
 
-        $writingTest = TestForm::query()
-            ->whereHas('blueprint', fn ($q) => $q->where('exam_type', TestForm::EXAM_TYPE_WRITING))
-            ->first();
+        // Tạo fixture Writing độc lập đầy đủ 8 câu (5 T1 + 2 T2 + 1 T3), không phụ thuộc dữ liệu sẵn trong DB
+        $fixture = $this->createStandardWritingTest(published: true);
+        $writingTest = $fixture['test_form'];
 
-        if (! $writingTest) {
-            $this->markTestSkipped('No TOEIC_WRITING test form found.');
+        // Cố tình đảo sequence_no đặt WRITING_T2 lên trước WRITING_T1 để kiểm chứng nhánh fallback vẫn sort đúng ETS
+        $t2Ids = Question::query()
+            ->whereIn('question_id', $fixture['question_ids'])
+            ->whereHas('section', fn ($q) => $q->where('code', 'WRITING_T2'))
+            ->pluck('question_id')
+            ->all();
+        foreach ($t2Ids as $idx => $qid) {
+            DB::table('test_form_question')
+                ->where('test_form_id', $writingTest->test_form_id)
+                ->where('question_id', $qid)
+                ->update(['sequence_no' => $idx + 1]);
         }
 
         $attempt = TestAttempt::query()->create([
@@ -1770,34 +1818,198 @@ class MockTestFlowTest extends TestCase
             $response->assertSee('renderWritingLeftPanel');
             $response->assertSee('TỪ GỢI Ý BẮT BUỘC (PROMPT WORDS)');
             $response->assertSee('EMAIL ĐỀ BÀI (WRITTEN REQUEST)');
+            $response->assertSee('id="writingInputArea"', false);
+            $response->assertSee('id="writingWordCount"', false);
+            $response->assertSee('id="writingCharCount"', false);
+            $response->assertSee('updateWordCount');
 
             $clusters = $response->viewData('clustersPayload');
-            $this->assertNotEmpty($clusters);
+            $this->assertCount(8, $clusters);
 
             $sectionCodes = array_values(array_map(fn ($c) => $c['section_code'], $clusters));
-            $firstT2Idx = array_search('WRITING_T2', $sectionCodes, true);
-            $lastT1Idx = null;
-            foreach ($sectionCodes as $idx => $code) {
-                if ($code === 'WRITING_T1') {
-                    $lastT1Idx = $idx;
-                }
-            }
-            if ($lastT1Idx !== null && $firstT2Idx !== false) {
-                $this->assertLessThan($firstT2Idx, $lastT1Idx, 'WRITING_T1 phải luôn hiển thị trước WRITING_T2 theo đúng thứ tự ETS.');
-            }
+            $this->assertSame(
+                ['WRITING_T1', 'WRITING_T1', 'WRITING_T1', 'WRITING_T1', 'WRITING_T1', 'WRITING_T2', 'WRITING_T2', 'WRITING_T3'],
+                $sectionCodes,
+                'Phòng thi Writing phải sắp xếp đúng thứ tự ETS: 5 câu WRITING_T1 -> 2 câu WRITING_T2 -> 1 câu WRITING_T3.'
+            );
 
-            // Đảm bảo dữ liệu WRITING_T1 mang đủ media_url + content (từ gợi ý) và WRITING_T2 mang đủ stimulus_text + content
             foreach ($clusters as $c) {
                 if ($c['section_code'] === 'WRITING_T1') {
+                    $this->assertNotEmpty($c['media_url'] ?? '', 'Câu WRITING_T1 phải có ảnh minh họa.');
                     $this->assertNotEmpty($c['questions'][0]['content'] ?? '', 'Câu WRITING_T1 phải có từ gợi ý trong content.');
                 }
                 if ($c['section_code'] === 'WRITING_T2') {
                     $this->assertNotEmpty($c['questions'][0]['content'] ?? '', 'Câu WRITING_T2 phải có yêu cầu trả lời (Directions) trong content.');
                 }
+                if ($c['section_code'] === 'WRITING_T3') {
+                    $this->assertNotEmpty($c['questions'][0]['content'] ?? '', 'Câu WRITING_T3 phải có đề bài luận trong content.');
+                }
             }
         } finally {
             DB::table('attempt_response')->where('attempt_id', $attempt->attempt_id)->delete();
             $attempt->delete();
+            $this->cleanupStandardWritingTest($fixture);
+        }
+    }
+
+    /**
+     * US07_11: Bắt đầu chế độ Thi theo kỹ năng (exam_mode = skill) trên đề TOEIC Speaking & Writing:
+     * - Trang giới thiệu đề hiển thị đủ 2 tùy chọn Speaking (20 phút) và Writing (60 phút).
+     * - Chọn Speaking tải đúng cụm SPK_T1..SPK_T5 (20 phút).
+     * - Chọn Writing tải đúng cụm WRITING_T1..WRITING_T3 (60 phút).
+     */
+    public function test_skill_mode_on_speaking_and_writing_test_loads_speaking_20m_and_writing_60m(): void
+    {
+        if (! Schema::hasTable('test_form') || ! Schema::hasTable('attempts') || ! $this->user) {
+            $this->markTestSkipped('Required tables or user not available.');
+        }
+
+        /** @var TestFormService $service */
+        $service = app(TestFormService::class);
+        $testForm = $service->create([
+            'title' => 'Standard S&W Skill Mode Test '.uniqid(),
+            'exam_type' => TestForm::EXAM_TYPE_SW,
+        ]);
+
+        $sectionCounts = [
+            'SPK_T1' => 2,
+            'SPK_T2' => 2,
+            'SPK_T3' => 3,
+            'SPK_T4' => 3,
+            'SPK_T5' => 1,
+            'WRITING_T1' => 5,
+            'WRITING_T2' => 2,
+            'WRITING_T3' => 1,
+        ];
+        $sections = ExamSection::query()
+            ->whereIn('code', array_keys($sectionCounts))
+            ->pluck('section_id', 'code');
+        $qTypeId = (int) (DB::table('question_type')->value('question_type_id') ?? 1);
+
+        $questionIds = [];
+        $setIds = [];
+        $createdAttemptIds = [];
+        $user = User::query()->findOrFail($this->user->user_id);
+        $originalEnergy = (int) ($user->energy ?? 5);
+
+        try {
+            foreach ($sectionCounts as $code => $cnt) {
+                if (! isset($sections[$code])) {
+                    $this->markTestSkipped("Missing exam_section {$code}.");
+                }
+                for ($i = 1; $i <= $cnt; $i++) {
+                    $setId = null;
+                    if (in_array($code, ['SPK_T2', 'WRITING_T1'], true)) {
+                        $qSet = QuestionSet::query()->create([
+                            'title' => "{$code} Picture {$i} ".uniqid(),
+                            'media_type' => 'IMAGE',
+                            'media_url' => 'images/part1_q1.png',
+                            'stimulus_text' => $code === 'WRITING_T1' ? "keyword{$i}, phrase{$i}" : null,
+                        ]);
+                        $setId = (int) $qSet->question_set_id;
+                        $setIds[] = $setId;
+                    } elseif ($code === 'WRITING_T2') {
+                        $qSet = QuestionSet::query()->create([
+                            'title' => "Email {$i} ".uniqid(),
+                            'media_type' => 'READING_PASSAGE',
+                            'stimulus_text' => "From: Manager\nTo: Staff\nSubject: Meeting {$i}\nSent: May {$i}\n\nPlease reply with your availability.",
+                        ]);
+                        $setId = (int) $qSet->question_set_id;
+                        $setIds[] = $setId;
+                    }
+
+                    $q = Question::query()->create([
+                        'section_id' => $sections[$code],
+                        'question_type_id' => $qTypeId,
+                        'question_set_id' => $setId,
+                        'content' => "Sample {$code} prompt #{$i}",
+                        'difficulty' => 'MEDIUM',
+                        'points' => 1.00,
+                        'status' => Question::STATUS_ACTIVE,
+                        'created_at' => now(),
+                    ]);
+                    $questionIds[] = (int) $q->question_id;
+                }
+            }
+
+            $service->attachQuestions($testForm, $questionIds);
+            $testForm->update(['is_published' => true, 'published_at' => now()]);
+            $user->update(['energy' => 10]);
+
+            // 1. Trang giới thiệu đề S&W phải hiển thị đúng radio Speaking (11 câu · 20 phút) và Writing (8 câu · 60 phút)
+            $introResp = $this->actingAs($user)->get(route('thi-thu.gioi-thieu-de', $testForm->test_form_id));
+            $introResp->assertStatus(200);
+            $introResp->assertSee('value="speaking"', false);
+            $introResp->assertSee('value="writing"', false);
+            $introResp->assertSee('Speaking (Task 1 – Task 5)');
+            $introResp->assertSee('11 câu · 20 phút');
+            $introResp->assertSee('Writing (Task 1 – Task 3)');
+            $introResp->assertSee('8 câu · 60 phút');
+
+            // 2. Bắt đầu kỹ năng Speaking (20 phút)
+            $beforeSpk = (int) (TestAttempt::query()->max('attempt_id') ?? 0);
+            $spkStart = $this->actingAs($user)->post(route('thi-thu.bat-dau', $testForm->test_form_id), [
+                'exam_mode' => 'skill',
+                'selected_skill' => 'speaking',
+            ]);
+            $spkAttempt = TestAttempt::query()
+                ->where('user_id', $user->user_id)
+                ->where('test_form_id', $testForm->test_form_id)
+                ->where('attempt_id', '>', $beforeSpk)
+                ->latest('attempt_id')
+                ->first();
+            $this->assertNotNull($spkAttempt);
+            $createdAttemptIds[] = $spkAttempt->attempt_id;
+            $spkStart->assertRedirect(route('thi-thu.giao-dien-thi', $spkAttempt->attempt_id));
+            $this->assertSame(20, (int) session("attempt_{$spkAttempt->attempt_id}_duration"));
+
+            $spkExam = $this->actingAs($user)->get(route('thi-thu.giao-dien-thi', $spkAttempt->attempt_id));
+            $spkExam->assertStatus(200);
+            $spkClusters = $spkExam->viewData('clustersPayload');
+            $this->assertCount(11, $spkClusters);
+            foreach ($spkClusters as $c) {
+                $this->assertStringStartsWith('SPK_', $c['section_code']);
+            }
+
+            // 3. Bắt đầu kỹ năng Writing (60 phút)
+            $beforeWrt = (int) (TestAttempt::query()->max('attempt_id') ?? 0);
+            $wrtStart = $this->actingAs($user)->post(route('thi-thu.bat-dau', $testForm->test_form_id), [
+                'exam_mode' => 'skill',
+                'selected_skill' => 'writing',
+            ]);
+            $wrtAttempt = TestAttempt::query()
+                ->where('user_id', $user->user_id)
+                ->where('test_form_id', $testForm->test_form_id)
+                ->where('attempt_id', '>', $beforeWrt)
+                ->latest('attempt_id')
+                ->first();
+            $this->assertNotNull($wrtAttempt);
+            $createdAttemptIds[] = $wrtAttempt->attempt_id;
+            $wrtStart->assertRedirect(route('thi-thu.giao-dien-thi', $wrtAttempt->attempt_id));
+            $this->assertSame(60, (int) session("attempt_{$wrtAttempt->attempt_id}_duration"));
+
+            $wrtExam = $this->actingAs($user)->get(route('thi-thu.giao-dien-thi', $wrtAttempt->attempt_id));
+            $wrtExam->assertStatus(200);
+            $wrtClusters = $wrtExam->viewData('clustersPayload');
+            $this->assertCount(8, $wrtClusters);
+            foreach ($wrtClusters as $c) {
+                $this->assertStringStartsWith('WRITING_', $c['section_code']);
+            }
+        } finally {
+            if (! empty($createdAttemptIds)) {
+                DB::table('attempt_response')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('score_result')->whereIn('attempt_id', $createdAttemptIds)->delete();
+                DB::table('attempts')->whereIn('attempt_id', $createdAttemptIds)->delete();
+            }
+            DB::table('test_form_question')->where('test_form_id', $testForm->test_form_id)->delete();
+            $testForm->delete();
+            if (! empty($questionIds)) {
+                DB::table('questions')->whereIn('question_id', $questionIds)->delete();
+            }
+            if (! empty($setIds)) {
+                DB::table('question_set')->whereIn('question_set_id', $setIds)->delete();
+            }
+            $user->update(['energy' => $originalEnergy]);
         }
     }
 

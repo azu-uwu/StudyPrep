@@ -606,11 +606,36 @@
                             </label>
 
                             <!-- Hình thức 2: Làm từng phần (Kỹ năng) -->
+                            @php
+                                $speakingQuestions = (int) ($speakingQuestions ?? 0);
+                                $writingQuestions = (int) ($writingQuestions ?? 0);
+                                $isSwExamType = in_array($examType ?? '', ['TOEIC_SW', 'TOEIC_SPEAKING', 'TOEIC_WRITING'], true)
+                                    || ($speakingQuestions > 0 || $writingQuestions > 0);
+                                $showLrSkillOptions = ($listeningQuestions > 0 || $readingQuestions > 0) || ! $isSwExamType;
+                                $showSwSkillOptions = $isSwExamType;
+
+                                $defaultSelectedSkill = null;
+                                if ($showLrSkillOptions && $listeningQuestions > 0) {
+                                    $defaultSelectedSkill = 'listening';
+                                } elseif ($showLrSkillOptions && $readingQuestions > 0) {
+                                    $defaultSelectedSkill = 'reading';
+                                } elseif ($showSwSkillOptions && $speakingQuestions > 0) {
+                                    $defaultSelectedSkill = 'speaking';
+                                } elseif ($showSwSkillOptions && $writingQuestions > 0) {
+                                    $defaultSelectedSkill = 'writing';
+                                }
+                            @endphp
                             <label class="mode-option">
                                 <input type="radio" name="exam_mode" value="skill">
                                 <span class="mode-option-copy">
                                     <span class="mode-option-title">2. Làm theo kỹ năng</span>
-                                    <span class="mode-option-desc">Chọn toàn bộ phần Listening (Part 1–4) hoặc Reading (Part 5–7).</span>
+                                    <span class="mode-option-desc">
+                                        @if($showSwSkillOptions && ! ($listeningQuestions > 0 || $readingQuestions > 0))
+                                            Chọn toàn bộ phần Speaking (Task 1–5 · 20 phút) hoặc Writing (Task 1–3 · 60 phút).
+                                        @else
+                                            Chọn toàn bộ phần Listening (Part 1–4) hoặc Reading (Part 5–7).
+                                        @endif
+                                    </span>
                                 </span>
                                 <span class="part-meta">Kỹ năng</span>
                             </label>
@@ -629,26 +654,50 @@
                         <!-- Khung chọn kỹ năng (Hình thức 2) -->
                         <div class="skill-selection-panel" id="skillSelectionPanel" hidden>
                             <span class="part-selection-heading" style="font-size: 11px; font-weight: 800; color: #1e293b;">Chọn một kỹ năng:</span>
-                            
-                            <label class="skill-option {{ $listeningQuestions === 0 ? 'disabled' : '' }}">
-                                <span style="display: flex; align-items: center; gap: 8px;">
-                                    <input type="radio" name="selected_skill" value="listening" {{ $listeningQuestions > 0 ? 'checked' : '' }} {{ $listeningQuestions === 0 ? 'disabled' : '' }}>
-                                    <span style="font-weight: 750; color: #1e293b;">Listening (Part 1 – Part 4)</span>
-                                </span>
-                                <span style="font-size: 10px; color: #64748b; font-weight: 700;">
-                                    {{ $listeningQuestions }} câu · 45 phút
-                                </span>
-                            </label>
 
-                            <label class="skill-option {{ $readingQuestions === 0 ? 'disabled' : '' }}">
-                                <span style="display: flex; align-items: center; gap: 8px;">
-                                    <input type="radio" name="selected_skill" value="reading" {{ $listeningQuestions === 0 && $readingQuestions > 0 ? 'checked' : '' }} {{ $readingQuestions === 0 ? 'disabled' : '' }}>
-                                    <span style="font-weight: 750; color: #1e293b;">Reading (Part 5 – Part 7)</span>
-                                </span>
-                                <span style="font-size: 10px; color: #64748b; font-weight: 700;">
-                                    {{ $readingQuestions }} câu · 75 phút
-                                </span>
-                            </label>
+                            @if($showLrSkillOptions)
+                                <label class="skill-option {{ $listeningQuestions === 0 ? 'disabled' : '' }}">
+                                    <span style="display: flex; align-items: center; gap: 8px;">
+                                        <input type="radio" name="selected_skill" value="listening" {{ $defaultSelectedSkill === 'listening' ? 'checked' : '' }} {{ $listeningQuestions === 0 ? 'disabled' : '' }}>
+                                        <span style="font-weight: 750; color: #1e293b;">Listening (Part 1 – Part 4)</span>
+                                    </span>
+                                    <span style="font-size: 10px; color: #64748b; font-weight: 700;">
+                                        {{ $listeningQuestions }} câu · 45 phút
+                                    </span>
+                                </label>
+
+                                <label class="skill-option {{ $readingQuestions === 0 ? 'disabled' : '' }}">
+                                    <span style="display: flex; align-items: center; gap: 8px;">
+                                        <input type="radio" name="selected_skill" value="reading" {{ $defaultSelectedSkill === 'reading' ? 'checked' : '' }} {{ $readingQuestions === 0 ? 'disabled' : '' }}>
+                                        <span style="font-weight: 750; color: #1e293b;">Reading (Part 5 – Part 7)</span>
+                                    </span>
+                                    <span style="font-size: 10px; color: #64748b; font-weight: 700;">
+                                        {{ $readingQuestions }} câu · 75 phút
+                                    </span>
+                                </label>
+                            @endif
+
+                            @if($showSwSkillOptions)
+                                <label class="skill-option {{ $speakingQuestions === 0 ? 'disabled' : '' }}">
+                                    <span style="display: flex; align-items: center; gap: 8px;">
+                                        <input type="radio" name="selected_skill" value="speaking" {{ $defaultSelectedSkill === 'speaking' ? 'checked' : '' }} {{ $speakingQuestions === 0 ? 'disabled' : '' }}>
+                                        <span style="font-weight: 750; color: #1e293b;">Speaking (Task 1 – Task 5)</span>
+                                    </span>
+                                    <span style="font-size: 10px; color: #64748b; font-weight: 700;">
+                                        {{ $speakingQuestions }} câu · 20 phút
+                                    </span>
+                                </label>
+
+                                <label class="skill-option {{ $writingQuestions === 0 ? 'disabled' : '' }}">
+                                    <span style="display: flex; align-items: center; gap: 8px;">
+                                        <input type="radio" name="selected_skill" value="writing" {{ $defaultSelectedSkill === 'writing' ? 'checked' : '' }} {{ $writingQuestions === 0 ? 'disabled' : '' }}>
+                                        <span style="font-weight: 750; color: #1e293b;">Writing (Task 1 – Task 3)</span>
+                                    </span>
+                                    <span style="font-size: 10px; color: #64748b; font-weight: 700;">
+                                        {{ $writingQuestions }} câu · 60 phút
+                                    </span>
+                                </label>
+                            @endif
                         </div>
 
                         <!-- Khung chọn từng Part (Hình thức 3) -->
@@ -711,6 +760,8 @@
                 const defaultTotalDuration = {{ $totalDuration }};
                 const listeningQ = {{ $listeningQuestions }};
                 const readingQ = {{ $readingQuestions }};
+                const speakingQ = {{ (int) ($speakingQuestions ?? 0) }};
+                const writingQ = {{ (int) ($writingQuestions ?? 0) }};
 
                 function updateSelectedPartsHint() {
                     const checked = checkboxes.filter(function (checkbox) { return checkbox.checked; });
@@ -736,11 +787,17 @@
                 }
 
                 function updateSkillHint() {
-                    const selectedSkill = form.querySelector('input[name="selected_skill"]:checked')?.value || 'listening';
+                    const selectedSkill = form.querySelector('input[name="selected_skill"]:checked')?.value || '';
                     if (selectedSkill === 'listening') {
                         hint.textContent = 'Đang chọn: Kỹ năng Listening (Part 1–4) · ' + listeningQ + ' câu · 45 phút';
-                    } else {
+                    } else if (selectedSkill === 'reading') {
                         hint.textContent = 'Đang chọn: Kỹ năng Reading (Part 5–7) · ' + readingQ + ' câu · 75 phút';
+                    } else if (selectedSkill === 'speaking') {
+                        hint.textContent = 'Đang chọn: Kỹ năng Speaking (Task 1–5) · ' + speakingQ + ' câu · 20 phút';
+                    } else if (selectedSkill === 'writing') {
+                        hint.textContent = 'Đang chọn: Kỹ năng Writing (Task 1–3) · ' + writingQ + ' câu · 60 phút';
+                    } else {
+                        hint.textContent = 'Vui lòng chọn một kỹ năng khả dụng trong đề thi.';
                     }
                 }
 

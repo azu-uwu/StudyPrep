@@ -1523,6 +1523,11 @@
                 <span id="speakingPartTimingBadge" style="font-size: 11px; font-weight: 700; color: #0369a1; background: #e0f2fe; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 6px;">Chuẩn bị: 45s • Trả lời: 45s</span>
             </div>
             <p id="speakingGuideText" style="font-size: 11.5px; color: #475569; margin: 0 0 10px; line-height: 1.55;">Nhấn <strong>"Bắt đầu ghi âm"</strong> và nói rõ ràng bằng tiếng Anh vào micro. Nhấn <strong>"Dừng"</strong> để lưu bản ghi âm cho câu này.</p>
+            <div id="speakingPhaseTimerBar" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; background: #ffffff; border: 1px solid #e2e8f0; font-size: 12px; font-weight: 700; color: #334155;">
+                <span id="speakingPrepCountdown" style="color: #0369a1;">⏳ Chuẩn bị: 45s</span>
+                <span style="color: #cbd5e1;">|</span>
+                <span id="speakingRespCountdown" style="color: #475569;">🎙 Trả lời: 45s</span>
+            </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
                 <button type="button" class="topbar-nav-btn" id="btnRecordStart" style="background: #dc2626; border-color: #dc2626; color: #ffffff;">● Bắt đầu ghi âm</button>
                 <button type="button" class="topbar-nav-btn" id="btnRecordStop" disabled>■ Dừng &amp; Lưu</button>
@@ -2430,16 +2435,37 @@
             writingPromptContainer.style.display = 'block';
         }
 
-        // Stimulus (Part 6, Part 7; ẩn tiêu đề nội bộ question_set.title ở Part 1/Part 2 & Writing)
+        function normalizeStimulusCompare(str) {
+            return String(str || '')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+        }
+
+        // Nhận diện dòng dẫn đánh số gốc của file đề Listening Part 3/4 (VD: "Questions 44-46 refer to the following conversation.")
+        function isGenericListeningReferHeader(str) {
+            const clean = normalizeStimulusCompare(str);
+            if (!clean) return false;
+            return /^questions?\s+\d+\s*(?:[-–—]|to)\s*\d+\s+refer\s+to\s+the\s+following\b[^.\n]*\.?$/i.test(clean);
+        }
+
+        // Stimulus (Part 3, 4, 6, 7; ẩn tiêu đề nội bộ question_set.title ở Part 1/Part 2 & Writing; khử trùng lặp giữa title và stimulus_text)
         const hasStimulusText = Boolean(c.stimulus_text && String(c.stimulus_text).trim() !== '');
         const hasCleanTitle = !isInternalClusterTitle(c.title);
 
         if (c.is_writing) {
             // Với Writing: dùng bộ hiển thị chuyên biệt cho từng Part (T1: Ảnh + Từ gợi ý, T2: Khung Email + Yêu cầu, T3: Đề luận)
             if (c.section_code === 'WRITING_T3' && hasStimulusText) {
+                const wTitle = hasCleanTitle ? String(c.title || '').trim() : '';
+                const wBody = String(c.stimulus_text || '').trim();
+                const isDupW = wTitle !== '' && normalizeStimulusCompare(wTitle) === normalizeStimulusCompare(wBody);
                 stimulusBox.style.display = 'block';
-                stimulusTitle.textContent = hasCleanTitle ? c.title : '';
-                stimulusText.textContent = String(c.stimulus_text || '');
+                stimulusTitle.textContent = wTitle;
+                stimulusTitle.style.display = wTitle !== '' ? 'block' : 'none';
+                stimulusTitle.style.marginBottom = (wTitle !== '' && !isDupW && wBody !== '') ? '10px' : '0';
+                stimulusText.textContent = isDupW ? '' : wBody;
+                stimulusText.style.display = (!isDupW && wBody !== '') ? 'block' : 'none';
             } else {
                 stimulusBox.style.display = 'none';
             }
@@ -2450,28 +2476,89 @@
                 writingPromptContainer.style.display = 'none';
                 writingPromptContainer.innerHTML = '';
             }
-            const shouldShowStimulus = hasStimulusText || (!['PART1', 'PART2'].includes(c.section_code) && hasCleanTitle);
+            const isPart1Or2 = c.section_code === 'PART1' || c.section_code === 'PART2';
+            const shouldShowStimulus = !isPart1Or2 && (hasStimulusText || hasCleanTitle);
             if (shouldShowStimulus) {
-                stimulusBox.style.display = 'block';
-                stimulusTitle.textContent = (['PART1', 'PART2'].includes(c.section_code) || !hasCleanTitle) ? '' : (c.title || '');
-                var stimulusHtml = String(c.stimulus_text || '');
-                if (/<(?:table|img|div)\b/i.test(stimulusHtml)) {
-                    var tmpStimulus = document.createElement('div');
-                    tmpStimulus.innerHTML = stimulusHtml
-                        .replace(/<script[\s\S]*?<\/script>/gi, '')
-                        .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-                    Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
-                        if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
-                            el.replaceWith(document.createTextNode(el.textContent || ''));
-                        } else if (el.tagName === 'IMG') {
-                            el.style.maxWidth = '100%';
-                            el.style.height = 'auto';
-                            el.style.display = 'block';
+                let displayTitle = (['PART1', 'PART2'].includes(c.section_code) || !hasCleanTitle) ? '' : String(c.title || '').trim();
+                let stimulusHtml = String(c.stimulus_text || '').trim();
+                const isRichHtml = /<(?:table|img|div)\b/i.test(stimulusHtml);
+
+                // Với Listening Part 3/4: ẩn dòng dẫn đánh số gốc ("Questions 44-46 refer to the following conversation/talk.")
+                // vì số câu thực tế đã hiển thị ở tiêu đề "Câu X–Y"; chỉ giữ khung khi có bảng biểu / đồ thị / nội dung thực sự kèm theo
+                if (c.section_code === 'PART3' || c.section_code === 'PART4') {
+                    if (isGenericListeningReferHeader(displayTitle)) {
+                        displayTitle = '';
+                    }
+                    if (!isRichHtml && stimulusHtml !== '') {
+                        if (isGenericListeningReferHeader(stimulusHtml)) {
+                            stimulusHtml = '';
+                        } else {
+                            const p34Lines = stimulusHtml.replace(/\r\n/g, '\n').split('\n');
+                            if (p34Lines.length > 0 && isGenericListeningReferHeader(p34Lines[0])) {
+                                p34Lines.shift();
+                                stimulusHtml = p34Lines.join('\n').trim();
+                            }
                         }
-                    });
-                    stimulusText.innerHTML = tmpStimulus.innerHTML;
+                    }
+                }
+
+                const normTitle = normalizeStimulusCompare(displayTitle);
+                const normBody = normalizeStimulusCompare(stimulusHtml);
+
+                if (normTitle !== '' && normBody !== '') {
+                    if (normTitle === normBody) {
+                        stimulusHtml = '';
+                    } else if (normBody.startsWith(normTitle)) {
+                        if (!isRichHtml) {
+                            const lines = stimulusHtml.replace(/\r\n/g, '\n').split('\n');
+                            if (lines.length > 0 && normalizeStimulusCompare(lines[0]) === normTitle) {
+                                lines.shift();
+                                stimulusHtml = lines.join('\n').trim();
+                            } else {
+                                displayTitle = '';
+                            }
+                        } else {
+                            displayTitle = '';
+                        }
+                    }
+                }
+
+                const hasDisplayTitle = displayTitle !== '';
+                const hasDisplayBody = stimulusHtml !== '';
+
+                if (!hasDisplayTitle && !hasDisplayBody) {
+                    stimulusBox.style.display = 'none';
+                    stimulusTitle.textContent = '';
+                    stimulusText.textContent = '';
                 } else {
-                    stimulusText.textContent = stimulusHtml;
+                    stimulusBox.style.display = 'block';
+                    stimulusTitle.textContent = displayTitle;
+                    stimulusTitle.style.display = hasDisplayTitle ? 'block' : 'none';
+                    stimulusTitle.style.marginBottom = (hasDisplayTitle && hasDisplayBody) ? '10px' : '0';
+
+                    if (!hasDisplayBody) {
+                        stimulusText.textContent = '';
+                        stimulusText.style.display = 'none';
+                    } else if (isRichHtml) {
+                        var tmpStimulus = document.createElement('div');
+                        tmpStimulus.innerHTML = stimulusHtml
+                            .replace(/<script[\s\S]*?<\/script>/gi, '')
+                            .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                        Array.from(tmpStimulus.querySelectorAll('*')).forEach(function (el) {
+                            if (!({DIV:1,IMG:1,TABLE:1,THEAD:1,TBODY:1,TFOOT:1,TR:1,TH:1,TD:1,P:1,BR:1,STRONG:1,EM:1}[el.tagName])) {
+                                el.replaceWith(document.createTextNode(el.textContent || ''));
+                            } else if (el.tagName === 'IMG') {
+                                el.style.maxWidth = '100%';
+                                el.style.height = 'auto';
+                                el.style.display = 'block';
+                            }
+                        });
+                        stimulusText.innerHTML = tmpStimulus.innerHTML;
+                        stimulusText.style.display = 'block';
+                    } else {
+                        stimulusText.textContent = stimulusHtml;
+                        stimulusText.style.display = 'block';
+                    }
                 }
             } else {
                 stimulusBox.style.display = 'none';
@@ -2886,6 +2973,8 @@
     const btnRecordStop = document.getElementById('btnRecordStop');
     const speakingRecordStatus = document.getElementById('speakingRecordStatus');
     const speakingPartTimingBadge = document.getElementById('speakingPartTimingBadge');
+    const speakingPrepCountdown = document.getElementById('speakingPrepCountdown');
+    const speakingRespCountdown = document.getElementById('speakingRespCountdown');
     const speakingVoiceNotice = document.getElementById('speakingVoiceNotice');
     const audioSpeakingPlayback = document.getElementById('audioSpeakingPlayback');
     const speakingUploadUrl = @json(route('thi-thu.ghi-am-noi', $attempt->attempt_id ?? 0));
@@ -2951,6 +3040,7 @@
     let speakingDiscardOnStop = false;
     let speakingRecordStartAt = 0;
     let speakingTimerInterval = null;
+    let speakingPrepTimerInterval = null;
     let speakingAudioContext = null;
     let speakingVolumeInterval = null;
     let speakingSpeechRecognition = null;
@@ -2960,7 +3050,15 @@
     let speakingSpeechSeconds = 0;
     let speakingActiveQuestionId = null;
 
+    function stopSpeakingPrepTimer() {
+        if (speakingPrepTimerInterval) {
+            clearInterval(speakingPrepTimerInterval);
+            speakingPrepTimerInterval = null;
+        }
+    }
+
     function stopSpeakingMonitors() {
+        stopSpeakingPrepTimer();
         if (speakingTimerInterval) {
             clearInterval(speakingTimerInterval);
             speakingTimerInterval = null;
@@ -2984,6 +3082,7 @@
     }
 
     function stopActiveSpeakingRecording(discard) {
+        stopSpeakingPrepTimer();
         if (!speakingIsRecording) {
             return;
         }
@@ -2998,11 +3097,34 @@
         }
     }
 
+    function showSpeakingMicError(message) {
+        if (speakingRecordStatus) {
+            speakingRecordStatus.textContent = '⚠ Không truy cập được Microphone';
+            speakingRecordStatus.style.color = '#dc2626';
+        }
+        if (speakingVoiceNotice) {
+            speakingVoiceNotice.classList.remove('hidden');
+            speakingVoiceNotice.style.background = '#fef2f2';
+            speakingVoiceNotice.style.border = '1px solid #fecaca';
+            speakingVoiceNotice.style.color = '#b91c1c';
+            speakingVoiceNotice.textContent = message;
+        }
+    }
+
     function renderSpeakingQuestionPanel(c) {
+        stopSpeakingPrepTimer();
         const q = c && c.questions && c.questions[0] ? c.questions[0] : null;
         const timing = speakingPartTimings[c.section_code] || speakingPartTimings.SPK_T1;
         if (speakingPartTimingBadge) {
             speakingPartTimingBadge.textContent = timing.label;
+        }
+        if (speakingPrepCountdown) {
+            speakingPrepCountdown.textContent = '⏳ Chuẩn bị: ' + timing.prep + 's';
+            speakingPrepCountdown.style.color = '#0369a1';
+        }
+        if (speakingRespCountdown) {
+            speakingRespCountdown.textContent = '🎙 Trả lời: ' + timing.resp + 's';
+            speakingRespCountdown.style.color = '#475569';
         }
         if (!q) return;
 
@@ -3018,6 +3140,10 @@
         }
 
         if (savedUrl) {
+            if (speakingPrepCountdown) {
+                speakingPrepCountdown.textContent = '✅ Đã hoàn tất chuẩn bị';
+                speakingPrepCountdown.style.color = '#059669';
+            }
             if (audioSpeakingPlayback) {
                 audioSpeakingPlayback.src = savedUrl;
                 audioSpeakingPlayback.classList.remove('hidden');
@@ -3057,6 +3183,25 @@
             if (speakingVoiceNotice) {
                 speakingVoiceNotice.classList.add('hidden');
             }
+
+            // Đếm ngược thời gian chuẩn bị (Preparation Time) chuẩn ETS cho câu chưa ghi âm
+            let prepRemaining = Number(timing.prep) || 45;
+            speakingPrepTimerInterval = setInterval(function () {
+                if (speakingIsRecording) {
+                    stopSpeakingPrepTimer();
+                    return;
+                }
+                prepRemaining = Math.max(0, prepRemaining - 1);
+                if (speakingPrepCountdown) {
+                    if (prepRemaining > 0) {
+                        speakingPrepCountdown.textContent = '⏳ Chuẩn bị: ' + prepRemaining + 's';
+                    } else {
+                        speakingPrepCountdown.textContent = '🔔 Hết giờ chuẩn bị — Sẵn sàng trả lời!';
+                        speakingPrepCountdown.style.color = '#d97706';
+                        stopSpeakingPrepTimer();
+                    }
+                }
+            }, 1000);
         }
     }
 
@@ -3132,8 +3277,13 @@
             if (!q || speakingIsRecording) return;
 
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                alert('Trình duyệt của bạn không hỗ trợ ghi âm microphone (MediaRecorder). Hãy dùng Chrome hoặc Edge phiên bản mới.');
+                showSpeakingMicError('Trình duyệt của bạn chưa hỗ trợ ghi âm Microphone (MediaRecorder). Vui lòng dùng Chrome hoặc Edge phiên bản mới trên HTTPS/localhost.');
                 return;
+            }
+
+            stopSpeakingPrepTimer();
+            if (speakingVoiceNotice) {
+                speakingVoiceNotice.classList.add('hidden');
             }
 
             // Tạm tắt kiểm tra blur để hộp thoại "Cho phép Microphone" của trình duyệt không bị tính vi phạm chống gian lận
@@ -3250,13 +3400,28 @@
                     speakingRecordStatus.style.color = '#dc2626';
                 }
 
-                const maxSec = (speakingPartTimings[c.section_code]?.resp || 60) + 15;
+                const respSecLimit = speakingPartTimings[c.section_code]?.resp || 60;
+                const maxSec = respSecLimit + 15;
+                if (speakingPrepCountdown) {
+                    speakingPrepCountdown.textContent = '✅ Đang trong thời gian trả lời';
+                    speakingPrepCountdown.style.color = '#059669';
+                }
+                if (speakingRespCountdown) {
+                    speakingRespCountdown.textContent = '🎙 Trả lời: còn ' + respSecLimit + 's';
+                    speakingRespCountdown.style.color = '#dc2626';
+                }
                 speakingTimerInterval = setInterval(function () {
                     const sec = Math.floor((Date.now() - speakingRecordStartAt) / 1000);
                     const mm = String(Math.floor(sec / 60)).padStart(2, '0');
                     const ss = String(sec % 60).padStart(2, '0');
                     if (speakingRecordStatus) {
                         speakingRecordStatus.textContent = `🔴 Đang ghi âm (${mm}:${ss})...`;
+                    }
+                    if (speakingRespCountdown) {
+                        const rem = Math.max(0, respSecLimit - sec);
+                        speakingRespCountdown.textContent = rem > 0
+                            ? ('🎙 Trả lời: còn ' + rem + 's')
+                            : '⏰ Đã hết thời gian trả lời chuẩn (đang tự động lưu...)';
                     }
                     if (sec >= maxSec) {
                         stopActiveSpeakingRecording(false);
@@ -3265,7 +3430,14 @@
             } catch (err) {
                 stopSpeakingMonitors();
                 setTimeout(function () { suppressAntiCheat = false; }, 250);
-                alert('Không thể truy cập Microphone. Vui lòng cấp quyền micro cho trình duyệt (biểu tượng ổ khóa trên thanh địa chỉ) rồi thử lại.');
+                const errName = (err && err.name) ? String(err.name) : '';
+                if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+                    showSpeakingMicError('Trình duyệt đang chặn quyền truy cập Microphone. Vui lòng bấm vào biểu tượng ổ khóa trên thanh địa chỉ, chọn "Cho phép (Allow)" cho Micro rồi nhấn "Bắt đầu ghi âm" lại.');
+                } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                    showSpeakingMicError('Không tìm thấy thiết bị Microphone nào đang kết nối với máy tính. Vui lòng cắm micro/tai nghe rồi thử lại.');
+                } else {
+                    showSpeakingMicError('Không thể truy cập Microphone. Vui lòng kiểm tra quyền micro của trình duyệt (biểu tượng ổ khóa trên thanh địa chỉ) rồi thử lại.');
+                }
                 console.error('Mock Test Speaking microphone error:', err);
             }
         });
